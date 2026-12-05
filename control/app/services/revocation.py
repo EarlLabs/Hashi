@@ -254,6 +254,11 @@ async def revoke_user(session: AsyncSession, *, user_id: str) -> RevocationOutco
     affected = await users.revoke(session, user_id=user_id)
 
     outcome = RevocationOutcome(user_id=user_id, withdrew=withdrawing)
+    return await push_withdrawal(session, affected, outcome)
+
+
+async def push_withdrawal(session: AsyncSession, affected: list, outcome: RevocationOutcome):
+    """Apply the nodes affected by a committed user or link withdrawal."""
     if not affected:
         # A user who held no credentials — never granted, or already revoked.
         # Complete by definition, and worth returning as such rather than as an error.
@@ -278,7 +283,7 @@ async def revoke_user(session: AsyncSession, *, user_id: str) -> RevocationOutco
     if not outcome.complete:
         logger.error(
             "INCOMPLETE revocation for user %s: %d node(s) still carry the credential",
-            user_id,
+            outcome.user_id,
             len(outcome.nodes_failed),
         )
     return outcome

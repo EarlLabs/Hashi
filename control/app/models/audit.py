@@ -61,6 +61,9 @@ class AuditAction(enum.StrEnum):
     from a remote host while this table has nowhere safe to put it.
     """
 
+    LINK_ADDED = "link-added"
+    LINK_REVOKED = "link-revoked"
+    USER_LINK_LIMIT_SET = "user-link-limit-set"
     USER_ADDED = "user-added"
     USER_REVOKED = "user-revoked"
     NODE_ADDED = "node-added"

@@ -1,0 +1,8 @@
+agent: alfred
+role: overseer
+zone: control
+task: "M41 — multiple independent links per user, configurable default of 5"
+state: pending
+progress: "Owner stopped implementation and requested commit/push. Model migration, link services, API, panel and docs implemented as a checkpoint. Latest focused tests: 170 passed, 1 audit-wording failure. New deployed e2e scenario: 1 passed. Not accepted; full gate and independent review remain."
+blockers: "Paused at owner's request. See docs/tracker/M41/carry-over.md; older M41 group/move/bot scope is not implemented."
+updated_at: 2026-12-05T12:49:04Z

@@ -80,6 +80,8 @@ async def empty_database():
     engine = create_async_engine(DATABASE_URL)
     async with engine.begin() as connection:
         await connection.run_sync(Base.metadata.drop_all)
+        # Downgrades before 0008 leave the old table name outside current metadata.
+        await connection.execute(text("DROP TABLE IF EXISTS friends CASCADE"))
         await connection.execute(text("DROP TABLE IF EXISTS alembic_version"))
     await engine.dispose()
 
@@ -89,6 +91,7 @@ async def empty_database():
     engine = create_async_engine(DATABASE_URL)
     async with engine.begin() as connection:
         await connection.run_sync(Base.metadata.drop_all)
+        await connection.execute(text("DROP TABLE IF EXISTS friends CASCADE"))
         await connection.execute(text("DROP TABLE IF EXISTS alembic_version"))
     await engine.dispose()
 
@@ -100,6 +103,54 @@ async def test_upgrade_head_succeeds_from_an_empty_database(empty_database) -> N
         f"`alembic upgrade head` failed — the container would refuse to boot.\n"
         f"stdout:\n{result.stdout}\nstderr:\n{result.stderr}"
     )
+
+
+async def test_independent_links_keep_existing_tokens_credentials_and_addresses(empty_database):
+    assert run_alembic("upgrade", "0011").returncode == 0
+    engine = create_async_engine(DATABASE_URL)
+    async with engine.begin() as connection:
+        for statement in [
+            "INSERT INTO users (id, nickname) VALUES ('u', 'existing')",
+            "INSERT INTO subscriptions (id, user_id, token, token_digest) "
+            "VALUES ('s', 'u', 'encrypted-token', 'digest')",
+            "INSERT INTO nodes (id, name, address, location_label, state, ssh_host, "
+            "ssh_port, ssh_user) VALUES ('n', 'node', 'example.test', 'Test', 'active', "
+            "'example.test', 22, 'root')",
+            "INSERT INTO node_transports (id, node_id, transport_name, config_name, params, "
+            "secrets, purpose, enabled) VALUES ('t', 'n', 'wireguard', 'wireguard', '{}', "
+            "'encrypted-node', 'users', true)",
+            "INSERT INTO credentials (id, user_id, node_transport_id, subject, secrets, "
+            "tunnel_address, tunnel_address_digest) VALUES "
+            "('c', 'u', 't', 'encrypted-subject', 'encrypted-secrets', "
+            "'encrypted-address', 'address-digest')",
+        ]:
+            await connection.execute(text(statement))
+    result = run_alembic("upgrade", "head")
+    assert result.returncode == 0, result.stderr
+    async with engine.connect() as connection:
+        row = (await connection.execute(text(
+            "SELECT c.subscription_id, c.subject, c.secrets, c.tunnel_address, "
+            "c.tunnel_address_digest, s.token, s.token_digest, s.label, u.link_limit "
+            "FROM credentials c JOIN subscriptions s ON s.id = c.subscription_id "
+            "JOIN users u ON u.id = c.user_id"
+        ))).one()
+        assert tuple(row) == (
+            's', 'encrypted-subject', 'encrypted-secrets', 'encrypted-address',
+            'address-digest', 'encrypted-token', 'digest', 'First link', None,
+        )
+    assert run_alembic("downgrade", "0011").returncode == 0
+    assert run_alembic("upgrade", "head").returncode == 0
+    async with engine.begin() as connection:
+        await connection.execute(text(
+            "INSERT INTO subscriptions (id, user_id, token, token_digest) "
+            "VALUES ('second', 'u', 'second-token', 'second-digest')"
+        ))
+    result = run_alembic("downgrade", "0011")
+    assert result.returncode != 0
+    assert "Revoke extra links" in result.stderr
+    async with engine.connect() as connection:
+        assert (await connection.execute(text("SELECT count(*) FROM subscriptions"))).scalar() == 2
+    await engine.dispose()
 
 
 async def test_migrations_produce_exactly_the_schema_the_models_describe(
@@ -202,7 +253,7 @@ async def test_the_rename_to_users_goes_forward_and_back_without_moving_a_token(
     assert "user_id" in await names_of("credential_columns")
     assert "ix_credentials_user_id" in await names_of("indexes")
     assert "ix_subscriptions_user_id" in await names_of("indexes")
-    assert "uq_user_node_transport" in await names_of("constraints")
+    assert "uq_subscription_node_transport" in await names_of("constraints")
 
     # One person and the one URL they hold. The digest is what the delivery endpoint
     # looks a request up by, so it is the value that decides whether their client still
@@ -487,12 +538,16 @@ async def test_the_downgrade_refuses_while_a_pool_is_in_use(empty_database) -> N
         await connection.execute(
             text("INSERT INTO users (id, nickname) VALUES ('user-1', 'zoya')")
         )
+        await connection.execute(text(
+            "INSERT INTO subscriptions (id, user_id, token, token_digest) "
+            "VALUES ('sub-1', 'user-1', 'token', 'token-digest')"
+        ))
         await connection.execute(
             text(
                 "INSERT INTO credentials "
-                "(id, user_id, node_transport_id, subject, secrets, tunnel_address, "
-                " tunnel_address_digest) "
-                "VALUES ('cred-1', 'user-1', 'row-1', 'x', '{}', 'x', 'a-digest')"
+                "(id, user_id, subscription_id, node_transport_id, subject, secrets, "
+                " tunnel_address, tunnel_address_digest) "
+                "VALUES ('cred-1', 'user-1', 'sub-1', 'row-1', 'x', '{}', 'x', 'a-digest')"
             )
         )
     await engine.dispose()

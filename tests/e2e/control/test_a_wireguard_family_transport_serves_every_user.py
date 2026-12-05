@@ -240,7 +240,7 @@ async def test_two_users_on_one_row_receive_two_addresses(
     # before anything is submitted. The count is the whole stand's fleet, so it is read as
     # a shape rather than as a number this scenario could know.
     assert re.search(
-        r"\d+ active users each take an address from it the moment this node serves",
+        r"\d+ active links each take an address from it the moment this node serves",
         dialog.text,
     ), dialog.text
 

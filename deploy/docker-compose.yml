@@ -87,6 +87,7 @@ services:
       HASHI_NODE_SSH_TIMEOUT: ${HASHI_NODE_SSH_TIMEOUT:-}
       HASHI_NODE_CONNECT_TIMEOUT: ${HASHI_NODE_CONNECT_TIMEOUT:-}
       HASHI_SESSION_MAX_AGE: ${HASHI_SESSION_MAX_AGE:-}
+      HASHI_DEFAULT_USER_LINK_LIMIT: ${HASHI_DEFAULT_USER_LINK_LIMIT:-}
       HASHI_AUDIT_RETENTION_DAYS: ${HASHI_AUDIT_RETENTION_DAYS:-}
       # M34. The backup's quiet hour is read by the control plane too: the routing lists
       # are refreshed, and the entries they changed applied, in that hour — applying

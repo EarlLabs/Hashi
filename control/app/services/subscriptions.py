@@ -101,7 +101,7 @@ def token_digest(token: str) -> str:
     return secret_box().digest(token)
 
 
-def issue(session: AsyncSession, user: User) -> Subscription:
+def issue(session: AsyncSession, user: User, *, label: str = "First link") -> Subscription:
     """Mint a fresh subscription for a user. Does not commit.
 
     The digest is derived through the bound secret box rather than from a key passed
@@ -111,6 +111,7 @@ def issue(session: AsyncSession, user: User) -> Subscription:
     token = secrets_module.token_urlsafe(TOKEN_BYTES)
     subscription = Subscription(
         user_id=user.id,
+        label=label,
         token=token,
         token_digest=token_digest(token),
     )
@@ -178,8 +179,22 @@ async def _rows_rendered_over(
     return {node_transport.id for node_transport in await nodes.serving_transports(session)}
 
 
+async def _selected_link(
+    session: AsyncSession, user: User, subscription_id: str | None
+) -> str | None:
+    """Legacy callers receive the oldest active link; delivery always chooses explicitly."""
+    if subscription_id is not None:
+        return subscription_id
+    return await session.scalar(
+        select(Subscription.id).where(
+            Subscription.user_id == user.id, Subscription.revoked_at.is_(None)
+        ).order_by(Subscription.created_at, Subscription.id).limit(1)
+    )
+
+
 async def entries_for(
-    session: AsyncSession, user: User, *, over: Sequence[NodeTransport] | None = None
+    session: AsyncSession, user: User, *, over: Sequence[NodeTransport] | None = None,
+    subscription_id: str | None = None
 ) -> list[ClientEntry]:
     """Every client entry this user should currently receive.
 
@@ -192,7 +207,10 @@ async def entries_for(
     serving = await _rows_rendered_over(session, over)
 
     result = await session.execute(
-        select(Credential).where(Credential.user_id == user.id)
+        select(Credential).where(
+            Credential.user_id == user.id,
+            Credential.subscription_id == await _selected_link(session, user, subscription_id),
+        )
     )
 
     rendered: list[ClientEntry] = []
@@ -227,7 +245,8 @@ async def entries_for(
 
 
 async def config_files_for(
-    session: AsyncSession, user: User, *, over: Sequence[NodeTransport] | None = None
+    session: AsyncSession, user: User, *, over: Sequence[NodeTransport] | None = None,
+    subscription_id: str | None = None
 ) -> list[ClientConfig]:
     """Every configuration FILE this user should currently receive — item 27.
 
@@ -255,7 +274,10 @@ async def config_files_for(
     serving = await _rows_rendered_over(session, over)
 
     result = await session.execute(
-        select(Credential).where(Credential.user_id == user.id)
+        select(Credential).where(
+            Credential.user_id == user.id,
+            Credential.subscription_id == await _selected_link(session, user, subscription_id),
+        )
     )
 
     produced: list[ClientConfig] = []
@@ -406,7 +428,8 @@ def archive_of(configs: Sequence[ClientConfig]) -> bytes:
 
 
 async def render(
-    session: AsyncSession, user: User, *, over: Sequence[NodeTransport] | None = None
+    session: AsyncSession, user: User, *, over: Sequence[NodeTransport] | None = None,
+    subscription_id: str | None = None
 ) -> str:
     """The subscription document, exactly as a client receives it.
 
@@ -421,7 +444,7 @@ async def render(
     ``over`` is ``entries_for``'s and is passed straight through, so a document
     rendered over one node's rows is a SHORTER list and not a different shape.
     """
-    entries = await entries_for(session, user, over=over)
+    entries = await entries_for(session, user, over=over, subscription_id=subscription_id)
     # The label is percent-encoded: it contains a space and a separator, and an
     # unencoded fragment is not a valid URI. Clients are forgiving about it, but a
     # user's client is the one thing we cannot debug remotely.

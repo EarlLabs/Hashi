@@ -30,14 +30,17 @@
     {% include "panel/not_pushed.html" %}
     {% with prefix = "subscription" %}{% include "panel/links.html" %}{% endwith %}
     <div class="dialog-actions">
+      <button class="btn btn-secondary" type="button"
+              hx-get="/panel/users/{{ user.id }}/links" hx-target="#dialog-slot">manage links</button>
       <button class="btn btn-secondary" type="button" data-close-dialog>close</button>
     </div>
     {% else %}
     <div class="dialog-body">
-      {{ user.nickname }} has no live subscription, so there is nothing to hand
-      over. That is what a revoked user looks like.
+      {{ user.nickname }} has no active link selected, so there is nothing to hand over.
     </div>
     <div class="dialog-actions">
+      <button class="btn btn-secondary" type="button"
+              hx-get="/panel/users/{{ user.id }}/links" hx-target="#dialog-slot">manage links</button>
       <button class="btn btn-secondary" type="button" data-close-dialog>close</button>
     </div>
     {% endif %}

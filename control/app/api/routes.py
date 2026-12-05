@@ -22,6 +22,7 @@ from control.app.services import (
     apply,
     console,
     health,
+    links,
     nodes,
     onboarding,
     relay,
@@ -332,6 +333,63 @@ async def revoke_user(user_id: str, session: AsyncSession = Depends(session_depe
 
 
 # --- hops between nodes (item 16) -------------------------------------------
+
+
+@router.patch("/users/{user_id}", response_model=schemas.UserResponse)
+async def set_user_link_limit(
+    user_id: str, payload: schemas.UserLinkLimit,
+    session: AsyncSession = Depends(session_dependency),
+):
+    return await links.set_limit(session, user_id, payload.link_limit)
+
+
+async def _link_response(session, request, link) -> dict:
+    handed = await console.links_for(
+        session, request.app.state.settings.public_base_url, link.user, link.id
+    )
+    return dict(
+        id=link.id, user_id=link.user_id, label=link.label,
+        created_at=link.created_at, revoked_at=link.revoked_at,
+        url=handed.url_for(SubscriptionFormat.V1_URI_LIST) if handed else None,
+        config_file_url=handed.url_for(SubscriptionFormat.CLIENT_CONFIG_FILE) if handed else None,
+    )
+
+
+@router.get("/users/{user_id}/links", response_model=list[schemas.LinkResponse])
+async def list_user_links(
+    user_id: str, request: Request, session: AsyncSession = Depends(session_dependency),
+):
+    return [await _link_response(session, request, link)
+            for link in await links.list_links(session, user_id)]
+
+
+@router.post("/users/{user_id}/links", response_model=schemas.LinkCreated, status_code=201)
+async def create_user_link(
+    user_id: str, payload: schemas.LinkCreate, request: Request,
+    session: AsyncSession = Depends(session_dependency),
+):
+    link, reached = await links.create_link(session, user_id, label=payload.label)
+    summary = "link added"
+    if reached.nodes_failed:
+        summary += "; " + "; ".join(reached.clauses())
+    elif not reached.nodes_updated:
+        summary += "; no node is serving, so its configuration is empty"
+    return schemas.LinkCreated(
+        **await _link_response(session, request, link), complete=reached.complete,
+        nodes_updated=reached.nodes_updated, nodes_failed=reached.nodes_failed, summary=summary,
+    )
+
+
+@router.post("/users/{user_id}/links/{link_id}/revoke", response_model=schemas.RevocationResponse)
+async def revoke_user_link(
+    user_id: str, link_id: str, session: AsyncSession = Depends(session_dependency),
+):
+    outcome = await links.revoke_link(session, user_id, link_id)
+    return schemas.RevocationResponse(
+        user_id=user_id, complete=outcome.confirmed, withdrew=outcome.withdrew,
+        nodes_updated=outcome.nodes_updated, nodes_failed=outcome.nodes_failed,
+        summary=outcome.summary(),
+    )
 
 @router.get("/hops", response_model=list[schemas.HopResponse])
 async def list_hops(session: AsyncSession = Depends(session_dependency)):

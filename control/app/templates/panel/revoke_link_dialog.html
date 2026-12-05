@@ -1,0 +1,18 @@
+{# A link withdrawal is destructive and confirms before any credential changes. #}
+<div class="dialog-backdrop">
+  <div class="dialog blueprint" role="dialog" aria-modal="true" aria-labelledby="revoke-link-title">
+    <div class="dialog-title" id="revoke-link-title">Revoke {{ link.label }}?</div>
+    <div class="dialog-body">
+      This withdraws {{ user.nickname }}'s access through this link on every node.
+      Their other links keep working. A replacement link will need to be imported again.
+    </div>
+    <form hx-post="/panel/users/{{ user.id }}/links/{{ link.id }}/revoke" hx-target="#dialog-slot">
+      <div class="dialog-actions">
+        <button class="btn btn-secondary" type="button"
+                hx-get="/panel/users/{{ user.id }}/links" hx-target="#dialog-slot">cancel</button>
+        <button class="btn btn-primary" type="submit">revoke link</button>
+      </div>
+    </form>
+    {% include "panel/corners.html" %}
+  </div>
+</div>

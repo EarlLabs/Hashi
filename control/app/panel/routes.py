@@ -74,6 +74,7 @@ from control.app.services import (
     backups,
     console,
     health,
+    links,
     nodes,
     onboarding,
     relay,
@@ -276,7 +277,7 @@ async def users_screen(
         screen="panel/screens/users.html",
         current="users",
         title="Users",
-        subtitle="who can dial the mesh, and the subscription each of them holds",
+        subtitle="who can dial the mesh, and the links each of them holds",
         context=await _users_context(session),
     )
 
@@ -2919,7 +2920,8 @@ async def reach_node(
 
 @router.get("/users/{user_id}/subscription", response_class=HTMLResponse)
 async def user_subscription(
-    user_id: str, request: Request, session: AsyncSession = Depends(session_dependency)
+    user_id: str, request: Request, session: AsyncSession = Depends(session_dependency),
+    link_id: str | None = None,
 ):
     """Show the URL or URLs to send this user, in its own dialog.
 
@@ -2929,13 +2931,15 @@ async def user_subscription(
     a copy button for exactly this reason.
     """
     user = await users.get_user(session, user_id)
+    if link_id:
+        await links.get_link(session, user_id, link_id)
     return TEMPLATES.TemplateResponse(
         request,
         "panel/subscription_dialog.html",
         {
             "user": user,
             "handed": await console.links_for(
-                session, request.app.state.settings.public_base_url, user
+                session, request.app.state.settings.public_base_url, user, link_id
             ),
             # Read fresh here, like everything else in this dialog: a link shown an hour
             # after the user was added is a link to a fleet that has moved since, and the
@@ -2949,6 +2953,82 @@ async def user_subscription(
             "in_dialog": True,
         },
     )
+
+
+async def _user_links_dialog(request, session, user_id, *, message=None, error=None):
+    user = await users.get_user(session, user_id)
+    issued = await links.list_links(session, user_id)
+    response = TEMPLATES.TemplateResponse(request, "panel/user_links_dialog.html", {
+        "user": user, "issued": issued,
+        "active_count": sum(link.is_active for link in issued),
+        "default_limit": request.app.state.settings.default_user_link_limit,
+        "message": message, "error": error,
+    }, status_code=422 if error else 200)
+    if message:
+        response.headers["HX-Trigger"] = "users-changed, keys-changed, nodes-changed"
+    return response
+
+
+@router.get("/users/{user_id}/links", response_class=HTMLResponse)
+async def user_links_dialog(
+    user_id: str, request: Request, session: AsyncSession = Depends(session_dependency),
+):
+    return await _user_links_dialog(request, session, user_id)
+
+
+@router.post("/users/{user_id}/links", response_class=HTMLResponse)
+async def add_user_link(
+    user_id: str, request: Request, label: str = Form(""),
+    session: AsyncSession = Depends(session_dependency),
+):
+    try:
+        link, reached = await links.create_link(session, user_id, label=label)
+    except DomainError as exc:
+        await session.rollback()
+        return await _user_links_dialog(request, session, user_id, error=exc.message)
+    message = f"{link.label} added"
+    if reached.nodes_failed:
+        message += "; " + "; ".join(reached.clauses())
+    elif not reached.nodes_updated:
+        message += "; no node is serving, so its configuration is empty"
+    return await _user_links_dialog(request, session, user_id, message=message)
+
+
+@router.post("/users/{user_id}/link-limit", response_class=HTMLResponse)
+async def set_user_link_limit(
+    user_id: str, request: Request, link_limit: str = Form(""),
+    session: AsyncSession = Depends(session_dependency),
+):
+    try:
+        try:
+            limit = int(link_limit) if link_limit.strip() else None
+        except ValueError as exc:
+            raise DomainError("the link limit must be a positive whole number") from exc
+        await links.set_limit(session, user_id, limit)
+    except DomainError as exc:
+        await session.rollback()
+        return await _user_links_dialog(request, session, user_id, error=exc.message)
+    return await _user_links_dialog(request, session, user_id, message="link limit saved")
+
+
+@router.get("/users/{user_id}/links/{link_id}/revoke", response_class=HTMLResponse)
+async def revoke_link_dialog(
+    user_id: str, link_id: str, request: Request,
+    session: AsyncSession = Depends(session_dependency),
+):
+    return TEMPLATES.TemplateResponse(request, "panel/revoke_link_dialog.html", {
+        "user": await users.get_user(session, user_id),
+        "link": await links.get_link(session, user_id, link_id),
+    })
+
+
+@router.post("/users/{user_id}/links/{link_id}/revoke", response_class=HTMLResponse)
+async def revoke_link(
+    user_id: str, link_id: str, request: Request,
+    session: AsyncSession = Depends(session_dependency),
+):
+    outcome = await links.revoke_link(session, user_id, link_id)
+    return await _user_links_dialog(request, session, user_id, message=outcome.summary())
 
 
 @router.get("/users/{user_id}/revoke", response_class=HTMLResponse)

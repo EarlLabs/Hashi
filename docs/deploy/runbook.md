@@ -71,6 +71,10 @@ ssh -L PORT:127.0.0.1:PORT USER@SERVER
 - **Отключить:** **Users → revoke** → подтвердить. Изменения применяются на
   нодах сразу и сами. Вернуть доступ — добавить под **новым** именем (старое
   занято, панель откажет) и выдать новую ссылку.
+- **Несколько устройств:** **Users → manage links**. У пользователя по умолчанию
+  до 5 активных ссылок, каждая со своими ключами и адресом в туннеле. Здесь можно
+  добавить ссылку, отозвать одну или изменить лимит пользователя. Пустой лимит
+  использует `HASHI_DEFAULT_USER_LINK_LIMIT` (по умолчанию `5`).
 
 ### Где смотреть
 
@@ -1187,6 +1191,33 @@ entry↔leaf tunnel would route straight past the entry the topology exists to h
    arrives in the first on its own. **"show link"** on the Users screen opens the same
    dialog again.
 3. **Revoking applies by itself too**, on every node the user held access on.
+
+**One user can own several independent links.** Adding a user creates their first
+link. **Users → manage links** adds a labelled link for another device, shows each
+link on demand, revokes one link, and sets a per-user limit. The default is **5 active
+links**, configured with `HASHI_DEFAULT_USER_LINK_LIMIT`; a blank per-user override
+follows that setting. Revoked links do not count toward the limit. Lowering a user's
+limit below their active-link count is refused; lowering the global default keeps
+existing links working and prevents further additions until there is room.
+
+Each link gets separate credentials on every serving transport and its own address
+where a transport uses an address pool. Size those pools for **active links**, not
+people. The subscription URL and config-file URL for one link are two formats of
+the same link and count once. Creating or revoking a link applies the affected nodes;
+read the reported failures and apply any node that could not be updated. Revoking
+the user withdraws **all** their links.
+
+Migration `0012` preserves existing URLs, encrypted credentials and tunnel addresses.
+It refuses legacy records that have credentials without exactly one live subscription,
+so an ambiguous mapping cannot silently break a device. Downgrading is refused while
+a user has more than one live link. The existing singular subscription API continues
+to return the user's oldest active link; new integrations can use:
+
+- `GET /api/users/{id}/links` — list links and their URLs (operator only).
+- `POST /api/users/{id}/links` with `{"label":"laptop"}` — add and push a link.
+- `POST /api/users/{id}/links/{link_id}/revoke` — revoke and push one link.
+- `PATCH /api/users/{id}` with `{"link_limit":8}` or `{"link_limit":null}` — set an
+  override or follow the configured default.
 
 **A manual Apply is for every other change** — a transport's parameters, a decoy, a
 resolver, a pool resized, a hop built or re-pointed. Each of those changes what the panel

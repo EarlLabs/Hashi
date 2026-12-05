@@ -201,6 +201,8 @@ class UserResponse(BaseModel):
 
     id: str
     nickname: str
+    link_limit: int | None
+    effective_link_limit: int
     revoked_at: datetime.datetime | None
     created_at: datetime.datetime
 
@@ -557,3 +559,29 @@ class TransportEnabledChange(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     enabled: bool
+
+
+class UserLinkLimit(BaseModel):
+    """NULL resets this user to the configured default."""
+
+    model_config = ConfigDict(extra="forbid")
+    link_limit: int | None = Field(ge=1)
+
+
+class LinkCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    label: str = Field(min_length=1, max_length=64)
+
+
+class LinkResponse(BaseModel):
+    id: str
+    user_id: str
+    label: str
+    created_at: datetime.datetime
+    revoked_at: datetime.datetime | None
+    url: str | None
+    config_file_url: str | None
+
+
+class LinkCreated(LinkResponse, Reached):
+    pass

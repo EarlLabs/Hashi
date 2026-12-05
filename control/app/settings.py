@@ -88,6 +88,9 @@ class Settings(BaseSettings):
     # control plane directly rather than through Caddy.
     public_https: bool = True
 
+    # Maximum active links for a user without an explicit override.
+    default_user_link_limit: int = Field(default=5, ge=1)
+
     # The certificate every delivery host is served under, and its private key, by path
     # on THIS host — M27.6. One wildcard for the fleet: a certificate per delivery host
     # would publish each Russian entry's name in a Certificate Transparency log as it
