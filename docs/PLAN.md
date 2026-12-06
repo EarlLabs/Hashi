@@ -61,9 +61,12 @@ and a per-user override. API/panel management, delivery isolation, migration and
 concurrency checks are implemented. Static verification passed: 1,356 control,
 1,010 edge and 680 infrastructure tests; all 86 deployed control scenarios passed.
 Independent review converged clean in two rounds after fixing a false-success
-revocation report and a missing empty-config notice. Full cross-zone end-to-end
-verification and deployment acceptance remain open. See the
-[implementation outcome](tracker/M41/outcome.md). The older proposal's
+revocation report and a missing empty-config notice. All four native Linux CI
+jobs, including full end-to-end acceptance, passed on implementation commit
+`ed1465e`. [PR #17](https://github.com/EarlLabs/Hashi/pull/17) targets `develop`;
+owner merge and production acceptance remain open. See the
+[implementation outcome](tracker/M41/outcome.md) and
+[subsequent CI verification](tracker/M41/ci-verification.md). The older proposal's
 groups, moving links between users and bot `/addconfig` are deferred. The
 [December 5 checkpoint](tracker/M41/checkpoint.md) records the earlier stop;
 its [carry-over](tracker/M41/carry-over.md) is historical. The dated updates below
@@ -3846,7 +3849,7 @@ is retained as context, not a claim that its full scope was approved or delivere
 | M41.3 | Global environment default `HASHI_DEFAULT_USER_LINK_LIMIT=5` and nullable per-user override are implemented. Concurrent additions enforce the limit. Group limits and an editable fleet setting are not implemented. |
 | M41.4 | Users show link counts; a management dialog adds, shows and revokes links and sets the user's limit. Mutations use panel feedback conventions and retain refused values. Browser host unavailable; visual acceptance remains. |
 | M41.5 | Operator API supports list/add/revoke links and set/reset a user's limit. Existing singular subscription endpoint remains compatible. No new bot command. |
-| M41.6 | Static suites pass (1,356 control, 1,010 edge, 680 infra), as do all 86 deployed control scenarios. Limit and revocation tests have red-first proof. Independent review converged clean in two rounds. Full cross-zone e2e remains unproven on a native Linux runner. |
+| M41.6 | Static suites pass (1,356 control, 1,010 edge, 680 infra), as do all 86 deployed control scenarios. Limit and revocation tests have red-first proof. Independent review converged clean in two rounds. All four native Linux CI jobs, including full cross-zone e2e, passed on `ed1465e`; see `tracker/M41/ci-verification.md`. |
 | M41.7 | Runbook and environment template describe the implemented default-five scope. Groups, moving links and bot additions from the older proposal are deferred. |
 
 **Resumed at the owner's request.** The December 5 checkpoint is preserved in

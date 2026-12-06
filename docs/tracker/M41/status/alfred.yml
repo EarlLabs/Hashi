@@ -3,6 +3,6 @@ role: overseer
 zone: control
 task: "M41 — multiple independent links per user, configurable default of 5"
 state: done
-progress: "Implementation complete for default-five independent links and per-user overrides; review-loop converged clean in 2 rounds. Verified 1356 control, 1010 edge, 680 infra and 86 deployed control scenarios. Full cross-zone e2e, browser acceptance and production-copy migration rehearsal remain open; no production deployment. See docs/tracker/M41/outcome.md."
+progress: "Implemented and pushed on task/M41; PR #17 targets develop. Default-five independent links and per-user overrides; review-loop clean in 2 rounds. All four native Linux CI jobs, including full e2e, passed on ed1465e. Local checks: 1356 control, 1010 edge, 680 infra, 86 deployed control scenarios. Browser acceptance and production-copy migration rehearsal remain; no production deployment. See docs/tracker/M41/ci-verification.md."
 blockers: null
-updated_at: 2026-12-06T13:01:56Z
+updated_at: 2026-12-06T13:28:07Z
