@@ -1207,6 +1207,12 @@ the same link and count once. Creating or revoking a link applies the affected n
 read the reported failures and apply any node that could not be updated. Revoking
 the user withdraws **all** their links.
 
+If links were revoked earlier, a later whole-user revocation cannot confirm those
+earlier withdrawals: their credential records no longer identify which nodes held
+them. The response remains unconfirmed and tells you to apply any nodes named by
+the earlier failed withdrawals. This also applies when an earlier withdrawal
+succeeded; its success is not retained as per-link node history.
+
 Migration `0012` preserves existing URLs, encrypted credentials and tunnel addresses.
 It refuses legacy records that have credentials without exactly one live subscription,
 so an ambiguous mapping cannot silently break a device. Downgrading is refused while

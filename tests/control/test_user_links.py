@@ -246,21 +246,23 @@ async def test_stale_session_counts_the_links_that_are_active_now(client, sessio
     assert updated.effective_link_limit == 1
 
 
-async def test_partial_link_revocation_is_a_persistent_warning(client, session, reality_params):
-    from .test_operator_flow import activate, create_active_node
+@pytest.mark.parametrize("surface", ["api", "panel"])
+async def test_partial_link_revocation_is_a_persistent_warning(
+    client, session, reality_params, accepting_nodes, surface
+):
+    from control.app.models import Node
 
-    node_id = await create_active_node(client)
-    assert (
-        await client.post(
-            f"/api/nodes/{node_id}/transports",
-            json={
-                "transport_name": "vless-reality",
-                "params": reality_params,
-            },
-        )
-    ).status_code == 201
-    await activate(session, node_id)
+    from .test_adding_a_user_reaches_the_nodes import a_serving_node
+
+    node_id = await a_serving_node(
+        client, reality_params, name="entry", address="192.0.2.71"
+    )
     user = (await client.post("/api/users", json={"nickname": "alice"})).json()
+    assert user["complete"] is True
+    assert user["nodes_updated"] == [node_id]
+    node = await session.get(Node, node_id)
+    node.ssh_private_key = None
+    await session.commit()
     path = f"/panel/users/{user['id']}"
     link = (await client.get(f"/api/users/{user['id']}/links")).json()[0]
     for _ in range(2):
@@ -270,6 +272,19 @@ async def test_partial_link_revocation_is_a_persistent_warning(client, session, 
         assert "banner-failure" in response.text
         assert "innerHTML:#toast-slot" not in response.text
     assert (await client.get(link["url"])).status_code == 404
+
+    # Revoking the person later cannot confirm the earlier failed link withdrawal:
+    # its credential rows are gone, so this call has no record of that node to push.
+    revoked_user = await client.post(f"/{surface}/users/{user['id']}/revoke")
+    assert revoked_user.status_code == 200
+    if surface == "api":
+        assert revoked_user.json()["withdrew"] is True
+        assert revoked_user.json()["complete"] is False
+        assert "earlier link withdrawals" in revoked_user.json()["summary"]
+    else:
+        assert "innerHTML:#banner-slot" in revoked_user.text
+        assert "innerHTML:#toast-slot" not in revoked_user.text
+        assert "earlier link withdrawals" in revoked_user.text
 
 
 async def test_refused_panel_values_are_preserved(client):

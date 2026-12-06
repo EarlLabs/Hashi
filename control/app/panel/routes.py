@@ -2999,14 +2999,14 @@ async def add_user_link(
             request, session, user_id, error=exc.message,
             error_field="label", values={"label": label},
         )
-    message = f"{link.label} added"
+    message = f"{link.label} added for {link.user.nickname}"
     if reached.nodes_failed:
         message += "; " + "; ".join(reached.clauses())
     elif not reached.nodes_updated:
         message += "; no node is serving, so its configuration is empty"
     return await _user_links_dialog(
         request, session, user_id, changed=True,
-        toast=f"{link.label} added for {link.user.nickname}" if reached.complete else None,
+        toast=message if reached.complete else None,
         warning=message if reached.nodes_failed else None,
     )
 

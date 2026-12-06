@@ -15,6 +15,7 @@ async def test_a_user_has_many_links(client):
     name = f"multi-link-{uuid.uuid4().hex[:8]}"
     created = await client.post("/api/users", json={"nickname": name})
     assert created.status_code == 201, created.text
+    assert created.json()["effective_link_limit"] == 5
     user_id = created.json()["id"]
     path = f"/api/users/{user_id}"
     try:
@@ -42,5 +43,8 @@ async def test_a_user_has_many_links(client):
         assert (await client.get(first_path)).status_code == 404
         assert (await client.get(second_path)).status_code == 200
     finally:
-        assert (await client.post(f"{path}/revoke")).status_code == 200
+        withdrawn = await client.post(f"{path}/revoke")
+        assert withdrawn.status_code == 200
     assert (await client.get(second_path)).status_code == 404
+    assert withdrawn.json()["complete"] is False
+    assert "earlier link withdrawals" in withdrawn.json()["summary"]

@@ -19,7 +19,7 @@ from dataclasses import dataclass, field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from control.app.models import AuditAction, Node
+from control.app.models import AuditAction, Node, Subscription
 from control.app.services import apply, audit, users
 from control.app.services.apply import NotUpdated
 
@@ -108,6 +108,13 @@ ALREADY_WITHDRAWN = (
     "nothing pushed from here reaches such a host at all."
 )
 
+EARLIER_LINK_WITHDRAWALS = (
+    "This request cannot confirm earlier link withdrawals: their credential records "
+    "were already removed, so their nodes cannot be identified from this user's "
+    "remaining credentials. Apply any nodes named by those withdrawals from {where}; "
+    "if a node's record says its host is gone, nothing pushed from here reaches it."
+)
+
 
 @dataclass
 class RevocationOutcome:
@@ -127,6 +134,10 @@ class RevocationOutcome:
     # stays true, which is what made the second press read as a success. See ``confirmed``
     # below for the pair a caller should actually act on.
     withdrew: bool = True
+
+    # Earlier link revocations deleted their credential-to-node mapping. A later
+    # whole-user revocation must not turn that missing evidence into confirmation.
+    unconfirmed_prior_links: bool = False
 
     # Nodes whose configuration was re-pushed successfully. The user's credential
     # is gone from the running daemon on each of these.
@@ -162,7 +173,7 @@ class RevocationOutcome:
 
     @property
     def confirmed(self) -> bool:
-        """True only when THIS request withdrew access AND every node accepted it — M23.
+        """Confirm this withdrawal only when no earlier link withdrawal is unverified.
 
         The one property a surface may draw a reassurance from. ``complete`` is not it and
         never was: it is vacuously true for a request that had nothing to push, so a
@@ -174,7 +185,7 @@ class RevocationOutcome:
         answering ``true`` to the retry that is the natural thing for an integration to
         do — the same defect, on the surface nobody watches.
         """
-        return self.withdrew and self.complete
+        return self.withdrew and self.complete and not self.unconfirmed_prior_links
 
     def summary(self) -> str:
         """One line for the operator. Says the uncomfortable thing when it is true.
@@ -196,7 +207,16 @@ class RevocationOutcome:
             # Said before ``complete`` is consulted, because ``complete`` is TRUE here:
             # nothing was affected, so nothing failed. M23.
             return ALREADY_WITHDRAWN.format(where=apply.WHERE_TO_RETRY)
+        prior = (
+            " " + EARLIER_LINK_WITHDRAWALS.format(where=apply.WHERE_TO_RETRY)
+            if self.unconfirmed_prior_links else ""
+        )
         if self.complete:
+            if prior:
+                return (
+                    "remaining access withdrawn in the database; "
+                    f"{len(self.nodes_updated)} node(s) updated." + prior
+                )
             return (
                 f"access withdrawn everywhere; {len(self.nodes_updated)} node(s) updated"
             )
@@ -209,7 +229,7 @@ class RevocationOutcome:
         return (
             f"access withdrawn in the database and on {len(self.nodes_updated)} node(s), "
             f"but {len(self.nodes_failed)} node(s) could NOT be updated and the credential "
-            f"is still live on each until it is: {'; '.join(clauses)}."
+            f"is still live on each until it is: {'; '.join(clauses)}." + prior
         )
 
 
@@ -248,12 +268,21 @@ async def revoke_user(session: AsyncSession, *, user_id: str) -> RevocationOutco
     # and the second one had pushed nothing. ``claim_withdrawal`` asks the row and can
     # only be answered once.
     withdrawing = await users.claim_withdrawal(session, user_id=user_id)
+    # claim_withdrawal holds the user lock, serialising this read against link
+    # revocation. Read before revoke stamps every remaining subscription revoked.
+    prior_links = await session.scalar(
+        select(Subscription.id).where(
+            Subscription.user_id == user_id, Subscription.revoked_at.is_not(None)
+        ).limit(1)
+    )
     if withdrawing:
         audit.record(session, AuditAction.USER_REVOKED, first_label=user.nickname)
 
     affected = await users.revoke(session, user_id=user_id)
 
-    outcome = RevocationOutcome(user_id=user_id, withdrew=withdrawing)
+    outcome = RevocationOutcome(
+        user_id=user_id, withdrew=withdrawing, unconfirmed_prior_links=prior_links is not None
+    )
     return await push_withdrawal(session, affected, outcome)
 
 
