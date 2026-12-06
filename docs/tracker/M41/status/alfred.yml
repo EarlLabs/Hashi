@@ -3,6 +3,6 @@ role: overseer
 zone: control
 task: "M41 — multiple independent links per user, configurable default of 5"
 state: done
-progress: "Merged on main/develop and deployed with M42 as 2936fa1. Production-copy rehearsal and live migration preserve all existing users, links and credentials; 11 public HTTPS links pass; configured default limit is 5. Static and native Linux CI evidence remains in ci-verification.md. Visual panel acceptance remains open. See docs/tracker/M42/deployment.md."
+progress: "Merged and deployed with M42. Owner-requested consolidation now groups the 11 existing links under five users, with device labels and the owner's four links connected to Telegram. All 55 credentials preserved, both delivery formats unchanged, and 11 public HTTPS links pass; default limit 5. Visual panel acceptance remains open. See docs/tracker/M42/ownership-consolidation.md."
 blockers: null
-updated_at: 2026-12-06T17:43:19Z
+updated_at: 2026-12-06T18:21:11Z

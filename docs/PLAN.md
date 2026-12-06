@@ -69,6 +69,14 @@ See [deployment evidence](tracker/M42/deployment.md), [merge status](tracker/M42
 and [the M42 outcome](tracker/M42/outcome.md). A real Telegram command/phone walk
 remains unperformed.
 
+**Ownership follow-up 2026-12-06.** At the owner's request, the 11 legacy device
+users were consolidated into five users with 4, 2, 3, 1 and 1 links. Links now have
+device labels, and the owner's existing four links are bound to the configured
+Telegram owner ID. The service link was matched to the running bot egress
+interface's public identity. All tokens and credential material were preserved;
+both delivery formats were unchanged for every link. See
+[ownership consolidation](tracker/M42/ownership-consolidation.md).
+
 **Update 2026-12-06. M41's default-five implementation is complete and reviewed.**
 One user owns independent subscription links, with a configurable default of **5**
 and a per-user override. API/panel management, delivery isolation, migration and
@@ -3874,6 +3882,10 @@ preceded a successful production-copy migration rehearsal. Live migration reache
 0013 with all 11 users, 11 links and 55 credentials preserved. The cutover took
 22 seconds; VPN nodes, database, Caddy and bot egress kept their running containers.
 Existing links, private panel access and Telegram connectivity passed live checks.
+The subsequent owner-requested consolidation leaves five users with the same
+11 links and 55 credentials; the owner's four renamed links are now available
+through the configured Telegram owner account. See
+[ownership consolidation](tracker/M42/ownership-consolidation.md).
 See [deployment evidence](tracker/M42/deployment.md), [merge status](tracker/M42/merge.md), [plan](tracker/M42/plan.md), [outcome](tracker/M42/outcome.md), and
 [review round 2](tracker/M42/review-round-2.md). A real Telegram command/phone walk
 remains unperformed.
