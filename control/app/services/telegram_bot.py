@@ -46,7 +46,8 @@ TELEGRAM_MESSAGE_LIMIT = 4096
 # a command, and any command this bot does not have — one answer for "what does this
 # do", rather than a second sentence per way of asking.
 USAGE = (
-    "/adduser @username — approves a Telegram user. "
+    "/adduser @username — creates a new user and approves Telegram access. "
+    "/connectuser <user-id> @username — connects Telegram to an existing user, keeping links. "
     "/users — all users, link counts and Telegram status. "
     "/removeuser @username or user-id — revokes their access and every link. "
     "/links — your links. /addlink <label> — add your link. "
@@ -63,7 +64,7 @@ PERSONAL_USAGE = (
     "/removelink <link-id> — revoke one of your links; copy the command from /links."
 )
 PERSONAL_COMMANDS = {"/links", "/addlink", "/removelink"}
-OWNER_COMMANDS = {"/adduser", "/users", "/removeuser", "/nodes", "/apply"}
+OWNER_COMMANDS = {"/adduser", "/connectuser", "/users", "/removeuser", "/nodes", "/apply"}
 
 # Link mutations can restart node services. Bound their frequency even if a
 # permitted account repeatedly removes and adds devices below its active limit.
@@ -164,7 +165,7 @@ async def handle_update(
         if reached is not None:
             await api.send_message(chat_id, _personal_reach(reached))
         return
-    if command in {"/users", "/removeuser"}:
+    if command in {"/users", "/removeuser", "/connectuser"}:
         await _accounts(session, api, chat_id, command, argument)
         return
     if command == "/adduser" and argument.strip().startswith("@"):
@@ -230,6 +231,20 @@ async def _admit(session, api, chat_id, argument, *, base_url):
 
 async def _accounts(session, api, chat_id, command, argument):
     try:
+        if command == "/connectuser":
+            parts = argument.split()
+            if len(parts) != 2 or not parts[1].startswith("@"):
+                await api.send_message(
+                    chat_id, "Use /connectuser <user-id> @username; copy the User ID from /users."
+                )
+                return
+            user = await telegram_accounts.connect(session, parts[0], parts[1])
+            handle = telegram_accounts.username(parts[1])
+            await api.send_message(
+                chat_id, f"Connected @{handle} to {user.nickname}. Existing links kept.\n"
+                "They can message this bot with /links."
+            )
+            return
         if command == "/removeuser":
             user = await telegram_accounts.target(session, argument.strip(), owner_id=chat_id)
             outcome = await revocation.revoke_user(session, user_id=user.id)
@@ -251,6 +266,8 @@ async def _accounts(session, api, chat_id, command, argument):
                 telegram = f"{identity} — {state}"
             state = "active" if user.is_active else "revoked"
             action = f"\n/removeuser {user.id}" if user.is_active and not is_owner else ""
+            if user.is_active and account is None:
+                action = f"\n/connectuser {user.id} @username" + action
             blocks.append(
                 f"{user.nickname} — {state}\nLinks: {active_links} / {user.effective_link_limit}\n"
                 f"Telegram: {telegram}\nUser ID: {user.id}{action}"

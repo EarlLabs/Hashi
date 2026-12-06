@@ -2,8 +2,8 @@ agent: alfred
 role: overseer
 zone: control
 task: "M42: approved Telegram users manage their own links"
-state: done
-progress: "Inventory fix merged as PR #19 and deployed. /users lists all five production users by name with link counts and Telegram status; panel-only User IDs can be removed and the owner remains protected. All native Linux CI jobs passed. Live inventory, 11 public HTTPS links, bot getMe/polling and health passed; existing records preserved. See inventory-deployment.md."
+state: in_progress
+progress: "Existing-user Telegram connection follow-up: owner-requested live account repair complete, five Users and all 12 links preserved. /connectuser implemented; 1,394 control tests and eight deployed Telegram scenarios passed. Independent review and deployment pending. See telegram-connection-fix.md."
 blockers: null
 updated_at: 2026-12-06T19:58:37Z
 pre_read:
