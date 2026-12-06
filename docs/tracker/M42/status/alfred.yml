@@ -3,9 +3,9 @@ role: overseer
 zone: control
 task: "M42: approved Telegram users manage their own links"
 state: blocked
-progress: "PR #18 merged as 2478c06 and promoted to main; develop synchronized. All four CI jobs passed. Deployment authorized, awaiting the target."
-blockers: "Need production SSH host/alias and installation path, or confirmation that the requested target is the localhost Docker stack."
-updated_at: 2026-12-06T15:44:16Z
+progress: "PR #18 merged as 2478c06 and promoted to main; develop synchronized. All four CI jobs passed. Historical field records identify the entry/control host; deployment authorized but not performed."
+blockers: "SSH to the recorded entry/control address times out directly and through the reachable leaf. Need the current SSH address or access route; installation and schema remain unverified."
+updated_at: 2026-12-06T16:45:03Z
 pre_read:
   - CLAUDE.md
   - control/AGENTS.md

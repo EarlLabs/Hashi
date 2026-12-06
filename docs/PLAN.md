@@ -61,7 +61,9 @@ the owner can list/remove users. All 1,381 control tests and six deployed Telegr
 scenarios passed; review converged clean in two rounds. All four native Linux CI
 jobs passed. [PR #18](https://github.com/EarlLabs/Hashi/pull/18) is merged and
 `main` and `develop` contain the release. The owner requested deployment; the
-deployment target is awaiting clarification. See [merge status](tracker/M42/merge.md)
+documented entry/control host is unreachable over SSH from this workstation and
+the reachable leaf. Its current address or access route needs confirmation.
+See [deployment access](tracker/M42/deployment-access.md) and [merge status](tracker/M42/merge.md)
 and [the M42 outcome](tracker/M42/outcome.md).
 
 **Update 2026-12-06. M41's default-five implementation is complete and reviewed.**
@@ -3844,7 +3846,7 @@ command to get there.
 
 ---
 
-## → M42 — Approved Telegram users manage their own links · landed on main 2026-12-06 · deployment target pending
+## → M42 — Approved Telegram users manage their own links · landed on main 2026-12-06 · deployment blocked on SSH access
 
 Owner-requested on 2026-12-06. `/adduser @username`, `/users` and `/removeuser`
 manage Telegram admissions. Approved users and the owner use `/links`,
@@ -3861,9 +3863,11 @@ Verification: 1,381 control tests passed, two expected protocol skips, lint clea
 six deployed Telegram scenarios passed using the stand's fake API. Review found
 one revoked-binding recovery bug, reproduced red first and fixed; round 2 clean.
 PR #18 merged as `2478c06`, with the same tree as the CI-verified `c58958a`.
-`main` and `develop` are synchronized. Deployment is authorized but needs its
-target (production SSH host/path or localhost) identified.
-See [merge status](tracker/M42/merge.md), [plan](tracker/M42/plan.md), [outcome](tracker/M42/outcome.md), and
+`main` and `develop` are synchronized. Deployment is authorized. Historical field
+records identify the entry/control host, but SSH to its recorded address times
+out both directly and through the reachable leaf. The current address or access
+route needs confirmation; no production changes have been made.
+See [deployment access](tracker/M42/deployment-access.md), [merge status](tracker/M42/merge.md), [plan](tracker/M42/plan.md), [outcome](tracker/M42/outcome.md), and
 [review round 2](tracker/M42/review-round-2.md). Production rollout and a real
 Telegram/phone walk are not claimed by the stand.
 
