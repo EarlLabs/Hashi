@@ -1,0 +1,268 @@
+"""Approved private Telegram accounts manage only their own links.
+
+WHAT: admission, binding, ownership and revocation through the bot's real dispatcher.
+WHY: usernames are mutable; an approval must not become authority over another user.
+HOW: real PostgreSQL and HTTP delivery, with the Telegram transport recorded in memory.
+"""
+
+import asyncio
+import re
+
+import httpx
+import pytest
+from sqlalchemy import select
+
+from control.app.models import Credential, Node, TelegramAccount, User
+from control.app.services import telegram_accounts, telegram_bot, users
+from control.app.services.telegram_api import TelegramApi
+
+from .test_the_bot_answers_the_owner_and_nobody_else import (
+    API_URL,
+    OWNER,
+    TOKEN,
+    FakeTelegram,
+    an_update,
+)
+
+
+@pytest.fixture
+def telegram():
+    return FakeTelegram()
+
+
+@pytest.fixture
+async def api(telegram):
+    async with TelegramApi(
+        token=TOKEN, api_url=API_URL, transport=httpx.MockTransport(telegram)
+    ) as client:
+        yield client
+
+
+ALICE = 777001
+BOB = 777002
+
+
+async def say(session, api, settings, telegram, text, sender=OWNER, username=None):
+    update = an_update(text, sender=sender, chat=sender)
+    if username is not None:
+        update["message"]["from"]["username"] = username
+    before = len(telegram.texts)
+    await telegram_bot.handle_update(
+        session, api, update, owner_id=OWNER, base_url=settings.public_base_url
+    )
+    return "\n".join(telegram.texts[before:])
+
+
+def link_ids(text):
+    return re.findall(r"/removelink ([0-9a-f-]{36})", text)
+
+
+def urls(text):
+    return re.findall(r"https?://\S+/sub/[^\s?]+", text)
+
+
+async def test_admitted_user_claims_username_and_manages_links(
+    session, api, settings, telegram, client
+):
+    await say(session, api, settings, telegram, "/adduser @Alice_test")
+    first = await say(session, api, settings, telegram, "/links", ALICE, "ALICE_test")
+    assert "1 / 5" in first
+    assert len(link_ids(first)) == 1
+    first_url = urls(first)[0]
+    added = await say(session, api, settings, telegram, "/addlink laptop", ALICE, "alice_test")
+    assert "laptop" in added
+    assert (await client.get(first_url)).status_code == 200
+    all_links = await say(session, api, settings, telegram, "/links", ALICE, "renamed_alice")
+    assert "2 / 5" in all_links
+    assert len(link_ids(all_links)) == 2
+    assert await say(session, api, settings, telegram, "/links", BOB, "alice_test") == ""
+    await say(session, api, settings, telegram, f"/removelink {link_ids(first)[0]}", ALICE)
+    assert (await client.get(first_url)).status_code == 404
+    assert (await client.get(urls(added)[0])).status_code == 200
+
+
+async def test_owner_has_personal_links_and_users_cannot_administer(
+    session, api, settings, telegram
+):
+    own = await say(session, api, settings, telegram, "/links")
+    assert "1 / 5" in own
+    await say(session, api, settings, telegram, "/adduser @alice_test")
+    await say(session, api, settings, telegram, "/start", ALICE, "alice_test")
+    forbidden = await say(
+        session, api, settings, telegram, f"/removelink {link_ids(own)[0]}", ALICE
+    )
+    assert "no such link" in forbidden.lower()
+    for command in (
+        "/users", "/adduser @evil_user", "/removeuser @alice_test", "/nodes", "/apply x"
+    ):
+        reply = await say(session, api, settings, telegram, command, ALICE)
+        assert "owner" in reply.lower()
+        assert "/sub/" not in reply
+    assert "1 / 5" in await say(session, api, settings, telegram, "/links")
+
+
+async def test_removing_user_cuts_off_bot_and_every_link_and_readmission_is_fresh(
+    session, api, settings, telegram, client
+):
+    await say(session, api, settings, telegram, "/adduser @alice_test")
+    first = await say(session, api, settings, telegram, "/links", ALICE, "alice_test")
+    added = await say(session, api, settings, telegram, "/addlink laptop", ALICE)
+    removed = await say(session, api, settings, telegram, "/removeuser @alice_test")
+    assert "revoked" in removed.lower() or "withdrawn" in removed.lower()
+    assert await say(session, api, settings, telegram, "/links", ALICE, "alice_test") == ""
+    for url in urls(first) + urls(added):
+        assert (await client.get(url)).status_code == 404
+    await say(session, api, settings, telegram, "/adduser @alice_test")
+    fresh = await say(session, api, settings, telegram, "/links", ALICE, "alice_test")
+    assert "1 / 5" in fresh
+    assert not set(urls(fresh)) & set(urls(first) + urls(added))
+
+
+async def test_bot_obeys_configured_limit(session, api, settings, telegram):
+    settings.default_user_link_limit = 2
+    await say(session, api, settings, telegram, "/adduser @alice_test")
+    await say(session, api, settings, telegram, "/start", ALICE, "alice_test")
+    await say(session, api, settings, telegram, "/addlink laptop", ALICE)
+    refused = await say(session, api, settings, telegram, "/addlink extra", ALICE)
+    assert "limit of 2" in refused
+    assert "2 / 2" in await say(session, api, settings, telegram, "/links", ALICE)
+
+
+@pytest.mark.parametrize("extra", [
+    {"forward_origin": {}}, {"forward_date": 1}, {"business_connection_id": "x"},
+    {"via_bot": {}}, {"sender_chat": {}},
+])
+async def test_indirect_messages_cannot_claim_admission(session, api, settings, telegram, extra):
+    await say(session, api, settings, telegram, "/adduser @alice_test")
+    update = an_update("/links", sender=ALICE, chat=ALICE, **extra)
+    update["message"]["from"]["username"] = "alice_test"
+    before = len(telegram.texts)
+    await telegram_bot.handle_update(
+        session, api, update, owner_id=OWNER, base_url=settings.public_base_url
+    )
+    assert len(telegram.texts) == before
+    account = await session.scalar(select(TelegramAccount))
+    assert account.telegram_id is None
+
+
+@pytest.mark.parametrize("handle", ["@-a", "@with space", "@alice_test\n@bob_test", "@" + "x" * 33])
+async def test_invalid_admission_creates_nobody(session, api, settings, telegram, handle):
+    reply = await say(session, api, settings, telegram, "/adduser " + handle)
+    assert "username" in reply
+    assert not list(await session.scalars(select(User)))
+
+
+@pytest.mark.parametrize("handle", ["tiny", "n" * 32])
+async def test_short_and_maximum_length_usernames_can_join(
+    session, api, settings, telegram, handle
+):
+    await say(session, api, settings, telegram, "/adduser @" + handle)
+    assert "1 / 5" in await say(session, api, settings, telegram, "/links", ALICE, handle)
+
+
+async def test_removed_account_can_claim_a_new_admission_after_renaming(
+    session, api, settings, telegram, client
+):
+    await say(session, api, settings, telegram, "/adduser @alice_test")
+    old = await say(session, api, settings, telegram, "/links", ALICE, "alice_test")
+    await say(session, api, settings, telegram, "/removeuser @alice_test")
+    assert await say(session, api, settings, telegram, "/links", ALICE, "renamed_alice") == ""
+    await say(session, api, settings, telegram, "/adduser @renamed_alice")
+    fresh = await say(session, api, settings, telegram, "/links", ALICE, "renamed_alice")
+    assert "1 / 5" in fresh
+    assert (await client.get(urls(old)[0])).status_code == 404
+    assert not set(urls(old)) & set(urls(fresh))
+    assert await say(session, api, settings, telegram, "/links", BOB, "alice_test") == ""
+
+
+async def test_owner_can_get_fresh_personal_access_after_panel_revocation(
+    session, api, settings, telegram, client
+):
+    old = await say(session, api, settings, telegram, "/links")
+    account = await session.scalar(select(TelegramAccount))
+    assert (await client.post(f"/api/users/{account.user_id}/revoke")).status_code == 200
+    fresh = await say(session, api, settings, telegram, "/links")
+    assert "1 / 5" in fresh
+    assert (await client.get(urls(old)[0])).status_code == 404
+    assert not set(urls(old)) & set(urls(fresh))
+
+
+async def test_existing_nickname_is_never_claimed_without_explicit_admission(
+    session, api, settings, telegram
+):
+    legacy = await users.create_user(session, nickname="@alice_test")
+    assert await say(session, api, settings, telegram, "/links", ALICE, "alice_test") == ""
+    await say(session, api, settings, telegram, "/adduser @alice_test")
+    account = await session.scalar(select(TelegramAccount))
+    assert account.user_id != legacy.id
+
+
+async def test_owner_claims_an_admission_and_cannot_revoke_own_bot_access(
+    session, api, settings, telegram
+):
+    await say(session, api, settings, telegram, "/adduser @owner_test")
+    assert "1 / 5" in await say(session, api, settings, telegram, "/links", OWNER, "owner_test")
+    assert len(list(await session.scalars(select(User)))) == 1
+    assert "owner keeps" in await say(
+        session, api, settings, telegram, "/removeuser @owner_test"
+    )
+    assert "1 / 5" in await say(session, api, settings, telegram, "/links")
+
+
+async def test_two_accounts_cannot_claim_one_invitation(app, session):
+    await telegram_accounts.admit(session, "alice_test")
+    async def claim(sender):
+        async for other in app.state.database.session():
+            user, _ = await telegram_accounts.resolve(
+                other, telegram_id=sender, handle="alice_test"
+            )
+            return user.id if user else None
+    answers = await asyncio.gather(claim(ALICE), claim(BOB))
+    assert sum(value is not None for value in answers) == 1
+
+
+async def test_link_change_rate_is_bounded_and_recovers(
+    session, api, settings, telegram, monkeypatch
+):
+    now = [1000.0]
+    monkeypatch.setattr(telegram_bot, "monotonic", lambda: now[0])
+    await say(session, api, settings, telegram, "/adduser @alice_test")
+    first = await say(session, api, settings, telegram, "/links", ALICE, "alice_test")
+    command = f"/removelink {link_ids(first)[0]}"
+    for _ in range(telegram_bot.LINK_CHANGES_PER_MINUTE):
+        await say(session, api, settings, telegram, command, ALICE)
+    reply = await say(session, api, settings, telegram, "/addlink next", ALICE)
+    assert "Too many link changes" in reply
+    now[0] += 61
+    assert "next" in await say(session, api, settings, telegram, "/addlink next", ALICE)
+
+
+async def test_link_push_and_failed_withdrawal_are_reported_without_node_details(
+    session, api, settings, telegram, client, reality_params, accepting_nodes
+):
+    from .test_adding_a_user_reaches_the_nodes import a_serving_node
+
+    node_id = await a_serving_node(
+        client, reality_params, name="private-node-name", address="192.0.2.71"
+    )
+    await say(session, api, settings, telegram, "/adduser @alice_test")
+    first = await say(session, api, settings, telegram, "/links", ALICE, "alice_test")
+    added = await say(session, api, settings, telegram, "/addlink laptop", ALICE)
+    assert "Link ready" in added
+    credentials = list((await session.scalars(select(Credential))).unique())
+    assert len(credentials) == 2
+    assert credentials[0].subject != credentials[1].subject
+    node = await session.get(Node, node_id)
+    node.ssh_private_key = None
+    await session.commit()
+    removed = await say(
+        session, api, settings, telegram, f"/removelink {link_ids(first)[0]}", ALICE
+    )
+    assert "not confirmed" in removed
+    assert "private-node-name" not in removed
+    assert (await client.get(urls(first)[0])).status_code == 404
+    assert (await client.get(urls(added)[0])).status_code == 200
+    denied = await say(session, api, settings, telegram, "/removeuser @alice_test")
+    assert "private-node-name" in denied
+    assert "earlier link withdrawals" in denied
+    assert (await client.get(urls(added)[0])).status_code == 404

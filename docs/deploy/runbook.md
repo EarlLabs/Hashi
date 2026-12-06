@@ -1720,11 +1720,10 @@ and DNS logging off, the Routing screen shows the lists and never their use, and
 writes nothing. The lists themselves are in the control database and therefore in every
 backup — they are public data and your own two lists, not anything about a user.
 
-## Adding a user from Telegram (the owner's bot)
+## Managing users and links from Telegram
 
-A long-polling bot that takes one command from one Telegram account — yours — and runs
-the add the panel's dialog runs: create the user, push them to every serving node, hand
-back the links. Nothing else, from nobody else. Since M39 it is **its own container**
+A long-polling bot where the owner admits users and operates nodes, and approved
+users manage their own independent links. Since M39 it is **its own container**
 beside the control plane (`telegram-bot` in `deploy/docker-compose.yml`), tied to the
 panel only by the shared database — the control plane itself no longer polls. It is
 **off** until the `telegram-bot` profile is switched on with the two lines below in
@@ -1820,9 +1819,54 @@ it can never fall back to dialling `api.telegram.org` in the clear from the box.
 
 ### What the bot answers
 
-Every reply below is to a message from your id, in your private chat with the bot.
+All commands require a direct private message. Forwarded, edited, group and business
+messages cannot act. Owner authority comes from `HASHI_TELEGRAM_OWNER_ID`.
 
-- **`/adduser <nickname>`** — several people at once is one nickname per line in the same
+**Owner user management (M42):**
+
+- `/adduser @alice` approves that Telegram username and creates a User with one
+  initial link. One username per command; matching is case-insensitive. Ask that
+  person to send `/start` to the bot. Their first direct message binds the admission
+  to Telegram's numeric account ID. Before that binding, approval means the current
+  holder of the username; approve carefully and have them join promptly.
+- After binding, username changes do not change access. A different account taking
+  the old username cannot claim it. `/users` shows the admission username, pending,
+  ready or revoked state, and the User ID. It deliberately keeps the original
+  admission username rather than silently changing the meaning of owner commands.
+- `/removeuser @alice` or `/removeuser <user-id>` withdraws bot access and revokes
+  every link, then pushes the withdrawal. Read any incomplete-withdrawal warning
+  and finish applying the affected nodes. The revoked User remains in the panel.
+- Explicitly adding a revoked username again creates a fresh User and first link.
+  Old links never revive. Existing panel users are not matched by nickname; a name
+  alone never grants access to their credentials.
+
+**Personal link commands, available to every approved user and the owner:**
+
+| Command | Result |
+|---|---|
+| `/start`, `/help` | Explain available commands |
+| `/links` | List your active links, their URLs, removal commands and used/allowed count |
+| `/addlink phone` | Add a labelled independent link and push it to the nodes |
+| `/removelink <link-id>` | Revoke that link; sibling links keep working |
+
+The configured default is five active links, with the same per-user override as
+the panel. Removing a link frees a slot. Personal link changes are limited to six
+per minute per User in the running bot process; restarting the bot resets this
+short cooldown. Link URLs are credentials: keep them private. A failed node push
+is reported without exposing node diagnostics to a regular user.
+
+The owner uses `/links` too. On the first personal command, the bot claims an
+existing pending admission matching the owner's username, or creates their personal
+User. `/removeuser` cannot revoke the owner's bound bot account; use `/removelink`
+for the owner's devices. If the panel revoked the owner's personal User, the next
+personal command creates fresh access without reviving old links. A removed user
+who changed usernames can join again only after the owner approves their current
+username. Unknown and revoked accounts without fresh approval receive no response.
+
+**Existing owner commands:**
+
+- **`/adduser <nickname>` without `@`** creates a panel-only user and grants no Telegram
+  access. Several people at once is one nickname per line in the same
   message, exactly what the panel's add dialog accepts. The first reply is
   `adding, about a minute per node`; the add runs with the same validation, the same push
   to every serving node and the same trail entry as the panel's dialog (**Audit** shows
@@ -1843,7 +1887,7 @@ Every reply below is to a message from your id, in your private chat with the bo
   across two. The links show no preview: the bot asks Telegram not to fetch them.
 - **A nickname that is taken** gets, after the `adding` line, the sentence the panel
   shows — `a user called '<name>' already exists` — followed by `Nothing was added. The
-  panel shows every user and their links; the bot never re-sends a link.` A revoked
+  panel shows every user and their links; /links shows your own links.` A revoked
   user's name is taken too; bring them back under a new name, as the panel section says.
 - **`/nodes`** — which serving nodes are behind what the panel would push: the nodes the
   panel's **not applied** block names at that moment, read from the record with nothing
@@ -1881,20 +1925,15 @@ Every reply below is to a message from your id, in your private chat with the bo
   `applying <name> did not complete — the Nodes screen shows the state it was left in;
   what failed is in the control plane's log.` One node per command; there is no
   apply-everything.
-- **`/start`, `/help`, a bare `/adduser` or `/apply`, and anything else** get the usage
-  line: `/adduser <nickname> — one nickname per line — adds them, pushes them to every
-  serving node and replies with their links. /nodes — which serving nodes are behind what
-  would be pushed, with the /apply for each. /apply <name> — the Nodes screen's Apply,
-  for that one node. Everything else is on the panel.`
-- **Anyone else** — any other id, a group, a channel, a forwarded message — gets
+- **`/start`, `/help`, a bare `/adduser` or `/apply`, and unknown commands** show the
+  owner the user, link and node commands. Approved users see only personal commands.
+- **Unknown or revoked accounts**, groups, channels and forwarded messages get
   **silence, by design**: no reply, nothing created, and no log line naming who tried.
   Anybody can find a bot by its username and write to it; a refusal would confirm the bot
   acts for someone, and a log line would be a record about a person.
 
-What it does not do, on purpose: revoke, list, re-send a link, serve a second account.
-Those are the panel's — **show link** on the Users screen is where a link is read again.
-And it applies one named node per command: there is no apply-everything, and the Nodes
-screen has no such press either.
+Link-limit overrides remain on the Users panel. The bot applies one named node
+per command: there is no apply-everything.
 
 Commands are handled one at a time, in the order Telegram delivers them, and each is
 attempted once. A command that fails inside the control plane is answered with nothing —

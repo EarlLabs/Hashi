@@ -1,107 +1,35 @@
-"""The owner's Telegram commands, and silence for everyone else — M37.2, M38.1, M38.2.
+"""Private Telegram commands for the owner and approved users.
 
-WHAT: ``handle_update`` — given one Telegram update, decide whether it is the owner's
-      own message and, if it is, carry out the command it names (``/adduser``; since
-      M38.1 ``/nodes``; since M38.2 ``/apply``) or answer with the usage line. Everything
-      else about the bot —
-      polling, sessions, backoff, the lifespan task — is the caller's
-      (``services/telegram_poller``): this module opens no session, dials nothing but
-      the replies, and starts no task.
-WHY:  anyone can find a bot by name and message it, so the first thing this module does
-      with an update is decide whether it is from the owner, and the decision is taken
-      BEFORE any call is made and before any log line is written. A message from anybody
-      else returns as if it had never arrived: no reply, no user, and no record naming the
-      sender — a record of who tried is a record about a person, and this product keeps
-      none (CLAUDE.md). The gate is three facts that all have to hold: the sender's id,
-      the chat's id and the chat being private. The sender alone is not enough — the
-      owner's id as ``from`` inside a group is the owner's words relayed to a room — and
-      a forwarded message is refused even in the owner's own private chat, because its
-      words are another account's.
-HOW:  the add is ``onboarding.add_users``, exactly what the panel's dialog calls, with the
-      text after ``/adduser`` split the way that dialog splits its box: one nickname per
-      line. Two replies: "adding" first, because the add blocks for every node it pushes
-      to and the owner is looking at a phone with no spinner on it; then the links, one
-      block per person, built from ``console.links_for`` so the bot and the panel cannot
-      hand a link over differently. A refusal — a ``DomainError`` out of the add — is
-      answered with the service's own sentence, the one the panel shows, and that nothing
-      was added; when the person already exists (``users.NicknameTaken``), one more
-      sentence points at the panel for what the bot does not do (re-send an existing user's
-      links). The order of the two replies is load-bearing: if the "adding" message cannot
-      be sent, the add is NOT started and the failure propagates — a command whose
-      acknowledgement could not reach its author is re-sent by its author when Telegram is
-      back, and a user they never heard about is not.
-
-      TELEGRAM CAPS A MESSAGE AT 4096 CHARACTERS and the client does not split. The reply
-      here is packed into as many messages as it needs at BLOCK boundaries — a person's
-      links stay in one message — falling back to line boundaries, then to a hard cut, for
-      a block or a line that would not fit a message on its own, which no block built here
-      can be (two links and a 64-character nickname is a few hundred characters). Rejected:
-      one message per person, which for a pasted list of fifty is fifty sends into one chat
-      and the rate limit Telegram applies to exactly that; and sending the whole reply and
-      letting Telegram refuse it, which loses every link after the first 4096 characters.
-
-      ONE AT A TIME is the caller's promise, not this module's mechanism: ``handle_update``
-      is one plain coroutine that assumes it is awaited to completion before the next
-      update is handed to it, and takes no lock of its own — two concurrent calls would
-      interleave their replies. The serialisation lives where the updates are read, and a
-      lock here would state the same rule a second time in the wrong place.
-
-      ``/nodes`` — M38.1 — is the console's own reading of which serving nodes are behind
-      what would be pushed (``console.nodes_missing_what_they_would_be_given``), which
-      dials nothing: the reply is instant and true at the moment it is read, and a bot
-      command never holds an SSH session to the fleet open. Each such node is said in the
-      console's own sentence for a node that is behind (``console.NOT_PUSHED``) with the
-      command that applies it under it; one sentence when there is none. The same offer
-      closes the add's reply for every node the add could not update, under the panel's
-      sentence saying why: the owner is reading on a phone, and the next thing to do is a
-      line in the chat they are in rather than a screen.
-
-      ``/apply <name>`` — M38.2 — is the Nodes screen's Apply and not the add's fan-out:
-      ``apply.apply_node`` with the fan-out's guard left off, so it may take a node into
-      service and marks it degraded on a failure after the first byte, exactly as the
-      button does. One node per command, named by its name as typed and nothing looser —
-      a name that matches nothing is refused in a sentence naming it, before anything is
-      said about applying. The two-reply shape is ``/adduser``'s, for the same reason: an
-      apply is tens of seconds and the phone has no spinner. THE SECOND REPLY IS NEVER
-      ``str(exc)`` AND NEVER A CONFIG. A success is said in the panel's own sentence for
-      it, which names the configs applied and, when the apply could not take the serving
-      reading, which ones. A refusal or a failure is the sentence the API envelope would
-      carry — except ``ConfigRefused``, the one failure whose own type says its message
-      may carry an upstream checker's words, and with them a node's private key
-      (``errors.ConfigRefused``; ``apply.validate_before_push``). The panel shows that
-      one on a banner behind the operator's session; a chat passes through a third
-      party's servers and stays on every device the owner is logged in on, so here it is
-      said the way the add's reply says a node it could not update — from the failure's
-      KIND and the node's name (``onboarding.why_not_reached``), a sentence that ends by
-      sending the owner to the Nodes screen to read the words. Rejected: the kind's
-      sentence for every failure, which would lose the API's own account of a host that
-      could not be reached or has nothing to apply. Anything else out of the apply — not
-      a refusal, not a failure the apply itself put into words — is answered with one
-      fixed sentence naming the node and the screen that shows what became of it, and
-      then re-raised untouched for the caller to log by type: unlike the add, whose
-      links reply is the whole point and whose absence the log explains, an apply that
-      stopped mid-way has left a node in SOME state, and the owner holding a phone needs
-      to be told to go and look rather than left waiting for a second reply.
-
-      THE LOG gets one line from this module, and only when the add has completed and the
-      reply carrying the links could not be sent — the one state a person reading the log
-      cannot otherwise reconstruct (the users exist and are pushed; the owner never saw
-      the links). It carries the failure's own sentence and a count; never a nickname,
-      a link or any text that was sent or received. Every other failure propagates as it
-      is, for the caller to log once.
+WHAT: the owner admits/removes accounts and operates nodes; each approved account
+      lists, adds and revokes its own independent links.
+WHY: account ownership must survive username changes without sharing operator power.
+HOW: direct private human messages only, numeric owner authority, once-bound user
+     identities, and ownership-scoped link services. Replies are plain text and
+     split below Telegram's message limit. Node diagnostics are owner-only;
+     unknown/revoked accounts stay silent. Payloads and bearer URLs are never logged.
 """
 
 import contextlib
 import logging
 import re
 from collections.abc import Awaitable, Callable, Iterator, Sequence
+from time import monotonic
 from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from control.app.errors import ConfigRefused, DomainError, NotFound
 from control.app.models import User
-from control.app.services import apply, console, onboarding, relocation, users
+from control.app.services import (
+    apply,
+    console,
+    links,
+    onboarding,
+    relocation,
+    revocation,
+    telegram_accounts,
+    users,
+)
 from control.app.services.apply import NotUpdated
 from control.app.services.telegram_api import TelegramApi, TelegramCallFailed
 
@@ -118,11 +46,45 @@ TELEGRAM_MESSAGE_LIMIT = 4096
 # a command, and any command this bot does not have — one answer for "what does this
 # do", rather than a second sentence per way of asking.
 USAGE = (
+    "/adduser @username — approves a Telegram user. /users — approved accounts. "
+    "/removeuser @username or user-id — revokes their access and every link. "
+    "/links — your links. /addlink <label> — add your link. "
+    "/removelink <link-id> — revoke your link. "
     "/adduser <nickname> — one nickname per line — adds them, pushes them to every "
     "serving node and replies with their links. /nodes — which serving nodes are behind "
     "what would be pushed, with the /apply for each. /apply <name> — the Nodes screen's "
     "Apply, for that one node. Everything else is on the panel."
 )
+
+PERSONAL_USAGE = (
+    "/links — show your links and available slots. "
+    "/addlink <label> — create a link, for example /addlink phone. "
+    "/removelink <link-id> — revoke one of your links; copy the command from /links."
+)
+PERSONAL_COMMANDS = {"/links", "/addlink", "/removelink"}
+OWNER_COMMANDS = {"/adduser", "/users", "/removeuser", "/nodes", "/apply"}
+
+# Link mutations can restart node services. Bound their frequency even if a
+# permitted account repeatedly removes and adds devices below its active limit.
+LINK_CHANGES_PER_MINUTE = 6
+_link_changes: dict[str, list[float]] = {}
+
+
+def _allow_link_change(user_id: str) -> bool:
+    now = monotonic()
+    for key in list(_link_changes):
+        recent = [at for at in _link_changes[key] if at > now - 60]
+        if recent:
+            _link_changes[key] = recent
+        else:
+            del _link_changes[key]
+    recent = _link_changes.setdefault(user_id, [])
+    if len(recent) >= LINK_CHANGES_PER_MINUTE:
+        return False
+    recent.append(now)
+    return True
+
+
 ADDING = "adding, about a minute per node"
 # ``/apply`` before the apply, naming the node as the reply after it will. "About a
 # minute" is the apply's own settle window plus the dial, and it is a promise about this
@@ -148,7 +110,7 @@ NOTHING_ADDED = "Nothing was added."
 # After NOTHING_ADDED, and only when the person already exists — the one refusal whose
 # answer is on the panel. It used to close every refusal, where under "a nickname must
 # be 64 characters or fewer" it read as a non-sequitur (M37 acceptance).
-SEE_THE_PANEL = "The panel shows every user and their links; the bot never re-sends a link."
+SEE_THE_PANEL = "The panel shows every user and their links; /links shows your own links."
 
 # A command is the first token when it starts with ``/``: everything up to the first
 # whitespace, then the rest of the text — whatever follows on the same line and every
@@ -170,19 +132,43 @@ async def handle_update(
     owner_id: int,
     base_url: str,
 ) -> None:
-    """Act on one update if, and only if, it is the owner's own message.
-
-    ``owner_id`` is the one account this bot answers; ``base_url`` is what a link is
-    built on (``settings.public_base_url``). Returns having replied, or having done
-    nothing. Raises what a reply raises (``TelegramCallFailed``) and what an add raises
-    that is not a refusal; a refusal is answered, not raised.
-    """
-    message = _the_owners_message(update, owner_id)
+    """Dispatch private messages using owner authority or a bound personal identity."""
+    message = _private_message(update, owner_id)
     if message is None:
         return
     chat_id: int = message["chat"]["id"]
     text = message.get("text")
     command, argument = _parse(text) if isinstance(text, str) else (None, "")
+    owner = chat_id == owner_id
+    if not owner or command in PERSONAL_COMMANDS:
+        handle = message["from"].get("username")
+        try:
+            user, reached = await telegram_accounts.resolve(
+                session, telegram_id=chat_id,
+                handle=handle if isinstance(handle, str) else None, owner=owner,
+            )
+        except DomainError:
+            await session.rollback()
+            if owner:
+                await api.send_message(
+                    chat_id, "Could not set up your account; check the Users panel."
+                )
+            return
+        if user is None:
+            return
+        if command in OWNER_COMMANDS:
+            await api.send_message(chat_id, "That command is owner-only. " + PERSONAL_USAGE)
+            return
+        await _personal(session, api, chat_id, user, command, argument, base_url=base_url)
+        if reached is not None:
+            await api.send_message(chat_id, _personal_reach(reached))
+        return
+    if command in {"/users", "/removeuser"}:
+        await _accounts(session, api, chat_id, command, argument)
+        return
+    if command == "/adduser" and argument.strip().startswith("@"):
+        await _admit(session, api, chat_id, argument, base_url=base_url)
+        return
     handler = _COMMANDS.get(command) if command is not None else None
     if handler is None:
         await api.send_message(chat_id, USAGE)
@@ -190,15 +176,8 @@ async def handle_update(
     await handler(session, api, chat_id, argument, base_url=base_url)
 
 
-def _the_owners_message(update: dict[str, Any], owner_id: int) -> dict[str, Any] | None:
-    """The update's message when the owner typed it into their private chat, else ``None``.
-
-    Decided from the update alone, with nothing called and nothing logged on the way to
-    ``None``: that is the whole of "silence for everyone else". ``owner_id`` itself is
-    checked first, so a caller that passed nothing cannot turn this into a bot that
-    answers anyone — the setting refuses that at boot, and this is the same refusal one
-    layer down.
-    """
+def _private_message(update: dict[str, Any], owner_id: int) -> dict[str, Any] | None:
+    """Only a direct human message in that sender's own private chat is actionable."""
     if type(owner_id) is not int or owner_id <= 0:
         return None
     message = update.get("message")
@@ -206,16 +185,148 @@ def _the_owners_message(update: dict[str, Any], owner_id: int) -> dict[str, Any]
         return None
     # Forwarded, under either of the Bot API's two shapes for it: the words are another
     # account's, whoever pressed forward.
-    if "forward_origin" in message or "forward_date" in message:
+    if any(key in message for key in (
+        "forward_origin", "forward_date", "sender_chat", "via_bot", "business_connection_id"
+    )):
         return None
     sender, chat = message.get("from"), message.get("chat")
     if not isinstance(sender, dict) or not isinstance(chat, dict):
         return None
-    if _id_of(sender) != owner_id or _id_of(chat) != owner_id:
+    sender_id = _id_of(sender)
+    if sender_id is None or not 0 < sender_id < 2**63 or _id_of(chat) != sender_id:
+        return None
+    if sender.get("is_bot") is not False:
         return None
     if chat.get("type") != "private":
         return None
     return message
+
+
+async def _admit(session, api, chat_id, argument, *, base_url):
+    try:
+        # A single username per admission makes the binding unambiguous.
+        telegram_accounts.username(argument.strip())
+    except DomainError as exc:
+        await api.send_message(chat_id, exc.message)
+        return
+    await api.send_message(chat_id, ADDING)
+    try:
+        user, reached = await telegram_accounts.admit(session, argument.strip())
+    except DomainError as exc:
+        await session.rollback()
+        await api.send_message(chat_id, exc.message)
+        return
+    blocks = [
+        f"Approved {user.nickname}. They can message this bot with /start.\n"
+        "Their current Telegram account will bind on their first private message.\n\n"
+        + await _links_block(session, base_url, user),
+        _personal_reach(reached),
+        *(_not_updated_block(name, kind) for name, kind in reached.not_updated()),
+    ]
+    for text in _messages(blocks):
+        await api.send_message(chat_id, text)
+
+
+async def _accounts(session, api, chat_id, command, argument):
+    try:
+        if command == "/removeuser":
+            user = await telegram_accounts.target(session, argument.strip(), owner_id=chat_id)
+            outcome = await revocation.revoke_user(session, user_id=user.id)
+            for text in _messages([outcome.summary()]):
+                await api.send_message(chat_id, text)
+            return
+        rows = await telegram_accounts.inventory(session)
+        blocks = ["Telegram users (admission usernames; account IDs stay bound after renaming):"]
+        for account, user in rows:
+            state = "revoked" if not user.is_active else (
+                "ready" if account.telegram_id is not None else "awaiting first message"
+            )
+            name = f"@{account.username}" if account.username else "Owner"
+            action = "" if account.telegram_id == chat_id else f"\n/removeuser {user.id}"
+            blocks.append(f"{name} — {state}\nUser ID: {user.id}{action}")
+        if not rows:
+            blocks.append("No Telegram users yet. Use /adduser @username.")
+        for text in _messages(blocks):
+            await api.send_message(chat_id, text)
+    except DomainError as exc:
+        await session.rollback()
+        await api.send_message(chat_id, exc.message)
+
+
+def _personal_reach(outcome: onboarding.ReachOutcome) -> str:
+    if not outcome.complete:
+        return "Link saved, but setup is not complete everywhere. Ask the owner to finish setup."
+    if not outcome.nodes_updated:
+        return "Link saved. No configurations are available yet; ask the owner to finish setup."
+    return "Link ready."
+
+
+async def _personal_link_block(session, base_url, user, link):
+    handed = await console.links_for(session, base_url, user, link.id)
+    if handed is None:
+        return "This link has been revoked."
+    return "\n".join([
+        link.label, *(f"{item.heading}: {item.url}" for item in handed.links),
+        f"/removelink {link.id}",
+    ])
+
+
+async def _personal(session, api, chat_id, user, command, argument, *, base_url):
+    try:
+        if command == "/addlink":
+            # Validate expected user-facing errors before provisioning, so resource
+            # failures can stay generic without exposing node names or pool details.
+            label = argument.strip()
+            if not label or len(label) > 64:
+                await api.send_message(chat_id, "Use /addlink <label>, from 1 to 64 characters.")
+                return
+            active = [link for link in await links.list_links(session, user.id) if link.is_active]
+            if len(active) >= user.effective_link_limit:
+                await api.send_message(
+                    chat_id,
+                    f"You have reached your limit of {user.effective_link_limit} active links.",
+                )
+                return
+            if not _allow_link_change(user.id):
+                await api.send_message(chat_id, "Too many link changes. Try again in a minute.")
+                return
+            await api.send_message(chat_id, "Adding your link…")
+            link, reached = await links.create_link(session, user.id, label=label)
+            blocks = [
+                await _personal_link_block(session, base_url, user, link), _personal_reach(reached)
+            ]
+        elif command == "/removelink":
+            # Object authorization happens in get_link/revoke_link using the bound
+            # User ID, so a guessed link ID never changes whose link is touched.
+            await links.get_link(session, user.id, argument.strip())
+            if not _allow_link_change(user.id):
+                await api.send_message(chat_id, "Too many link changes. Try again in a minute.")
+                return
+            await api.send_message(chat_id, "Revoking your link…")
+            outcome = await links.revoke_link(session, user.id, argument.strip())
+            blocks = ["Link revoked." if outcome.confirmed else (
+                "Link URL revoked. Withdrawal from every node is not confirmed; "
+                "ask the owner to finish it."
+            )]
+        elif command == "/links":
+            active = [link for link in await links.list_links(session, user.id) if link.is_active]
+            blocks = [f"Your links: {len(active)} / {user.effective_link_limit}"]
+            blocks.extend([
+                await _personal_link_block(session, base_url, user, link) for link in active
+            ])
+            blocks.append(PERSONAL_USAGE)
+        else:
+            blocks = [PERSONAL_USAGE]
+        for text in _messages(blocks):
+            await api.send_message(chat_id, text)
+    except NotFound:
+        await session.rollback()
+        await api.send_message(chat_id, "No such link in your account. Use /links.")
+    except DomainError:
+        await session.rollback()
+        await api.send_message(
+            chat_id, "Could not complete that change. Check /links or ask the owner."
+        )
 
 
 def _id_of(record: dict[str, Any]) -> int | None:
@@ -232,7 +343,7 @@ def _parse(text: str) -> tuple[str | None, str]:
     and everything after it on the token are dropped before dispatch: ``/adduser@x hank``
     adds ``hank``, and ``/adduser@x`` alone is a bare ``/adduser``. The tail is NOT
     compared to the bot's username: this module is never told it, and the only chat a
-    message reaches here from is the owner's private one, where there is no second bot
+    message reaches here from is a private one, where there is no second bot
     the tail could be telling apart. Before this, the token ended at the first
     non-word character and ``@hashi_e2e_bot`` went on to be the nickname.
     """

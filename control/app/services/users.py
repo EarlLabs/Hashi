@@ -115,7 +115,9 @@ class Created:
     node_ids: list[str]
 
 
-async def create_users(session: AsyncSession, *, nicknames: Sequence[str]) -> Created:
+async def create_users(
+    session: AsyncSession, *, nicknames: Sequence[str], commit: bool = True
+) -> Created:
     """Register users, mint each a subscription, and grant each every serving node.
 
     All of it in one operation because a user without a subscription cannot be given
@@ -209,9 +211,12 @@ async def create_users(session: AsyncSession, *, nicknames: Sequence[str]) -> Cr
     # Read off the rows BEFORE the commit, while they are plain loaded objects.
     node_ids = list(dict.fromkeys(row.node_id for row in serving if row.id in granted_on))
 
-    await session.commit()
-    for user in created:
-        logger.info("user created: %s", user.id)
+    # Admission can attach an identity before committing the new users. It must
+    # commit before contacting any node, just as this default path does.
+    if commit:
+        await session.commit()
+        for user in created:
+            logger.info("user created: %s", user.id)
     return Created(users=created, node_ids=node_ids)
 
 

@@ -5,8 +5,8 @@ WHAT: User is the person; Subscription is a labelled link they own; Credential
 WHY: devices need independent keys and addresses, and revoking one device must
       leave its siblings working. Existing subscriptions remain the same URLs.
 HOW: users own many subscriptions, with a configurable active-link limit; each
-      credential references its subscription. Only operator-chosen labels are
-      stored: no connection, traffic, DNS or activity records.
+      credential references its subscription. Labels describe access only:
+      no connection, traffic, DNS or activity records are stored here.
 """
 
 import datetime

@@ -301,7 +301,7 @@ class Settings(BaseSettings):
         if (self.telegram_bot_token is None) != (self.telegram_owner_id is None):
             raise TelegramSettingsIncomplete(
                 "HASHI_TELEGRAM_BOT_TOKEN and HASHI_TELEGRAM_OWNER_ID are set together or "
-                "not at all: the token is the bot and the id is the one account it answers, "
+                "not at all: the token is the bot and the id is its owner account, "
                 "and one without the other is either a bot that would answer anyone or a "
                 "bot nobody can start. Set the missing one, or blank both to leave the "
                 "bot off. Refusing to start."
