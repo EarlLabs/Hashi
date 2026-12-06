@@ -55,16 +55,19 @@ Charter: `docs/product/charter.md`. Frozen acceptance criteria:
 
 ## Where things stand
 
-**Update 2026-12-05. M41 has an implementation checkpoint, not acceptance.** The
-owner requested multiple links per user with a configurable default of **5**, then
-asked to stop, commit and push the work completed so far. The checkpoint uses the
-existing `User` and `Subscription` models, gives each link independent credentials,
-and adds per-user limits and API/panel link management. Implementation is paused at
-the owner's request. One audit-wording test remains red; the full gate and independent
-review have not passed. The older M41 proposal's groups, moving existing devices
-between users and bot `/addconfig` are not implemented. See
-[`M41 checkpoint`](tracker/M41/checkpoint.md) and
-[`remaining work`](tracker/M41/carry-over.md). The dated updates below describe earlier states.
+**Update 2026-12-06. M41's default-five implementation is complete and reviewed.**
+One user owns independent subscription links, with a configurable default of **5**
+and a per-user override. API/panel management, delivery isolation, migration and
+concurrency checks are implemented. Static verification passed: 1,356 control,
+1,010 edge and 680 infrastructure tests; all 86 deployed control scenarios passed.
+Independent review converged clean in two rounds after fixing a false-success
+revocation report and a missing empty-config notice. Full cross-zone end-to-end
+verification and deployment acceptance remain open. See the
+[implementation outcome](tracker/M41/outcome.md). The older proposal's
+groups, moving links between users and bot `/addconfig` are deferred. The
+[December 5 checkpoint](tracker/M41/checkpoint.md) records the earlier stop;
+its [carry-over](tracker/M41/carry-over.md) is historical. The dated updates below
+describe earlier states.
 
 **Update 2026-11-04.** **M37 and M38 are both done** — the owner-only Telegram bot (`/adduser`, pushes to the nodes, replies with links) and its two follow-on commands (`/nodes` lists the serving nodes that are behind; `/apply <name>` is the Nodes screen's Apply from the phone). Each was built step by step, reviewed with nothing stopped at a cap, and accepted on the stand's fake Telegram. Branches `task/M37` (PR #11) and `task/M38` (PR open) both target `develop`. The owner's own walk is all that remains for either: a real bot reached from the Russian control-plane box, then a user added and a node applied from the phone — neither observable on a stand. M35 stays deferred; M36's real-host walk is the owner's. **Nothing else is queued.** The 2026-11-02 text below is history.
 
@@ -3828,28 +3831,29 @@ command to get there.
 
 ---
 
-## → M41 — A user owns multiple links with configurable limits · implementation checkpoint 2026-12-05 · paused by the owner, not accepted
+## → M41 — A user owns multiple links with configurable limits · implemented and reviewed 2026-12-06 · deployment acceptance open
 
-**Current scope and status (2026-12-05).** The owner's current request is many links
+**Current scope and status (2026-12-06).** The owner's current request is many links
 per user, configurable with a default of **5**. This supersedes the older proposal's
 unlimited default. Independent credentials per link and a per-user override were the
 implementation assumptions stated during this session; the earlier proposal below
 is retained as context, not a claim that its full scope was approved or delivered.
 
-| Step | Checkpoint |
+| Step | Current implementation |
 |---|---|
 | M41.1 | Migration `0012` adds link labels and user limits and attaches credentials to existing subscriptions. Preservation and reversal tests pass. No production-copy migration rehearsal; no `configs` or `user_groups` tables. |
 | M41.2 | Add/revoke one link and revoke all a user's links are implemented, including node push, delivery and address allocation. Moving a link is not implemented. |
 | M41.3 | Global environment default `HASHI_DEFAULT_USER_LINK_LIMIT=5` and nullable per-user override are implemented. Concurrent additions enforce the limit. Group limits and an editable fleet setting are not implemented. |
-| M41.4 | Users show link counts; a management dialog adds, shows and revokes links and sets the user's limit. Browser acceptance and final UI review remain. |
+| M41.4 | Users show link counts; a management dialog adds, shows and revokes links and sets the user's limit. Mutations use panel feedback conventions and retain refused values. Browser host unavailable; visual acceptance remains. |
 | M41.5 | Operator API supports list/add/revoke links and set/reset a user's limit. Existing singular subscription endpoint remains compatible. No new bot command. |
-| M41.6 | New HTTP acceptance scenario passes on the disposable amd64 stand. Focused control run: 170 passed, one audit-wording failure. Full verification and review remain. |
-| M41.7 | Runbook and environment template describe the implemented behavior. Final terminology and broader proposal reconciliation remain. |
+| M41.6 | Static suites pass (1,356 control, 1,010 edge, 680 infra), as do all 86 deployed control scenarios. Limit and revocation tests have red-first proof. Independent review converged clean in two rounds. Full cross-zone e2e remains unproven on a native Linux runner. |
+| M41.7 | Runbook and environment template describe the implemented default-five scope. Groups, moving links and bot additions from the older proposal are deferred. |
 
-**Stopped at the owner's request.** Commit/push is a work checkpoint, not a release
-or completion verdict. Resume from `docs/tracker/M41/carry-over.md`.
+**Resumed at the owner's request.** The December 5 checkpoint is preserved in
+`docs/tracker/M41/checkpoint.md`. No production deployment or production-copy
+migration rehearsal has been performed.
 
-### Earlier proposal (2026-11-20; broader than this checkpoint)
+### Earlier proposal (2026-11-20; broader than this implementation)
 
 **Why.** Today a "user" row is one *device*: one subscription token, one credential per
 node transport, one AmneziaWG address. So the owner's own devices are four unrelated
