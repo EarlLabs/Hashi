@@ -2,10 +2,10 @@ agent: alfred
 role: overseer
 zone: control
 task: "M42: approved Telegram users manage their own links"
-state: review
-progress: "Bot inventory fix verified: 1,384 control tests and seven deployed Telegram scenarios pass. Independent review: zero critical/high findings; stale help wording fixed and 56 owner-command tests passed afterward. Native Linux CI and production rollout pending; see inventory-fix.md."
+state: done
+progress: "Inventory fix merged as PR #19 and deployed. /users lists all five production users by name with link counts and Telegram status; panel-only User IDs can be removed and the owner remains protected. All native Linux CI jobs passed. Live inventory, 11 public HTTPS links, bot getMe/polling and health passed; existing records preserved. See inventory-deployment.md."
 blockers: null
-updated_at: 2026-12-06T19:36:46Z
+updated_at: 2026-12-06T19:58:37Z
 pre_read:
   - CLAUDE.md
   - control/AGENTS.md
@@ -29,6 +29,8 @@ verified:
   - "Both running application images have the same filesystem layers as the rehearsed release image. Node, database, Caddy and egress containers were not restarted."
   - "Ownership consolidation rehearsed on a production copy, then committed atomically. Five users hold 4, 2, 3, 1 and 1 links; all tokens and credential material unchanged."
   - "Both subscription formats matched before/after for every link (22 responses). Configured Telegram owner resolves to the consolidated user and /links lists all four devices; replies captured in memory only."
+  - "Inventory fix: 1,384 control tests and seven deployed Telegram scenarios passed; independent reviewer repeated the full control gate successfully. Medium help-text finding fixed; 56 owner-command checks passed afterward."
+  - "CI run 47692587479 passed all four jobs on 69216b5. PR #19 merge ef1ae87 has an identical tree. Production inventory sees five users and 11 links without granting additional Telegram access."
 surfaces:
   - "Telegram admission/removal/inventory: configured numeric owner ID only, direct private human messages."
   - "Telegram personal links: once-bound sender ID, active User and object ownership; existing limits and withdrawal services."

@@ -77,6 +77,13 @@ interface's public identity. All tokens and credential material were preserved;
 both delivery formats were unchanged for every link. See
 [ownership consolidation](tracker/M42/ownership-consolidation.md).
 
+**Bot inventory follow-up 2026-12-06.** `/users` now lists every User by its panel
+name, active link count, effective limit and Telegram status. Users without
+Telegram admission are visible and removable by User ID; listing them grants no
+bot access. PR #19 passed all native Linux CI jobs, merged and deployed. The
+production inventory check sees all five users and 11 links; public delivery and
+bot polling remain healthy. See [inventory deployment](tracker/M42/inventory-deployment.md).
+
 **Update 2026-12-06. M41's default-five implementation is complete and reviewed.**
 One user owns independent subscription links, with a configurable default of **5**
 and a per-user override. API/panel management, delivery isolation, migration and
