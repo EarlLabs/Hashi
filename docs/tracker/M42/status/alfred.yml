@@ -2,8 +2,8 @@ agent: alfred
 role: overseer
 zone: control
 task: "M42: approved Telegram users manage their own links"
-state: done
-progress: "Merged and deployed. Owner-requested follow-up consolidated 11 legacy users into five users, with device labels and the owner's existing four links bound to the configured Telegram ID. All 11 links and 55 credentials preserved; 22 delivery responses unchanged; owner /links handler passed with in-memory replies. Public HTTPS links, panel, bot and egress healthy. See deployment.md and ownership-consolidation.md."
+state: review
+progress: "Bot inventory fix implemented. Red-first regressions reproduced the missing users and panel-only removal failure. Lint and 1,384 control tests passed (two expected skips); seven deployed Telegram scenarios passed. Independent review in progress; see inventory-fix.md. Production still runs the preceding release."
 blockers: null
 updated_at: 2026-12-06T18:21:11Z
 pre_read:

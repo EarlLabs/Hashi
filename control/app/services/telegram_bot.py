@@ -236,16 +236,26 @@ async def _accounts(session, api, chat_id, command, argument):
                 await api.send_message(chat_id, text)
             return
         rows = await telegram_accounts.inventory(session)
-        blocks = ["Telegram users (admission usernames; account IDs stay bound after renaming):"]
-        for account, user in rows:
-            state = "revoked" if not user.is_active else (
-                "ready" if account.telegram_id is not None else "awaiting first message"
+        blocks = [f"Users ({len(rows)}):"]
+        for user, account, active_links in rows:
+            is_owner = account is not None and account.telegram_id == chat_id
+            telegram = "not connected"
+            if account is not None:
+                state = "revoked" if not user.is_active else (
+                    "ready" if account.telegram_id is not None else "awaiting first message"
+                )
+                identity = "owner" if is_owner else (
+                    f"@{account.username}" if account.username else "account"
+                )
+                telegram = f"{identity} — {state}"
+            state = "active" if user.is_active else "revoked"
+            action = f"\n/removeuser {user.id}" if user.is_active and not is_owner else ""
+            blocks.append(
+                f"{user.nickname} — {state}\nLinks: {active_links} / {user.effective_link_limit}\n"
+                f"Telegram: {telegram}\nUser ID: {user.id}{action}"
             )
-            name = f"@{account.username}" if account.username else "Owner"
-            action = "" if account.telegram_id == chat_id else f"\n/removeuser {user.id}"
-            blocks.append(f"{name} — {state}\nUser ID: {user.id}{action}")
         if not rows:
-            blocks.append("No Telegram users yet. Use /adduser @username.")
+            blocks.append("No users yet. Use /adduser @username.")
         for text in _messages(blocks):
             await api.send_message(chat_id, text)
     except DomainError as exc:
