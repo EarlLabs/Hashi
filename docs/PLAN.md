@@ -58,8 +58,11 @@ Charter: `docs/product/charter.md`. Frozen acceptance criteria:
 **Update 2026-12-06. M42 is implemented and independently reviewed:** owner-approved Telegram usernames bind
 to numeric account IDs; approved users and the owner manage their own links, and
 the owner can list/remove users. All 1,381 control tests and six deployed Telegram
-scenarios passed; review converged clean in two rounds. Integration and the real
-Telegram/phone walk remain open. See [the M42 outcome](tracker/M42/outcome.md).
+scenarios passed; review converged clean in two rounds. All four native Linux CI
+jobs passed. [PR #18](https://github.com/EarlLabs/Hashi/pull/18) is merged and
+`main` and `develop` contain the release. The owner requested deployment; the
+deployment target is awaiting clarification. See [merge status](tracker/M42/merge.md)
+and [the M42 outcome](tracker/M42/outcome.md).
 
 **Update 2026-12-06. M41's default-five implementation is complete and reviewed.**
 One user owns independent subscription links, with a configurable default of **5**
@@ -3841,7 +3844,7 @@ command to get there.
 
 ---
 
-## → M42 — Approved Telegram users manage their own links · implemented and reviewed 2026-12-06 · integration and production acceptance open
+## → M42 — Approved Telegram users manage their own links · landed on main 2026-12-06 · deployment target pending
 
 Owner-requested on 2026-12-06. `/adduser @username`, `/users` and `/removeuser`
 manage Telegram admissions. Approved users and the owner use `/links`,
@@ -3857,7 +3860,10 @@ link ownership are checked centrally. No new dependency or public listener.
 Verification: 1,381 control tests passed, two expected protocol skips, lint clean;
 six deployed Telegram scenarios passed using the stand's fake API. Review found
 one revoked-binding recovery bug, reproduced red first and fixed; round 2 clean.
-See [plan](tracker/M42/plan.md), [outcome](tracker/M42/outcome.md), and
+PR #18 merged as `2478c06`, with the same tree as the CI-verified `c58958a`.
+`main` and `develop` are synchronized. Deployment is authorized but needs its
+target (production SSH host/path or localhost) identified.
+See [merge status](tracker/M42/merge.md), [plan](tracker/M42/plan.md), [outcome](tracker/M42/outcome.md), and
 [review round 2](tracker/M42/review-round-2.md). Production rollout and a real
 Telegram/phone walk are not claimed by the stand.
 
