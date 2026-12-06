@@ -13,7 +13,7 @@ import pytest
 from sqlalchemy import select
 
 from control.app.models import Credential, Node, TelegramAccount, User
-from control.app.services import telegram_accounts, telegram_bot, users
+from control.app.services import links, revocation, telegram_accounts, telegram_bot, users
 from control.app.services.telegram_api import TelegramApi
 
 from .test_the_bot_answers_the_owner_and_nobody_else import (
@@ -206,7 +206,77 @@ async def test_owner_claims_an_admission_and_cannot_revoke_own_bot_access(
     assert "owner keeps" in await say(
         session, api, settings, telegram, "/removeuser @owner_test"
     )
+    account = await session.scalar(select(TelegramAccount))
+    assert "owner keeps" in await say(
+        session, api, settings, telegram, f"/removeuser {account.user_id}"
+    )
     assert "1 / 5" in await say(session, api, settings, telegram, "/links")
+
+
+async def test_user_inventory_includes_panel_users_real_names_counts_and_telegram_states(
+    session, api, settings, telegram
+):
+    await say(session, api, settings, telegram, "/links")
+    owner_account = await session.scalar(select(TelegramAccount))
+    owner = await session.get(User, owner_account.user_id)
+    owner.nickname = "river"
+    await session.commit()
+    for label in ("laptop", "tablet", "desktop"):
+        await links.create_link(session, owner.id, label=label)
+
+    household = await users.create_user(session, nickname="household")
+    await links.set_limit(session, household.id, 7)
+    await links.create_link(session, household.id, label="second")
+    retired_link, _ = await links.create_link(session, household.id, label="retired")
+    await links.revoke_link(session, household.id, retired_link.id)
+    await say(session, api, settings, telegram, "/adduser @alice_test")
+    await say(session, api, settings, telegram, "/adduser @bob_test")
+    await say(session, api, settings, telegram, "/links", BOB, "bob_test")
+    retired = await users.create_user(session, nickname="retired-person")
+    await revocation.revoke_user(session, user_id=retired.id)
+
+    listed = await say(session, api, settings, telegram, "/users")
+    assert "Users (5):" in listed
+    assert "river — active\nLinks: 4 / 5\nTelegram: owner — ready" in listed
+    assert "household — active\nLinks: 2 / 7\nTelegram: not connected" in listed
+    assert "@alice_test — awaiting first message" in listed
+    assert "@bob_test — ready" in listed
+    assert "retired-person — revoked\nLinks: 0 / 5" in listed
+    assert f"/removeuser {household.id}" in listed
+    assert f"/removeuser {owner.id}" not in listed
+    assert f"/removeuser {retired.id}" not in listed
+    assert not urls(listed)
+    assert len(list(await session.scalars(select(TelegramAccount)))) == 3
+
+
+async def test_owner_can_remove_a_panel_user_by_id_without_granting_telegram_access(
+    session, api, settings, telegram, client
+):
+    legacy = await users.create_user(session, nickname="panel-person")
+    second, _ = await links.create_link(session, legacy.id, label="second")
+    first = next(
+        link for link in await links.list_links(session, legacy.id) if link.id != second.id
+    )
+    legacy_urls = [f"/sub/{first.token}", f"/sub/{second.token}"]
+    await say(session, api, settings, telegram, "/adduser @alice_test")
+    await say(session, api, settings, telegram, "/links", ALICE, "alice_test")
+    denied = await say(session, api, settings, telegram, f"/removeuser {legacy.id}", ALICE)
+    assert "owner-only" in denied
+    for url in legacy_urls:
+        assert (await client.get(url)).status_code == 200
+    removed = await say(session, api, settings, telegram, f"/removeuser {legacy.id}")
+    assert "access withdrawn everywhere" in removed.lower()
+    for url in legacy_urls:
+        assert (await client.get(url)).status_code == 404
+    assert await session.get(TelegramAccount, legacy.id) is None
+    assert "1 / 5" in await say(session, api, settings, telegram, "/links", ALICE)
+
+
+async def test_empty_user_inventory_is_explicit(session, api, settings, telegram):
+    listed = await say(session, api, settings, telegram, "/users")
+    assert "Users (0):" in listed
+    assert "No users yet" in listed
+    assert not list(await session.scalars(select(User)))
 
 
 async def test_two_accounts_cannot_claim_one_invitation(app, session):

@@ -8,11 +8,11 @@ HOW: one transaction lock serializes admission/binding; credentials commit toget
 
 import re
 
-from sqlalchemy import select, text
+from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from control.app.errors import Conflict, DomainError, NotFound
-from control.app.models import TelegramAccount, User
+from control.app.models import Subscription, TelegramAccount, User
 from control.app.models.base import new_id
 from control.app.services import onboarding, users
 
@@ -121,23 +121,40 @@ async def resolve(
     return None, None
 
 
-async def inventory(session: AsyncSession) -> list[tuple[TelegramAccount, User]]:
+async def inventory(session: AsyncSession) -> list[tuple[User, TelegramAccount | None, int]]:
+    """Every user, with optional Telegram admission and its active link count."""
+    active_links = (
+        select(func.count(Subscription.id))
+        .where(
+            Subscription.user_id == User.id,
+            Subscription.revoked_at.is_(None),
+            User.revoked_at.is_(None),
+        )
+        .correlate(User)
+        .scalar_subquery()
+    )
     return list((await session.execute(
-        select(TelegramAccount, User).join(User, User.id == TelegramAccount.user_id)
+        select(User, TelegramAccount, active_links).select_from(User)
+        .outerjoin(TelegramAccount, TelegramAccount.user_id == User.id)
         .order_by(User.created_at, User.id)
         .execution_options(populate_existing=True)
     )).unique().all())
 
 
 async def target(session: AsyncSession, value: str, *, owner_id: int) -> User:
-    query = select(TelegramAccount)
+    """Resolve an admission username or any User ID, preserving owner access."""
     if value.startswith("@"):
-        query = query.where(TelegramAccount.username == username(value))
+        account = await session.scalar(
+            select(TelegramAccount).where(TelegramAccount.username == username(value))
+        )
+        if account is None:
+            raise NotFound("no such Telegram user; use /users")
+        user = await users.get_user(session, account.user_id)
     else:
-        query = query.where(TelegramAccount.user_id == value)
-    account = await session.scalar(query)
-    if account is None:
-        raise NotFound("no such Telegram user; use /users")
-    if account.telegram_id == owner_id:
+        user = await users.get_user(session, value)
+        account = await session.scalar(
+            select(TelegramAccount).where(TelegramAccount.user_id == user.id)
+        )
+    if account is not None and account.telegram_id == owner_id:
         raise Conflict("use /removelink to remove your own links; the owner keeps bot access")
-    return await users.get_user(session, account.user_id)
+    return user

@@ -100,3 +100,43 @@ async def test_approved_users_and_owner_manage_their_links(telegram, telegram_ow
     finally:
         for cleanup_id in cleanup:
             assert (await operator.post(f"/api/users/{cleanup_id}/revoke")).status_code == 200
+
+
+async def test_owner_lists_and_removes_users_created_outside_telegram(
+    telegram, telegram_owner_id, client
+):
+    operator = await logged_in(client)
+    suffix = uuid.uuid4().hex[:12]
+    cleanup = []
+    try:
+        legacy = await operator.post('/api/users', json={'nickname': f'panel_{suffix}'})
+        assert legacy.status_code == 201
+        user = legacy.json()
+        cleanup.append(user['id'])
+        sibling = await operator.post('/api/users', json={'nickname': f'sibling_{suffix}'})
+        assert sibling.status_code == 201
+        other = sibling.json()
+        cleanup.append(other['id'])
+        added = await operator.post(f"/api/users/{user['id']}/links", json={'label': 'tablet'})
+        assert added.status_code == 201
+        legacy_links = (await operator.get(f"/api/users/{user['id']}/links")).json()
+        sibling_links = (await operator.get(f"/api/users/{other['id']}/links")).json()
+        listed = await command(telegram, telegram_owner_id, telegram_owner_id, '/users')
+        assert f"{user['nickname']} — active\nLinks: 2 / 5\nTelegram: not connected" in listed
+        assert other['nickname'] in listed
+        assert f"/removeuser {user['id']}" in listed
+        assert not paths(listed)
+        for link in legacy_links + sibling_links:
+            path = httpx.URL(link['url']).raw_path.decode()
+            assert (await client.get(path)).status_code == 200
+        removed = await command(
+            telegram, telegram_owner_id, telegram_owner_id, f"/removeuser {user['id']}"
+        )
+        assert 'access withdrawn' in removed.lower()
+        for link in legacy_links:
+            assert (await client.get(httpx.URL(link['url']).raw_path.decode())).status_code == 404
+        for link in sibling_links:
+            assert (await client.get(httpx.URL(link['url']).raw_path.decode())).status_code == 200
+    finally:
+        for user_id in cleanup:
+            assert (await operator.post(f'/api/users/{user_id}/revoke')).status_code == 200

@@ -1830,11 +1830,13 @@ messages cannot act. Owner authority comes from `HASHI_TELEGRAM_OWNER_ID`.
   to Telegram's numeric account ID. Before that binding, approval means the current
   holder of the username; approve carefully and have them join promptly.
 - After binding, username changes do not change access. A different account taking
-  the old username cannot claim it. `/users` shows the admission username, pending,
-  ready or revoked state, and the User ID. It deliberately keeps the original
-  admission username rather than silently changing the meaning of owner commands.
+  the old username cannot claim it. `/users` lists every User by its panel name,
+  with active link count, effective limit, User ID and Telegram status. Panel-only
+  users show "not connected"; admitted accounts show their original admission
+  username and pending, ready or revoked state. Listing a user grants no bot access.
 - `/removeuser @alice` or `/removeuser <user-id>` withdraws bot access and revokes
-  every link, then pushes the withdrawal. Read any incomplete-withdrawal warning
+  every link, then pushes the withdrawal. The User ID form also works for users
+  without Telegram admission. Read any incomplete-withdrawal warning
   and finish applying the affected nodes. The revoked User remains in the panel.
 - Explicitly adding a revoked username again creates a fresh User and first link.
   Old links never revive. Existing panel users are not matched by nickname; a name
