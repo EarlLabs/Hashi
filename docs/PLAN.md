@@ -55,11 +55,11 @@ Charter: `docs/product/charter.md`. Frozen acceptance criteria:
 
 ## Where things stand
 
-**Update 2026-12-06. M42 is in progress:** owner-approved Telegram usernames bind
+**Update 2026-12-06. M42 is implemented and independently reviewed:** owner-approved Telegram usernames bind
 to numeric account IDs; approved users and the owner manage their own links, and
-the owner can list/remove users. Implementation and focused checks are complete;
-full verification and independent review are underway. See
-[the M42 plan](tracker/M42/plan.md).
+the owner can list/remove users. All 1,381 control tests and six deployed Telegram
+scenarios passed; review converged clean in two rounds. Integration and the real
+Telegram/phone walk remain open. See [the M42 outcome](tracker/M42/outcome.md).
 
 **Update 2026-12-06. M41's default-five implementation is complete and reviewed.**
 One user owns independent subscription links, with a configurable default of **5**
@@ -3838,6 +3838,28 @@ for the bucket, run the one command. Then: log into the panel, apply the existin
 node, and confirm the existing user's subscription still works on the device it
 was already on. The walk fails if the operator had to read anything other than the
 command to get there.
+
+---
+
+## → M42 — Approved Telegram users manage their own links · implemented and reviewed 2026-12-06 · integration and production acceptance open
+
+Owner-requested on 2026-12-06. `/adduser @username`, `/users` and `/removeuser`
+manage Telegram admissions. Approved users and the owner use `/links`,
+`/addlink <label>` and `/removelink <id>`, with M41's default-five limit.
+First-message binding uses Telegram's numeric account ID; later username changes
+cannot transfer access. Removing a user withdraws every link. A fresh approval
+after removal creates fresh access and never revives old links.
+
+Migration 0013 leaves existing users and subscriptions untouched. Unknown/revoked
+accounts stay silent; indirect messages cannot act. Owner commands and personal
+link ownership are checked centrally. No new dependency or public listener.
+
+Verification: 1,381 control tests passed, two expected protocol skips, lint clean;
+six deployed Telegram scenarios passed using the stand's fake API. Review found
+one revoked-binding recovery bug, reproduced red first and fixed; round 2 clean.
+See [plan](tracker/M42/plan.md), [outcome](tracker/M42/outcome.md), and
+[review round 2](tracker/M42/review-round-2.md). Production rollout and a real
+Telegram/phone walk are not claimed by the stand.
 
 ---
 
