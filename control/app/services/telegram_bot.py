@@ -46,7 +46,8 @@ TELEGRAM_MESSAGE_LIMIT = 4096
 # a command, and any command this bot does not have — one answer for "what does this
 # do", rather than a second sentence per way of asking.
 USAGE = (
-    "/adduser @username — approves a Telegram user. /users — approved accounts. "
+    "/adduser @username — approves a Telegram user. "
+    "/users — all users, link counts and Telegram status. "
     "/removeuser @username or user-id — revokes their access and every link. "
     "/links — your links. /addlink <label> — add your link. "
     "/removelink <link-id> — revoke your link. "

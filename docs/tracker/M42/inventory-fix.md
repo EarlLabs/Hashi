@@ -19,4 +19,10 @@ another user's link remains available.
 
 Verification: `make test-control` passed lint and 1,384 tests, with the two expected
 WireGuard capability skips, in 266.15 seconds. All seven deployed Telegram
-scenarios passed in 52.24 seconds. Independent review is in progress.
+scenarios passed in 52.24 seconds. Independent review found zero critical/high
+issues and independently passed lint and 1,384 tests (two expected skips) in
+266.06 seconds. Its one Medium finding was stale `/help` wording; corrected to
+describe all users, counts and Telegram status. The 56 owner-command tests passed
+after that wording correction. No review finding remains unresolved.
+
+Native Linux CI and production rollout are pending.

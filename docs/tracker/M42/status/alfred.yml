@@ -3,9 +3,9 @@ role: overseer
 zone: control
 task: "M42: approved Telegram users manage their own links"
 state: review
-progress: "Bot inventory fix implemented. Red-first regressions reproduced the missing users and panel-only removal failure. Lint and 1,384 control tests passed (two expected skips); seven deployed Telegram scenarios passed. Independent review in progress; see inventory-fix.md. Production still runs the preceding release."
+progress: "Bot inventory fix verified: 1,384 control tests and seven deployed Telegram scenarios pass. Independent review: zero critical/high findings; stale help wording fixed and 56 owner-command tests passed afterward. Native Linux CI and production rollout pending; see inventory-fix.md."
 blockers: null
-updated_at: 2026-12-06T18:21:11Z
+updated_at: 2026-12-06T19:36:46Z
 pre_read:
   - CLAUDE.md
   - control/AGENTS.md
