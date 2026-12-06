@@ -67,6 +67,41 @@ async def admit(session: AsyncSession, handle: str) -> tuple[User, onboarding.Re
     return await _create(session, handle=handle)
 
 
+async def connect(session: AsyncSession, user_id: str, handle: str) -> User:
+    """Explicitly grant Telegram access to an existing active User, keeping its links.
+
+    Identity changes serialize with admission and first binding. Lock the User too
+    so revocation cannot race the active check. Existing accounts are never moved
+    or replaced; repeating the same grant preserves any bound numeric identity.
+    """
+    handle = username(handle)
+    await _lock(session)
+    found = await session.scalar(select(User.id).where(User.id == user_id).with_for_update())
+    if found is None:
+        raise NotFound("no such user; copy the User ID from /users")
+    user = await users.get_user(session, user_id)
+    await session.refresh(user, ["revoked_at"])
+    if not user.is_active:
+        raise Conflict("this user is revoked; connecting Telegram cannot restore access")
+    current = await session.scalar(
+        select(TelegramAccount).where(TelegramAccount.user_id == user_id)
+        .execution_options(populate_existing=True)
+    )
+    if current is not None:
+        if current.username != handle:
+            raise Conflict("this user already has a Telegram account; use /users")
+        await session.commit()
+        return user
+    previous = await session.scalar(
+        select(TelegramAccount.user_id).where(TelegramAccount.username == handle)
+    )
+    if previous is not None:
+        raise Conflict("this Telegram username is already connected to another user; use /users")
+    session.add(TelegramAccount(user_id=user.id, username=handle))
+    await session.commit()
+    return user
+
+
 async def resolve(
     session: AsyncSession, *, telegram_id: int, handle: str | None, owner: bool = False
 ) -> tuple[User | None, onboarding.ReachOutcome | None]:

@@ -12,6 +12,7 @@ import httpx
 import pytest
 from sqlalchemy import select
 
+from control.app.errors import Conflict
 from control.app.models import Credential, Node, TelegramAccount, User
 from control.app.services import links, revocation, telegram_accounts, telegram_bot, users
 from control.app.services.telegram_api import TelegramApi
@@ -93,7 +94,8 @@ async def test_owner_has_personal_links_and_users_cannot_administer(
     )
     assert "no such link" in forbidden.lower()
     for command in (
-        "/users", "/adduser @evil_user", "/removeuser @alice_test", "/nodes", "/apply x"
+        "/users", "/adduser @evil_user", "/removeuser @alice_test", "/nodes", "/apply x",
+        "/connectuser somebody @evil_user",
     ):
         reply = await say(session, api, settings, telegram, command, ALICE)
         assert "owner" in reply.lower()
@@ -277,6 +279,108 @@ async def test_empty_user_inventory_is_explicit(session, api, settings, telegram
     assert "Users (0):" in listed
     assert "No users yet" in listed
     assert not list(await session.scalars(select(User)))
+
+
+async def test_connecting_existing_user_preserves_links_limits_and_numeric_binding(
+    session, api, settings, telegram, client
+):
+    person = await users.create_user(session, nickname="existing person")
+    await links.set_limit(session, person.id, 2)
+    await links.create_link(session, person.id, label="laptop")
+    original = await links.list_links(session, person.id)
+    original_ids = {link.id for link in original}
+    original_urls = {f"{settings.public_base_url}/sub/{link.token}" for link in original}
+    listing = await say(session, api, settings, telegram, "/users")
+    assert f"/connectuser {person.id} @username" in listing
+    command = f"/connectuser {person.id} @Alice_test"
+    assert "Connected @alice_test to existing person" in await say(
+        session, api, settings, telegram, command
+    )
+    assert len(list(await session.scalars(select(User)))) == 1
+    assert "Connected" in await say(session, api, settings, telegram, command)
+    account = await session.get(TelegramAccount, person.id)
+    assert account.telegram_id is None
+    owned = await say(session, api, settings, telegram, "/links", ALICE, "ALICE_test")
+    assert "2 / 2" in owned
+    assert set(link_ids(owned)) == original_ids
+    assert set(urls(owned)) == original_urls
+    for url in original_urls:
+        assert (await client.get(url)).status_code == 200
+    assert "Connected" in await say(session, api, settings, telegram, command)
+    assert (await session.get(TelegramAccount, person.id)).telegram_id == ALICE
+    assert set(link_ids(await say(
+        session, api, settings, telegram, "/links", ALICE, "changed_name"
+    ))) == original_ids
+    assert await say(session, api, settings, telegram, "/links", BOB, "alice_test") == ""
+    assert "limit of 2" in await say(session, api, settings, telegram, "/addlink extra", ALICE)
+
+
+@pytest.mark.parametrize("bound", [False, True])
+async def test_connect_refuses_to_replace_or_move_an_existing_telegram_account(
+    session, api, settings, telegram, bound
+):
+    first = await users.create_user(session, nickname="first")
+    second = await users.create_user(session, nickname="second")
+    first_id, second_id = first.id, second.id
+    await say(session, api, settings, telegram, f"/connectuser {first_id} @alice_test")
+    if bound:
+        await say(session, api, settings, telegram, "/links", ALICE, "alice_test")
+    moved = await say(
+        session, api, settings, telegram, f"/connectuser {second_id} @alice_test"
+    )
+    assert "already connected to another user" in moved
+    replaced = await say(
+        session, api, settings, telegram, f"/connectuser {first_id} @bob_test"
+    )
+    assert "already has a Telegram account" in replaced
+    account = await session.get(TelegramAccount, first_id)
+    assert account.username == "alice_test"
+    assert account.telegram_id == (ALICE if bound else None)
+    assert await session.get(TelegramAccount, second_id) is None
+
+
+async def test_connect_refuses_revoked_missing_and_owner_accounts(
+    session, api, settings, telegram
+):
+    retired = await users.create_user(session, nickname="retired")
+    retired_id = retired.id
+    await revocation.revoke_user(session, user_id=retired_id)
+    assert "revoked" in await say(
+        session, api, settings, telegram, f"/connectuser {retired_id} @alice_test"
+    )
+    assert "no such user" in await say(
+        session, api, settings, telegram, "/connectuser missing @alice_test"
+    )
+    await say(session, api, settings, telegram, "/links")
+    owner = await session.scalar(select(TelegramAccount))
+    owner_user_id = owner.user_id
+    assert "already has a Telegram account" in await say(
+        session, api, settings, telegram, f"/connectuser {owner_user_id} @alice_test"
+    )
+    assert (await session.get(TelegramAccount, owner_user_id)).telegram_id == OWNER
+    assert await session.get(TelegramAccount, retired_id) is None
+
+
+@pytest.mark.parametrize("argument", ["", "id", "id @a @b", "id @bad-name", "id name"])
+async def test_invalid_connect_never_creates_a_user(session, api, settings, telegram, argument):
+    answer = await say(session, api, settings, telegram, "/connectuser " + argument)
+    assert "username" in answer
+    assert not list(await session.scalars(select(User)))
+
+
+async def test_concurrent_connections_cannot_replace_each_other(app, session):
+    person = await users.create_user(session, nickname="existing")
+    async def connect(handle):
+        async for other in app.state.database.session():
+            try:
+                await telegram_accounts.connect(other, person.id, handle)
+                return True
+            except Conflict:
+                await other.rollback()
+                return False
+    results = await asyncio.gather(connect("alice_test"), connect("bob_test"))
+    assert sum(results) == 1
+    assert len(list(await session.scalars(select(TelegramAccount)))) == 1
 
 
 async def test_two_accounts_cannot_claim_one_invitation(app, session):

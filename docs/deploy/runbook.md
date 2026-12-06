@@ -1829,6 +1829,13 @@ messages cannot act. Owner authority comes from `HASHI_TELEGRAM_OWNER_ID`.
   person to send `/start` to the bot. Their first direct message binds the admission
   to Telegram's numeric account ID. Before that binding, approval means the current
   holder of the username; approve carefully and have them join promptly.
+- To give an **existing User** Telegram access, use
+  `/connectuser <user-id> @alice`. Copy the User ID (and command template) from
+  `/users`. This keeps their name, links, credentials and limit, and creates no
+  extra User or link. The first direct message binds the numeric Telegram ID.
+  Repeating the same connection is safe; an existing Telegram account cannot be
+  replaced or moved to another User by this command, and revoked Users cannot
+  be connected. `/adduser @alice` remains the command for a **new** User.
 - After binding, username changes do not change access. A different account taking
   the old username cannot claim it. `/users` lists every User by its panel name,
   with active link count, effective limit, User ID and Telegram status. Panel-only
@@ -1839,8 +1846,8 @@ messages cannot act. Owner authority comes from `HASHI_TELEGRAM_OWNER_ID`.
   without Telegram admission. Read any incomplete-withdrawal warning
   and finish applying the affected nodes. The revoked User remains in the panel.
 - Explicitly adding a revoked username again creates a fresh User and first link.
-  Old links never revive. Existing panel users are not matched by nickname; a name
-  alone never grants access to their credentials.
+  Old links never revive. Existing panel users are not matched by nickname;
+  `/connectuser` requires the owner to select their exact User ID.
 
 **Personal link commands, available to every approved user and the owner:**
 

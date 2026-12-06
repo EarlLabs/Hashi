@@ -140,3 +140,41 @@ async def test_owner_lists_and_removes_users_created_outside_telegram(
     finally:
         for user_id in cleanup:
             assert (await operator.post(f'/api/users/{user_id}/revoke')).status_code == 200
+
+
+async def test_owner_connects_telegram_to_existing_user_without_creating_another(
+    telegram, telegram_owner_id, client
+):
+    operator = await logged_in(client)
+    suffix = uuid.uuid4().hex[:12]
+    handle = f"connect_{suffix}"
+    sender = 2**40 + int(uuid.uuid4().hex[:8], 16)
+    created = await operator.post('/api/users', json={'nickname': f'person_{suffix}'})
+    assert created.status_code == 201
+    user = created.json()
+    try:
+        added = await operator.post(f"/api/users/{user['id']}/links", json={'label': 'laptop'})
+        assert added.status_code == 201
+        old_links = (await operator.get(f"/api/users/{user['id']}/links")).json()
+        old_users = {row['id'] for row in (await operator.get('/api/users')).json()}
+        reply = await command(
+            telegram, telegram_owner_id, telegram_owner_id,
+            f"/connectuser {user['id']} @{handle}",
+        )
+        assert f"Connected @{handle} to {user['nickname']}" in reply
+        assert {row['id'] for row in (await operator.get('/api/users')).json()} == old_users
+        own = await command(telegram, telegram_owner_id, sender, '/links', handle.upper())
+        assert '2 / 5' in own
+        assert set(link_ids(own)) == {link['id'] for link in old_links}
+        for link in old_links:
+            path = httpx.URL(link['url']).raw_path.decode()
+            assert path in paths(own)
+            assert (await client.get(path)).status_code == 200
+        assert await command(telegram, telegram_owner_id, sender + 1, '/links', handle) == ''
+        assert 'owner-only' in await command(
+            telegram, telegram_owner_id, sender, f"/connectuser {user['id']} @other"
+        )
+        listed = await command(telegram, telegram_owner_id, telegram_owner_id, '/users')
+        assert f"{user['nickname']} — active\nLinks: 2 / 5\nTelegram: @{handle} — ready" in listed
+    finally:
+        assert (await operator.post(f"/api/users/{user['id']}/revoke")).status_code == 200
