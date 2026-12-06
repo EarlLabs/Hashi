@@ -1858,7 +1858,10 @@ is reported without exposing node diagnostics to a regular user.
 The owner uses `/links` too. On the first personal command, the bot claims an
 existing pending admission matching the owner's username, or creates their personal
 User. `/removeuser` cannot revoke the owner's bound bot account; use `/removelink`
-for the owner's devices. Unknown and revoked accounts receive no response.
+for the owner's devices. If the panel revoked the owner's personal User, the next
+personal command creates fresh access without reviving old links. A removed user
+who changed usernames can join again only after the owner approves their current
+username. Unknown and revoked accounts without fresh approval receive no response.
 
 **Existing owner commands:**
 

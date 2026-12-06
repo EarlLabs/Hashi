@@ -62,6 +62,7 @@ async def test_approved_users_and_owner_manage_their_links(telegram, telegram_ow
     assert "Approved" in reply
     inventory = (await operator.get("/api/users")).json()
     user_id = next(user["id"] for user in inventory if user["nickname"] == f"@{handle}")
+    cleanup = [user_id]
     try:
         first = await command(telegram, owner, sender, "/links", handle.upper())
         assert "1 / 5" in first
@@ -85,5 +86,17 @@ async def test_approved_users_and_owner_manage_their_links(telegram, telegram_ow
         await command(telegram, owner, owner, f"/removeuser @{handle}")
         assert await command(telegram, owner, sender, "/links", handle) == ""
         assert (await client.get(paths(added)[0])).status_code == 404
+        renamed = "new_" + uuid.uuid4().hex[:12]
+        assert await command(telegram, owner, sender, "/links", renamed) == ""
+        assert "Approved" in await command(telegram, owner, owner, f"/adduser @{renamed}")
+        inventory = (await operator.get("/api/users")).json()
+        cleanup.extend(user["id"] for user in inventory if user["nickname"] == f"@{renamed}")
+        fresh = await command(telegram, owner, sender, "/links", renamed)
+        assert "1 / 5" in fresh
+        assert (await client.get(paths(fresh)[0])).status_code == 200
+        assert (await client.get(paths(first)[0])).status_code == 404
+        assert (await client.get(paths(added)[0])).status_code == 404
+        assert await command(telegram, owner, stranger, "/links", handle) == ""
     finally:
-        assert (await operator.post(f"/api/users/{user_id}/revoke")).status_code == 200
+        for cleanup_id in cleanup:
+            assert (await operator.post(f"/api/users/{cleanup_id}/revoke")).status_code == 200

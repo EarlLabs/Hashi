@@ -3,9 +3,9 @@ role: overseer
 zone: control
 task: "M42: approved Telegram users manage their own links"
 state: review
-progress: "Implemented and verified; independent review round 1 follows the checkpoint."
+progress: "Round 1 recovery fix verified; full suite 1,381 passed and six deployed Telegram scenarios passed. Independent round 2 pending."
 blockers: null
-updated_at: 2026-12-06T14:52:00Z
+updated_at: 2026-12-06T15:08:00Z
 pre_read:
   - CLAUDE.md
   - control/AGENTS.md
@@ -20,6 +20,8 @@ verified:
   - "make test-control: lint clean, 1,377 passed and two protocol-declaration skips in 272.97 seconds."
   - "Final focused bot checks: 76 passed, including 20 new authorization/workflow cases."
   - "Six deployed Telegram scenarios passed, including the new workflow and all five existing owner scenarios."
+  - "Round 1 fix: 22 focused tests passed; make test-control: 1,381 passed, two expected skips, lint clean (241.99 seconds)."
+  - "Final deployed workflow includes re-admission after renaming; six Telegram scenarios passed in 31.69 seconds."
 surfaces:
   - "Telegram admission/removal/inventory: configured numeric owner ID only, direct private human messages."
   - "Telegram personal links: once-bound sender ID, active User and object ownership; existing limits and withdrawal services."

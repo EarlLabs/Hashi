@@ -160,6 +160,33 @@ async def test_short_and_maximum_length_usernames_can_join(
     assert "1 / 5" in await say(session, api, settings, telegram, "/links", ALICE, handle)
 
 
+async def test_removed_account_can_claim_a_new_admission_after_renaming(
+    session, api, settings, telegram, client
+):
+    await say(session, api, settings, telegram, "/adduser @alice_test")
+    old = await say(session, api, settings, telegram, "/links", ALICE, "alice_test")
+    await say(session, api, settings, telegram, "/removeuser @alice_test")
+    assert await say(session, api, settings, telegram, "/links", ALICE, "renamed_alice") == ""
+    await say(session, api, settings, telegram, "/adduser @renamed_alice")
+    fresh = await say(session, api, settings, telegram, "/links", ALICE, "renamed_alice")
+    assert "1 / 5" in fresh
+    assert (await client.get(urls(old)[0])).status_code == 404
+    assert not set(urls(old)) & set(urls(fresh))
+    assert await say(session, api, settings, telegram, "/links", BOB, "alice_test") == ""
+
+
+async def test_owner_can_get_fresh_personal_access_after_panel_revocation(
+    session, api, settings, telegram, client
+):
+    old = await say(session, api, settings, telegram, "/links")
+    account = await session.scalar(select(TelegramAccount))
+    assert (await client.post(f"/api/users/{account.user_id}/revoke")).status_code == 200
+    fresh = await say(session, api, settings, telegram, "/links")
+    assert "1 / 5" in fresh
+    assert (await client.get(urls(old)[0])).status_code == 404
+    assert not set(urls(old)) & set(urls(fresh))
+
+
 async def test_existing_nickname_is_never_claimed_without_explicit_admission(
     session, api, settings, telegram
 ):

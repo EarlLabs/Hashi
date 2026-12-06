@@ -45,8 +45,8 @@ LONG_POLL_GRACE = 10.0
 
 # What ``get_updates`` asks for unless told otherwise. ``message`` only, so Telegram does
 # not even deliver edits, channel posts, joins or callbacks — the bot acts on one kind of
-# update from one account, and not receiving the rest is cheaper and safer than
-# ignoring them (docs/PLAN.md, M37). A tuple, because a list default is shared state.
+# update, and not receiving the rest is cheaper and safer than ignoring them.
+# A tuple, because a list default is shared state.
 DEFAULT_ALLOWED_UPDATES: tuple[str, ...] = ("message",)
 
 

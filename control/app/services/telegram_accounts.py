@@ -71,11 +71,22 @@ async def resolve(
     session: AsyncSession, *, telegram_id: int, handle: str | None, owner: bool = False
 ) -> tuple[User | None, onboarding.ReachOutcome | None]:
     await _lock(session)
-    account = await session.scalar(
+    bound = await session.scalar(
         select(TelegramAccount).where(TelegramAccount.telegram_id == telegram_id)
         .execution_options(populate_existing=True)
     )
-    if account is None and handle is not None:
+    if bound is not None:
+        user = await users.get_user(session, bound.user_id)
+        await session.refresh(user, ["revoked_at", "link_limit"])
+        if user.is_active:
+            await session.commit()
+            return user, None
+
+    # A revoked binding denies access by itself. Only a separate, live admission
+    # matching the current sender username (or configured owner authority) can
+    # replace it. The old User and all its links remain revoked.
+    account = None
+    if handle is not None:
         try:
             normalized = username(handle)
         except DomainError:
@@ -87,19 +98,27 @@ async def resolve(
                     TelegramAccount.telegram_id.is_(None),
                 ).execution_options(populate_existing=True)
             )
-    if account is None:
-        if owner:
-            return await _create(session, handle=None, telegram_id=telegram_id)
-        await session.commit()
-        return None, None
-    user = await users.get_user(session, account.user_id)
-    await session.refresh(user, ["revoked_at", "link_limit"])
-    if not user.is_active:
-        await session.commit()
-        return None, None
-    account.telegram_id = telegram_id
+    if account is not None:
+        # Serialize first binding with withdrawal of this pending admission.
+        await session.scalar(
+            select(User.id).where(User.id == account.user_id).with_for_update()
+        )
+        user = await users.get_user(session, account.user_id)
+        await session.refresh(user, ["revoked_at", "link_limit"])
+        if user.is_active:
+            if bound is not None:
+                await session.delete(bound)
+                await session.flush()
+            account.telegram_id = telegram_id
+            await session.commit()
+            return user, None
+    if owner:
+        if bound is not None:
+            await session.delete(bound)
+            await session.flush()
+        return await _create(session, handle=None, telegram_id=telegram_id)
     await session.commit()
-    return user, None
+    return None, None
 
 
 async def inventory(session: AsyncSession) -> list[tuple[TelegramAccount, User]]:
