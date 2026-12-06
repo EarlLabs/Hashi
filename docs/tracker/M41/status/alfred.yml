@@ -3,6 +3,6 @@ role: overseer
 zone: control
 task: "M41 — multiple independent links per user, configurable default of 5"
 state: done
-progress: "Landed on main at the owner's request; PR #17 merged and develop synchronized. Default-five independent links and per-user overrides; review-loop clean in 2 rounds. All four native Linux CI jobs, including full e2e, passed on ed1465e. Local checks: 1356 control, 1010 edge, 680 infra, 86 deployed control scenarios. Browser acceptance and production-copy migration rehearsal remain; no production deployment. See docs/tracker/M41/ci-verification.md."
+progress: "Merged on main/develop and deployed with M42 as 2936fa1. Production-copy rehearsal and live migration preserve all existing users, links and credentials; 11 public HTTPS links pass; configured default limit is 5. Static and native Linux CI evidence remains in ci-verification.md. Visual panel acceptance remains open. See docs/tracker/M42/deployment.md."
 blockers: null
-updated_at: 2026-12-06T13:45:34Z
+updated_at: 2026-12-06T17:43:19Z

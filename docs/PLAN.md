@@ -60,11 +60,14 @@ to numeric account IDs; approved users and the owner manage their own links, and
 the owner can list/remove users. All 1,381 control tests and six deployed Telegram
 scenarios passed; review converged clean in two rounds. All four native Linux CI
 jobs passed. [PR #18](https://github.com/EarlLabs/Hashi/pull/18) is merged and
-`main` and `develop` contain the release. The owner requested deployment; the
-documented entry/control host is unreachable over SSH from this workstation and
-the reachable leaf. Its current address or access route needs confirmation.
-See [deployment access](tracker/M42/deployment-access.md) and [merge status](tracker/M42/merge.md)
-and [the M42 outcome](tracker/M42/outcome.md).
+`main` and `develop` contain the release. **Production deployment completed** on
+the replacement entry/panel host supplied by the owner. Migrations 0012 and 0013
+passed a production-copy rehearsal and preserved all existing users, links and
+credentials on the live database. All 11 existing links answer over HTTPS; the
+panel, bot and bot egress are healthy, and Telegram polling started without errors.
+See [deployment evidence](tracker/M42/deployment.md), [merge status](tracker/M42/merge.md)
+and [the M42 outcome](tracker/M42/outcome.md). A real Telegram command/phone walk
+remains unperformed.
 
 **Update 2026-12-06. M41's default-five implementation is complete and reviewed.**
 One user owns independent subscription links, with a configurable default of **5**
@@ -76,7 +79,9 @@ revocation report and a missing empty-config notice. All four native Linux CI
 jobs, including full end-to-end acceptance, passed on implementation commit
 `ed1465e`. [PR #17](https://github.com/EarlLabs/Hashi/pull/17) is merged;
 the owner requested landing the reviewed development tree on `main`, and both
-`main` and `develop` now contain it. Production acceptance remains open. See the
+`main` and `develop` now contain it. Production-copy migration rehearsal and the
+production upgrade completed with M42; existing links still answer over HTTPS.
+Visual panel acceptance remains open. See the [deployment evidence](tracker/M42/deployment.md),
 [implementation outcome](tracker/M41/outcome.md) and
 [subsequent CI verification](tracker/M41/ci-verification.md). The older proposal's
 groups, moving links between users and bot `/addconfig` are deferred. The
@@ -3846,7 +3851,7 @@ command to get there.
 
 ---
 
-## → M42 — Approved Telegram users manage their own links · landed on main 2026-12-06 · deployment blocked on SSH access
+## ✅ M42 — Approved Telegram users manage their own links · merged and deployed 2026-12-06
 
 Owner-requested on 2026-12-06. `/adduser @username`, `/users` and `/removeuser`
 manage Telegram admissions. Approved users and the owner use `/links`,
@@ -3863,17 +3868,19 @@ Verification: 1,381 control tests passed, two expected protocol skips, lint clea
 six deployed Telegram scenarios passed using the stand's fake API. Review found
 one revoked-binding recovery bug, reproduced red first and fixed; round 2 clean.
 PR #18 merged as `2478c06`, with the same tree as the CI-verified `c58958a`.
-`main` and `develop` are synchronized. Deployment is authorized. Historical field
-records identify the entry/control host, but SSH to its recorded address times
-out both directly and through the reachable leaf. The current address or access
-route needs confirmation; no production changes have been made.
-See [deployment access](tracker/M42/deployment-access.md), [merge status](tracker/M42/merge.md), [plan](tracker/M42/plan.md), [outcome](tracker/M42/outcome.md), and
-[review round 2](tracker/M42/review-round-2.md). Production rollout and a real
-Telegram/phone walk are not claimed by the stand.
+`main` and `develop` are synchronized. Release `2936fa1` was deployed to the
+replacement entry/panel host supplied by the owner. An encrypted offsite backup
+preceded a successful production-copy migration rehearsal. Live migration reached
+0013 with all 11 users, 11 links and 55 credentials preserved. The cutover took
+22 seconds; VPN nodes, database, Caddy and bot egress kept their running containers.
+Existing links, private panel access and Telegram connectivity passed live checks.
+See [deployment evidence](tracker/M42/deployment.md), [merge status](tracker/M42/merge.md), [plan](tracker/M42/plan.md), [outcome](tracker/M42/outcome.md), and
+[review round 2](tracker/M42/review-round-2.md). A real Telegram command/phone walk
+remains unperformed.
 
 ---
 
-## → M41 — A user owns multiple links with configurable limits · implemented and reviewed 2026-12-06 · deployment acceptance open
+## → M41 — A user owns multiple links with configurable limits · deployed 2026-12-06 · visual acceptance open
 
 **Current scope and status (2026-12-06).** The owner's current request is many links
 per user, configurable with a default of **5**. This supersedes the older proposal's
@@ -3883,7 +3890,7 @@ is retained as context, not a claim that its full scope was approved or delivere
 
 | Step | Current implementation |
 |---|---|
-| M41.1 | Migration `0012` adds link labels and user limits and attaches credentials to existing subscriptions. Preservation and reversal tests pass. No production-copy migration rehearsal; no `configs` or `user_groups` tables. |
+| M41.1 | Migration `0012` adds link labels and user limits and attaches credentials to existing subscriptions. Preservation and reversal tests pass. Production-copy rehearsal and live upgrade passed with M42; no `configs` or `user_groups` tables. |
 | M41.2 | Add/revoke one link and revoke all a user's links are implemented, including node push, delivery and address allocation. Moving a link is not implemented. |
 | M41.3 | Global environment default `HASHI_DEFAULT_USER_LINK_LIMIT=5` and nullable per-user override are implemented. Concurrent additions enforce the limit. Group limits and an editable fleet setting are not implemented. |
 | M41.4 | Users show link counts; a management dialog adds, shows and revokes links and sets the user's limit. Mutations use panel feedback conventions and retain refused values. Browser host unavailable; visual acceptance remains. |
@@ -3892,8 +3899,8 @@ is retained as context, not a claim that its full scope was approved or delivere
 | M41.7 | Runbook and environment template describe the implemented default-five scope. Groups, moving links and bot additions from the older proposal are deferred. |
 
 **Resumed at the owner's request.** The December 5 checkpoint is preserved in
-`docs/tracker/M41/checkpoint.md`. No production deployment or production-copy
-migration rehearsal has been performed.
+`docs/tracker/M41/checkpoint.md`. Production-copy migration rehearsal and deployment
+completed on 2026-12-06; see [M42 deployment evidence](tracker/M42/deployment.md).
 
 ### Earlier proposal (2026-11-20; broader than this implementation)
 

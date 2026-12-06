@@ -2,10 +2,10 @@ agent: alfred
 role: overseer
 zone: control
 task: "M42: approved Telegram users manage their own links"
-state: blocked
-progress: "PR #18 merged as 2478c06 and promoted to main; develop synchronized. All four CI jobs passed. Historical field records identify the entry/control host; deployment authorized but not performed."
-blockers: "SSH to the recorded entry/control address times out directly and through the reachable leaf. Need the current SSH address or access route; installation and schema remain unverified."
-updated_at: 2026-12-06T16:45:03Z
+state: done
+progress: "Merged into main/develop and deployed as 2936fa1 to the replacement entry/panel host. Encrypted offsite backup and production-copy rehearsal passed. Live schema 0013 preserves 11 users, 11 links and 55 credentials. All existing links answer over HTTPS; panel, bot and egress healthy; Telegram polling without errors. Real Telegram command/phone walk remains unperformed. See deployment.md."
+blockers: null
+updated_at: 2026-12-06T17:43:19Z
 pre_read:
   - CLAUDE.md
   - control/AGENTS.md
@@ -24,6 +24,9 @@ verified:
   - "Final deployed workflow includes re-admission after renaming; six Telegram scenarios passed in 31.69 seconds."
   - "Independent round 2: CLEAN; lint clean, 1,381 passed and two protocol-declaration skips in 244.74 seconds."
   - "Native Linux CI run 47665619126 passed control, edge, infra and full e2e on c58958a. Merge 2478c06 has an identical tree."
+  - "Production-copy and live migrations 0011 -> 0013 preserved all pre-existing user, subscription and credential fields; ownership errors zero; default limit 5."
+  - "Live: 11 public HTTPS subscriptions passed; private login 200; public panel and invalid token 404; bot getMe and polling passed."
+  - "Both running application images have the same filesystem layers as the rehearsed release image. Node, database, Caddy and egress containers were not restarted."
 surfaces:
   - "Telegram admission/removal/inventory: configured numeric owner ID only, direct private human messages."
   - "Telegram personal links: once-bound sender ID, active User and object ownership; existing limits and withdrawal services."

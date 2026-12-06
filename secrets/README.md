@@ -10,6 +10,7 @@ Nothing here belongs on a node. The only file that also lives on a server is
 
 | File | What it is | How it is made | Where else it lives |
 |---|---|---|---|
+| `production-host.txt` | Current production SSH destination, installation path and deployment command; no passwords or keys | Record the owner's confirmed host after verifying SSH; update after relocation. Historical field reports may name retired hosts | Only here; ignored by git |
 | `server.env` | The control plane's `.env`, the copy the owner keeps | `cp .env.example secrets/server.env`, then fill it in. Its comments explain every value | On the control-plane host as `.env` (mode 600). Nowhere else |
 | `operator-password.txt` | The panel password, one line. The server holds only its hash | Choose one of 12+ characters, then put the line `make hash-password` prints into `server.env` | Only here |
 | `hashi-backup-identity.txt` | The **secret** half of the backup encryption key. Without it no backup can be read | `age-keygen -o secrets/hashi-backup-identity.txt`. The public key it prints goes into `HASHI_BACKUP_AGE_RECIPIENT` | **Never on the server.** Here and in the second copy |
