@@ -2,10 +2,10 @@ agent: alfred
 role: overseer
 zone: control
 task: "M42: approved Telegram users manage their own links"
-state: in_progress
-progress: "Existing-user Telegram connection follow-up: owner-requested live account repair complete, five Users and all 12 links preserved. /connectuser implemented; 1,394 control tests and eight deployed Telegram scenarios passed. Independent review and deployment pending. See telegram-connection-fix.md."
+state: done
+progress: "Existing-user Telegram connection follow-up merged as PR #20, promoted to main and deployed. /connectuser preserves existing users and links; live requested account mappings repaired, five Users and all 12 links preserved. Independent review clean, 1,394 control tests and eight deployed Telegram scenarios passed, all four Linux CI jobs green. Production command, inventory, delivery and health passed. See telegram-connection-deployment.md."
 blockers: null
-updated_at: 2026-12-06T19:58:37Z
+updated_at: 2026-12-06T21:10:34Z
 pre_read:
   - CLAUDE.md
   - control/AGENTS.md
@@ -31,8 +31,14 @@ verified:
   - "Both subscription formats matched before/after for every link (22 responses). Configured Telegram owner resolves to the consolidated user and /links lists all four devices; replies captured in memory only."
   - "Inventory fix: 1,384 control tests and seven deployed Telegram scenarios passed; independent reviewer repeated the full control gate successfully. Medium help-text finding fixed; 56 owner-command checks passed afterward."
   - "CI run 47692587479 passed all four jobs on 69216b5. PR #19 merge ef1ae87 has an identical tree. Production inventory sees five users and 11 links without granting additional Telegram access."
+  - "Connection follow-up: four red-first dispatcher failures and one deployed failure; final lint clean, 1,394 control tests passed with two expected skips; eight deployed Telegram scenarios passed."
+  - "Independent connection review: CLEAN, no findings; 1,394 passed and two expected skips in 358.58 seconds."
+  - "CI run 47700502896 passed control, edge, infra and full e2e on 97ba848. PR #20 merge 9816673 has the identical tree and was promoted to main."
+  - "Live connection repair: encrypted backup, rollback rehearsal and guarded commit; five Users, 12 subscriptions and 60 credentials; all credential material preserved and zero ownership mismatches."
+  - "Deployment 21:09:34–21:10:00 UTC: live idempotent /connectuser, inventory and all 12 public HTTPS links passed; running images match tested release layers, bot healthy with zero error lines; other services kept their running containers."
 surfaces:
   - "Telegram admission/removal/inventory: configured numeric owner ID only, direct private human messages."
   - "Telegram personal links: once-bound sender ID, active User and object ownership; existing limits and withdrawal services."
   - "Unknown/revoked accounts and indirect messages receive no response. User replies hide fleet diagnostics."
   - "No new HTTP listener or dependency. Personal mutations limited to six per minute per User in the running process."
+  - "Existing-user connection: numeric owner-only private /connectuser, exact User ID, immutable existing account, serialized identity and revocation checks; no new User, link, key or node push."

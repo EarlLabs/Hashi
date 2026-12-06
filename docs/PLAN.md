@@ -84,6 +84,15 @@ bot access. PR #19 passed all native Linux CI jobs, merged and deployed. The
 production inventory check sees all five users and 11 links; public delivery and
 bot polling remain healthy. See [inventory deployment](tracker/M42/inventory-deployment.md).
 
+**Existing-user Telegram connection follow-up 2026-12-06 (UTC).** The bot now
+offers `/connectuser <user-id> @username` to attach Telegram access to an existing
+User while preserving links and limits. `/users` includes the command template;
+`/adduser @username` explicitly creates a new User. PR #20 passed independent
+review, 1,394 control tests, eight deployed Telegram scenarios and all four Linux
+CI jobs, then merged to `main` and deployed. The requested live account repair
+preserved all 12 links and 60 credentials across five Users. See
+[connection deployment](tracker/M42/telegram-connection-deployment.md).
+
 **Update 2026-12-06. M41's default-five implementation is complete and reviewed.**
 One user owns independent subscription links, with a configurable default of **5**
 and a per-user override. API/panel management, delivery isolation, migration and
