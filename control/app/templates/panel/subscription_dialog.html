@@ -17,7 +17,7 @@
   <div class="dialog blueprint dialog-wide" role="dialog" aria-modal="true"
        aria-labelledby="subscription-title">
     <div class="dialog-title" id="subscription-title">
-      {{ user.nickname }}'s {{ "links" if handed and handed.links|length > 1 else "link" }}
+      {{ user.nickname }}'s {{ link_label or ("links" if handed and handed.links|length > 1 else "link") }}
     </div>
     {% if handed %}
     {#

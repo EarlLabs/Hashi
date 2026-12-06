@@ -41,7 +41,7 @@ UNREACHABLE = "192.0.2.70"
 
 # What the FIRST press says and the second one may not. The panel composes it itself
 # (``panel/routes.py``), so it is written out here rather than imported.
-THE_REASSURANCE = "revoked — link is dead"
+THE_REASSURANCE = "revoked — all links are dead"
 
 
 async def a_user_on_a_node_that_cannot_be_updated(client, session, reality_params) -> str:

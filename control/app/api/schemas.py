@@ -13,6 +13,8 @@ import datetime
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from control.app.settings import MAX_USER_LINK_LIMIT
+
 
 class NodeCreate(BaseModel):
     """What the operator supplies to register a node."""
@@ -565,7 +567,7 @@ class UserLinkLimit(BaseModel):
     """NULL resets this user to the configured default."""
 
     model_config = ConfigDict(extra="forbid")
-    link_limit: int | None = Field(ge=1)
+    link_limit: int | None = Field(ge=1, le=MAX_USER_LINK_LIMIT)
 
 
 class LinkCreate(BaseModel):

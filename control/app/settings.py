@@ -26,6 +26,9 @@ AUDIT_RETENTION_MIN_DAYS = 1
 AUDIT_RETENTION_MAX_DAYS = 365
 AUDIT_RETENTION_DEFAULT_DAYS = 30
 
+# Per-user overrides are stored in a PostgreSQL INTEGER.
+MAX_USER_LINK_LIMIT = 2**31 - 1
+
 
 class OperatorHashMalformed(RuntimeError):
     """The configured operator hash is not a hash, so nobody could ever log in.
@@ -89,7 +92,7 @@ class Settings(BaseSettings):
     public_https: bool = True
 
     # Maximum active links for a user without an explicit override.
-    default_user_link_limit: int = Field(default=5, ge=1)
+    default_user_link_limit: int = Field(default=5, ge=1, le=MAX_USER_LINK_LIMIT)
 
     # The certificate every delivery host is served under, and its private key, by path
     # on THIS host — M27.6. One wildcard for the fleet: a certificate per delivery host

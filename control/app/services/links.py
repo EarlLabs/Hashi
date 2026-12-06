@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from control.app.errors import Conflict, DomainError, NotFound
 from control.app.models import AuditAction, Credential, Subscription, User
 from control.app.services import addresses, audit, nodes, onboarding, subscriptions, users
+from control.app.settings import MAX_USER_LINK_LIMIT, bound_settings
 
 
 async def list_links(session: AsyncSession, user_id: str) -> list[Subscription]:
@@ -24,6 +25,7 @@ async def list_links(session: AsyncSession, user_id: str) -> list[Subscription]:
                 select(Subscription)
                 .where(Subscription.user_id == user_id)
                 .order_by(Subscription.created_at, Subscription.id)
+                .execution_options(populate_existing=True)
             )
         ).unique()
     )
@@ -51,13 +53,15 @@ async def _lock_user(session: AsyncSession, user_id: str) -> User:
 
 
 async def set_limit(session: AsyncSession, user_id: str, limit: int | None) -> User:
-    if limit is not None and (isinstance(limit, bool) or not isinstance(limit, int) or limit < 1):
-        raise DomainError("the link limit must be a positive whole number")
+    if limit is not None and (
+        isinstance(limit, bool)
+        or not isinstance(limit, int)
+        or not 1 <= limit <= MAX_USER_LINK_LIMIT
+    ):
+        raise DomainError(f"the link limit must be a whole number from 1 to {MAX_USER_LINK_LIMIT}")
     user = await _lock_user(session, user_id)
     if not user.is_active:
         raise Conflict("cannot change the link limit of a revoked user")
-    from control.app.settings import bound_settings
-
     effective = limit if limit is not None else bound_settings().default_user_link_limit
     active = sum(link.is_active for link in await list_links(session, user_id))
     if effective < active:

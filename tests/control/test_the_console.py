@@ -446,7 +446,7 @@ async def test_revoking_confirms_first_then_names_the_object(client) -> None:
 
     done = await client.post(f"/panel/users/{user_id}/revoke")
     assert done.status_code == 200
-    assert "mira revoked — link is dead" in done.text
+    assert "mira revoked — all links are dead" in done.text
     assert "users-changed" in done.headers.get("HX-Trigger", "")
 
     # The row is inert afterwards, with no way back — the design's revoke/restore
@@ -5439,7 +5439,7 @@ async def a_trail(client, reality_params) -> list[str]:
     assert revoked.status_code == 200, revoked.text
 
     return [
-        "user mira revoked — link is dead",
+        "user mira revoked — all links are dead",
         "user mira added",
         "leaf-ams-1 is now active",
         "vless-reality enabled on leaf-ams-1",

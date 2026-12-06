@@ -4346,7 +4346,7 @@ def pool_takers(people: int) -> str:
     if people == 1:
         return "1 active link takes an address from it the moment this node serves."
     return (
-        f"{people} active users each take an address from it the moment this node serves."
+        f"{people} active links each take an address from it the moment this node serves."
     )
 
 

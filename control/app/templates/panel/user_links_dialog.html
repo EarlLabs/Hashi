@@ -7,8 +7,9 @@
       <span class="mono">{{ active_count }} / {{ user.effective_link_limit }}</span> active links.
       Each link has its own credentials. Revoking this user withdraws all their links.
     </div>
-    {% if error %}<div class="dialog-body" role="alert">{{ error }}</div>{% endif %}
-    {% if message %}<div class="dialog-body" role="status">{{ message }}</div>{% endif %}
+    {% if warning %}<div class="banner banner-failure" role="alert">
+      <span class="banner-label">not confirmed</span><span>{{ warning }}</span>
+    </div>{% endif %}
     <div class="dialog-body table-scroll">
       <table class="table">
         <thead><tr><th>link</th><th>status</th><th class="right">actions</th></tr></thead>
@@ -37,23 +38,31 @@
     {% if user.is_active %}
     {% if active_count < user.effective_link_limit %}
     <form hx-post="/panel/users/{{ user.id }}/links" hx-target="#dialog-slot">
-      <div class="dialog-body">
+      <div class="field">
         <label for="link-label">New link label</label>
         <input class="input" id="link-label" name="label" maxlength="64" required
-               placeholder="e.g. phone or laptop">
+               placeholder="e.g. phone or laptop" value="{{ values.get('label', '') }}"
+               {% if error_field == 'label' %}aria-invalid="true"
+               aria-describedby="link-label-error"{% endif %}>
+        {% if error_field == 'label' %}<div class="field-error" id="link-label-error"
+            role="alert">{{ error }}</div>{% endif %}
       </div>
       <div class="dialog-actions"><button class="btn btn-primary" type="submit">add link</button></div>
     </form>
     {% else %}
+    {% if error_field == 'label' %}<div class="dialog-refusal" role="alert">{{ error }}</div>{% endif %}
     <div class="dialog-body">Link limit reached. Revoke a link or raise the limit to add another.</div>
     {% endif %}
     <form hx-post="/panel/users/{{ user.id }}/link-limit" hx-target="#dialog-slot">
-      <div class="dialog-body">
+      <div class="field">
         <label for="link-limit">Link limit</label>
         <input class="input mono" id="link-limit" name="link_limit" type="number" min="1"
-               value="{{ user.link_limit if user.link_limit is not none else '' }}"
-               placeholder="{{ default_limit }}">
-        <p class="text-muted">Leave blank to use the configured default ({{ default_limit }}).</p>
+               value="{{ values.get('link_limit', user.link_limit if user.link_limit is not none else '') }}"
+               placeholder="{{ default_limit }}" aria-describedby="link-limit-hint{% if error_field == 'link_limit' %} link-limit-error{% endif %}"
+               {% if error_field == 'link_limit' %}aria-invalid="true"{% endif %}>
+        {% if error_field == 'link_limit' %}<div class="field-error" id="link-limit-error"
+            role="alert">{{ error }}</div>{% endif %}
+        <p class="field-hint" id="link-limit-hint">Leave blank to use the configured default ({{ default_limit }}).</p>
       </div>
       <div class="dialog-actions">
         <button class="btn btn-secondary" type="submit">save limit</button>

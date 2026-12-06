@@ -271,6 +271,8 @@ async def grant_link_on(
     session: AsyncSession, user: User, link: Subscription, rows: Sequence[NodeTransport]
 ) -> list[Credential]:
     """Mint one identity per link and transport; the caller holds the user's lock."""
+    if link.user_id != user.id or link.revoked_at is not None or not user.is_active:
+        raise Conflict("cannot grant credentials to a revoked link or another user's link")
     installed = discover()
     granted: list[Credential] = []
     # The rows this call minted something on, by id so a user granted twice in one

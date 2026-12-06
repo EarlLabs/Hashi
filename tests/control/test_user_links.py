@@ -46,6 +46,7 @@ async def test_limit_override_and_concurrent_creation(client, settings):
     assert sorted(response.status_code for response in responses) == [201, 409, 409, 409]
     assert (await client.patch(path, json={"link_limit": 1})).status_code == 409
     assert (await client.patch(path, json={"link_limit": 0})).status_code == 422
+    assert (await client.patch(path, json={"link_limit": 2**31})).status_code == 422
     assert (await client.patch(path, json={"link_limit": 3})).status_code == 200
     assert (await client.post(f"{path}/links", json={"label": "third"})).status_code == 201
     assert (await client.patch(path, json={"link_limit": None})).status_code == 409
@@ -159,9 +160,8 @@ async def test_wireguard_links_have_separate_addresses_and_a_pool_counts_links(
         json={
             "transport_name": "wireguard",
             "params": params_for(
-                    "wireguard", tunnel_address="10.70.0.1/24",
-                    peer_tunnel_address="10.70.0.2/32"
-                ),
+                "wireguard", tunnel_address="10.70.0.1/24", peer_tunnel_address="10.70.0.2/32"
+            ),
             "pool_size": 2,
         },
     )
@@ -205,3 +205,77 @@ async def test_wireguard_links_have_separate_addresses_and_a_pool_counts_links(
     retained = await client.get(issued[1]["config_file_url"])
     archive = zipfile.ZipFile(io.BytesIO(retained.content))
     assert archive.read(archive.namelist()[0]) == archives[1]
+
+
+async def test_concurrent_link_creation_and_user_revocation_leave_no_access(client, session):
+    user = (await client.post("/api/users", json={"nickname": "alice"})).json()
+    path = f"/api/users/{user['id']}"
+    created, revoked = await asyncio.gather(
+        client.post(f"{path}/links", json={"label": "racing device"}),
+        client.post(f"{path}/revoke"),
+    )
+    assert created.status_code in {201, 409}, created.text
+    assert revoked.status_code == 200
+    issued = (await client.get(f"{path}/links")).json()
+    assert all(link["revoked_at"] is not None and link["url"] is None for link in issued)
+    assert not list(await session.scalars(select(Credential)))
+
+
+async def test_concurrent_link_revocations_withdraw_once(client):
+    user = (await client.post("/api/users", json={"nickname": "alice"})).json()
+    path = f"/api/users/{user['id']}/links"
+    link = (await client.get(path)).json()[0]
+    responses = await asyncio.gather(
+        *(client.post(f"{path}/{link['id']}/revoke") for _ in range(2))
+    )
+    assert all(response.status_code == 200 for response in responses)
+    assert sorted(response.json()["withdrew"] for response in responses) == [False, True]
+    assert sorted(response.json()["complete"] for response in responses) == [False, True]
+
+
+async def test_stale_session_counts_the_links_that_are_active_now(client, session):
+    from control.app.services import links
+
+    user = (await client.post("/api/users", json={"nickname": "alice"})).json()
+    path = f"/api/users/{user['id']}/links"
+    second = (await client.post(path, json={"label": "second"})).json()
+    held = await links.list_links(session, user["id"])
+    assert len(held) == 2
+    assert (await client.post(f"{path}/{second['id']}/revoke")).status_code == 200
+    updated = await links.set_limit(session, user["id"], 1)
+    assert updated.effective_link_limit == 1
+
+
+async def test_partial_link_revocation_is_a_persistent_warning(client, session, reality_params):
+    from .test_operator_flow import activate, create_active_node
+
+    node_id = await create_active_node(client)
+    assert (
+        await client.post(
+            f"/api/nodes/{node_id}/transports",
+            json={
+                "transport_name": "vless-reality",
+                "params": reality_params,
+            },
+        )
+    ).status_code == 201
+    await activate(session, node_id)
+    user = (await client.post("/api/users", json={"nickname": "alice"})).json()
+    path = f"/panel/users/{user['id']}"
+    link = (await client.get(f"/api/users/{user['id']}/links")).json()[0]
+    for _ in range(2):
+        response = await client.post(f"{path}/links/{link['id']}/revoke")
+        assert response.status_code == 200
+        assert "innerHTML:#banner-slot" in response.text
+        assert "banner-failure" in response.text
+        assert "innerHTML:#toast-slot" not in response.text
+    assert (await client.get(link["url"])).status_code == 404
+
+
+async def test_refused_panel_values_are_preserved(client):
+    user = (await client.post("/api/users", json={"nickname": "alice"})).json()
+    path = f"/panel/users/{user['id']}"
+    refused = await client.post(f"{path}/link-limit", data={"link_limit": "0"})
+    assert refused.status_code == 422
+    assert 'value="0"' in refused.text
+    assert 'id="link-limit-error"' in refused.text

@@ -2931,13 +2931,13 @@ async def user_subscription(
     a copy button for exactly this reason.
     """
     user = await users.get_user(session, user_id)
-    if link_id:
-        await links.get_link(session, user_id, link_id)
+    selected = await links.get_link(session, user_id, link_id) if link_id else None
     return TEMPLATES.TemplateResponse(
         request,
         "panel/subscription_dialog.html",
         {
             "user": user,
+            "link_label": selected.label if selected else None,
             "handed": await console.links_for(
                 session, request.app.state.settings.public_base_url, user, link_id
             ),
@@ -2955,18 +2955,28 @@ async def user_subscription(
     )
 
 
-async def _user_links_dialog(request, session, user_id, *, message=None, error=None):
+async def _user_links_dialog(
+    request, session, user_id, *, toast=None, warning=None, error=None,
+    error_field=None, values=None, changed=False,
+):
     user = await users.get_user(session, user_id)
     issued = await links.list_links(session, user_id)
-    response = TEMPLATES.TemplateResponse(request, "panel/user_links_dialog.html", {
+    context = {
         "user": user, "issued": issued,
         "active_count": sum(link.is_active for link in issued),
         "default_limit": request.app.state.settings.default_user_link_limit,
-        "message": message, "error": error,
-    }, status_code=422 if error else 200)
-    if message:
-        response.headers["HX-Trigger"] = "users-changed, keys-changed, nodes-changed"
-    return response
+        "warning": wording.for_the_page(warning) if warning else None,
+        "error": wording.for_the_page(error) if error else None,
+        "error_field": error_field, "values": values or {},
+    }
+    if changed or error:
+        return _mutation(
+            request, dialog="panel/user_links_dialog.html", context=context,
+            toast=toast, banner=warning,
+            events="users-changed, keys-changed, nodes-changed" if changed else None,
+            status_code=422 if error else 200,
+        )
+    return TEMPLATES.TemplateResponse(request, "panel/user_links_dialog.html", context)
 
 
 @router.get("/users/{user_id}/links", response_class=HTMLResponse)
@@ -2985,13 +2995,20 @@ async def add_user_link(
         link, reached = await links.create_link(session, user_id, label=label)
     except DomainError as exc:
         await session.rollback()
-        return await _user_links_dialog(request, session, user_id, error=exc.message)
+        return await _user_links_dialog(
+            request, session, user_id, error=exc.message,
+            error_field="label", values={"label": label},
+        )
     message = f"{link.label} added"
     if reached.nodes_failed:
         message += "; " + "; ".join(reached.clauses())
     elif not reached.nodes_updated:
         message += "; no node is serving, so its configuration is empty"
-    return await _user_links_dialog(request, session, user_id, message=message)
+    return await _user_links_dialog(
+        request, session, user_id, changed=True,
+        toast=f"{link.label} added for {link.user.nickname}" if reached.complete else None,
+        warning=message if reached.nodes_failed else None,
+    )
 
 
 @router.post("/users/{user_id}/link-limit", response_class=HTMLResponse)
@@ -3007,8 +3024,14 @@ async def set_user_link_limit(
         await links.set_limit(session, user_id, limit)
     except DomainError as exc:
         await session.rollback()
-        return await _user_links_dialog(request, session, user_id, error=exc.message)
-    return await _user_links_dialog(request, session, user_id, message="link limit saved")
+        return await _user_links_dialog(
+            request, session, user_id, error=exc.message,
+            error_field="link_limit", values={"link_limit": link_limit},
+        )
+    user = await users.get_user(session, user_id)
+    return await _user_links_dialog(
+        request, session, user_id, toast=f"link limit saved for {user.nickname}", changed=True,
+    )
 
 
 @router.get("/users/{user_id}/links/{link_id}/revoke", response_class=HTMLResponse)
@@ -3027,8 +3050,14 @@ async def revoke_link(
     user_id: str, link_id: str, request: Request,
     session: AsyncSession = Depends(session_dependency),
 ):
+    link = await links.get_link(session, user_id, link_id)
+    label = link.label
     outcome = await links.revoke_link(session, user_id, link_id)
-    return await _user_links_dialog(request, session, user_id, message=outcome.summary())
+    return await _user_links_dialog(
+        request, session, user_id, changed=True,
+        toast=f"{label} revoked" if outcome.confirmed else None,
+        warning=None if outcome.confirmed else outcome.summary(),
+    )
 
 
 @router.get("/users/{user_id}/revoke", response_class=HTMLResponse)
@@ -3071,7 +3100,7 @@ async def revoke_user(
     outcome = await revocation.revoke_user(session, user_id=user_id)
     return _mutation(
         request,
-        toast=f"{nickname} revoked — link is dead" if outcome.confirmed else None,
+        toast=f"{nickname} revoked — all links are dead" if outcome.confirmed else None,
         banner=None if outcome.confirmed else outcome.summary(),
         events="users-changed",
         keeping=nickname,

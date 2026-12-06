@@ -49,6 +49,9 @@ PERMITTED_COLUMNS = {"id", "at", "action", "first_label", "second_label"}
 PERMITTED_ACTIONS = {
     "user-added",
     "user-revoked",
+    "link-added",
+    "link-revoked",
+    "user-link-limit-set",
     "node-added",
     "node-state-changed",
     "node-applied",
