@@ -1,0 +1,27 @@
+agent: alfred
+role: overseer
+zone: control
+task: "M42: approved Telegram users manage their own links"
+state: review
+progress: "Implemented and verified; independent review round 1 follows the checkpoint."
+blockers: null
+updated_at: 2026-12-06T14:52:00Z
+pre_read:
+  - CLAUDE.md
+  - control/AGENTS.md
+  - .claude/workflow.md
+  - .claude/git-workflow.md
+  - .claude/projects/00-core-invariants.md
+  - .claude/projects/01-control-rulebook.md
+  - .claude/projects/03-security-checklist.md
+verified:
+  - "Red-first: four dispatcher workflow tests failed against the prior bot at missing personal replies, owner self-service, removal and limits."
+  - "Red-first deployed: new scenario failed at missing approval reply against the M41 bot."
+  - "make test-control: lint clean, 1,377 passed and two protocol-declaration skips in 272.97 seconds."
+  - "Final focused bot checks: 76 passed, including 20 new authorization/workflow cases."
+  - "Six deployed Telegram scenarios passed, including the new workflow and all five existing owner scenarios."
+surfaces:
+  - "Telegram admission/removal/inventory: configured numeric owner ID only, direct private human messages."
+  - "Telegram personal links: once-bound sender ID, active User and object ownership; existing limits and withdrawal services."
+  - "Unknown/revoked accounts and indirect messages receive no response. User replies hide fleet diagnostics."
+  - "No new HTTP listener or dependency. Personal mutations limited to six per minute per User in the running process."

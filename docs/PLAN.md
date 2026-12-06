@@ -55,6 +55,12 @@ Charter: `docs/product/charter.md`. Frozen acceptance criteria:
 
 ## Where things stand
 
+**Update 2026-12-06. M42 is in progress:** owner-approved Telegram usernames bind
+to numeric account IDs; approved users and the owner manage their own links, and
+the owner can list/remove users. Implementation and focused checks are complete;
+full verification and independent review are underway. See
+[the M42 plan](tracker/M42/plan.md).
+
 **Update 2026-12-06. M41's default-five implementation is complete and reviewed.**
 One user owns independent subscription links, with a configurable default of **5**
 and a per-user override. API/panel management, delivery isolation, migration and

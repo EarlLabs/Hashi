@@ -22,6 +22,7 @@ from control.app.models.routing import (
     RoutingSource,
     VersionStatus,
 )
+from control.app.models.telegram import TelegramAccount
 from control.app.models.user import Credential, Subscription, User
 
 __all__ = [
@@ -39,6 +40,7 @@ __all__ = [
     "RoutingSource",
     "TransportPurpose",
     "Subscription",
+    "TelegramAccount",
     "User",
     "VersionStatus",
 ]
