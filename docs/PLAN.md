@@ -63,8 +63,9 @@ concurrency checks are implemented. Static verification passed: 1,356 control,
 Independent review converged clean in two rounds after fixing a false-success
 revocation report and a missing empty-config notice. All four native Linux CI
 jobs, including full end-to-end acceptance, passed on implementation commit
-`ed1465e`. [PR #17](https://github.com/EarlLabs/Hashi/pull/17) targets `develop`;
-owner merge and production acceptance remain open. See the
+`ed1465e`. [PR #17](https://github.com/EarlLabs/Hashi/pull/17) is merged;
+the owner requested landing the reviewed development tree on `main`, and both
+`main` and `develop` now contain it. Production acceptance remains open. See the
 [implementation outcome](tracker/M41/outcome.md) and
 [subsequent CI verification](tracker/M41/ci-verification.md). The older proposal's
 groups, moving links between users and bot `/addconfig` are deferred. The
