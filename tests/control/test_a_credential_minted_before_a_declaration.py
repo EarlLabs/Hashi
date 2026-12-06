@@ -224,7 +224,7 @@ async def test_the_keys_screen_counts_them_and_names_the_button_that_fixes_it(
     table = await client.get("/panel/keys/table")
 
     assert table.status_code == 200, table.text
-    assert "material for 2 of the users on this row was minted before" in table.text
+    assert "material for 2 of the links on this row was minted before" in table.text
     assert "rotate keys" in table.text, table.text
     # The count is the whole of what it says about people: no nickname, and nothing
     # about what is missing — a field name here would be this panel knowing which

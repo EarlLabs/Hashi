@@ -1,22 +1,17 @@
-"""Users, their subscription tokens, and their per-node credentials.
+"""Users, their independent links, and per-link node credentials.
 
-WHAT: ``User`` (a person the operator gave access to), ``Subscription`` (the one
-      URL they hold) and ``Credential`` (their material on one node × transport).
-WHY:  the three-table split is what makes the charter's sixth criterion —
-      revocation is total — expressible rather than aspirational. A user's access
-      is not one secret in one place: it is one credential per node per transport,
-      so revoking has a definite meaning ("every row, and re-render every node
-      those rows were on") and a definite test.
-HOW:  what is deliberately absent matters as much as what is here. There is no
-      email, no phone number, no address, no "last seen", no connection count. A
-      nickname the operator chose is the whole identity, because this table is the
-      one an adversary would most want and the charter's answer is that there is
-      nothing in it worth taking.
+WHAT: User is the person; Subscription is a labelled link they own; Credential
+      is one link's identity on one node × transport.
+WHY: devices need independent keys and addresses, and revoking one device must
+      leave its siblings working. Existing subscriptions remain the same URLs.
+HOW: users own many subscriptions, with a configurable active-link limit; each
+      credential references its subscription. Only operator-chosen labels are
+      stored: no connection, traffic, DNS or activity records.
 """
 
 import datetime
 
-from sqlalchemy import DateTime, ForeignKey, String, UniqueConstraint
+from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Integer, String, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from control.app.models.base import Base, EncryptedText, TimestampMixin, new_id
@@ -26,6 +21,7 @@ class User(Base, TimestampMixin):
     """One person with access. Identified by a nickname the operator chose."""
 
     __tablename__ = "users"
+    __table_args__ = (CheckConstraint("link_limit > 0", name="ck_user_link_limit"),)
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
 
@@ -33,6 +29,16 @@ class User(Base, TimestampMixin):
     # unambiguous at the moment it matters. Nothing here is verified or verifiable:
     # it is a note to self, not an identity document.
     nickname: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
+
+    # NULL follows the configured default; an override belongs to this person.
+    link_limit: Mapped[int | None] = mapped_column(Integer, nullable=True)
+
+    @property
+    def effective_link_limit(self) -> int:
+        from control.app.settings import bound_settings
+
+        return (self.link_limit if self.link_limit is not None
+                else bound_settings().default_user_link_limit)
 
     # Set when access was withdrawn. A timestamp rather than a delete so the
     # operator can see that a revocation happened and that it completed — and so a
@@ -54,9 +60,13 @@ class User(Base, TimestampMixin):
 
 
 class Subscription(Base, TimestampMixin):
-    """The single URL a user holds — the only artefact they ever receive."""
+    """One independent link belonging to a user, with its own device credentials."""
 
     __tablename__ = "subscriptions"
+
+    label: Mapped[str] = mapped_column(
+        String(64), nullable=False, default="First link", server_default="First link"
+    )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
     user_id: Mapped[str] = mapped_column(
@@ -102,11 +112,13 @@ class Subscription(Base, TimestampMixin):
 
 
 class Credential(Base, TimestampMixin):
-    """One user's material for one node × one transport."""
+    """One link's material for one node × one transport."""
 
     __tablename__ = "credentials"
     __table_args__ = (
-        UniqueConstraint("user_id", "node_transport_id", name="uq_user_node_transport"),
+        UniqueConstraint(
+            "subscription_id", "node_transport_id", name="uq_subscription_node_transport"
+        ),
         # ONE ADDRESS PER PERSON INSIDE ONE TUNNEL — M17, and this is the rule the
         # database holds rather than a service remembering it. On a WireGuard server
         # ``AllowedIPs`` is simultaneously the authorisation list and the routing table,
@@ -141,6 +153,9 @@ class Credential(Base, TimestampMixin):
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
     user_id: Mapped[str] = mapped_column(
         ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    subscription_id: Mapped[str] = mapped_column(
+        ForeignKey("subscriptions.id", ondelete="CASCADE"), nullable=False, index=True
     )
     node_transport_id: Mapped[str] = mapped_column(
         ForeignKey("node_transports.id", ondelete="CASCADE"), nullable=False, index=True

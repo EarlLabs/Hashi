@@ -1,0 +1,296 @@
+"""Independent links belonging to one user.
+
+WHAT: limits, delivery isolation and revocation through the operator API.
+WHY: a second URL must neither reuse a device identity nor evade the user's limit.
+HOW: real PostgreSQL and rendering; node I/O uses the existing accepting-node fixture.
+"""
+
+import asyncio
+import base64
+
+import pytest
+from sqlalchemy import select
+
+from control.app.models import Credential
+
+
+async def test_default_limit_and_revocation_free_a_slot(client):
+    user = (await client.post("/api/users", json={"nickname": "alice"})).json()
+    path = f"/api/users/{user['id']}/links"
+    response = await client.get(path)
+    assert response.status_code == 200
+    assert user["effective_link_limit"] == 5
+    assert len(response.json()) == 1
+    first = response.json()[0]
+    for number in range(2, 6):
+        response = await client.post(path, json={"label": f"device {number}"})
+        assert response.status_code == 201, response.text
+    assert (await client.post(path, json={"label": "too many"})).status_code == 409
+    response = await client.post(f"{path}/{first['id']}/revoke")
+    assert response.status_code == 200
+    assert response.json()["complete"] is True
+    assert (await client.get(first["url"])).status_code == 404
+    assert (await client.post(path, json={"label": "replacement"})).status_code == 201
+    links = (await client.get(path)).json()
+    assert sum(link["revoked_at"] is None for link in links) == 5
+
+
+async def test_limit_override_and_concurrent_creation(client, settings):
+    settings.default_user_link_limit = 2
+    user = (await client.post("/api/users", json={"nickname": "alice"})).json()
+    path = f"/api/users/{user['id']}"
+    assert user["effective_link_limit"] == 2
+    responses = await asyncio.gather(
+        *(client.post(f"{path}/links", json={"label": f"device {number}"}) for number in range(4))
+    )
+    assert sorted(response.status_code for response in responses) == [201, 409, 409, 409]
+    assert (await client.patch(path, json={"link_limit": 1})).status_code == 409
+    assert (await client.patch(path, json={"link_limit": 0})).status_code == 422
+    assert (await client.patch(path, json={"link_limit": 2**31})).status_code == 422
+    assert (await client.patch(path, json={"link_limit": 3})).status_code == 200
+    assert (await client.post(f"{path}/links", json={"label": "third"})).status_code == 201
+    assert (await client.patch(path, json={"link_limit": None})).status_code == 409
+
+
+async def test_links_have_separate_credentials_and_user_revokes_them_all(
+    client, session, accepting_nodes, reality_params
+):
+    from .test_adding_a_user_reaches_the_nodes import a_serving_node
+
+    await a_serving_node(client, reality_params, name="entry", address="192.0.2.71")
+    user = (await client.post("/api/users", json={"nickname": "alice"})).json()
+    path = f"/api/users/{user['id']}/links"
+    first = (await client.get(path)).json()[0]
+    response = await client.post(path, json={"label": "laptop"})
+    assert response.status_code == 201, response.text
+    second = response.json()
+    assert second["complete"] is True
+    assert len(second["nodes_updated"]) == 1
+    documents = [
+        base64.b64decode((await client.get(link["url"])).text).decode() for link in (first, second)
+    ]
+    credentials = list(
+        (await session.scalars(select(Credential).where(Credential.user_id == user["id"]))).unique()
+    )
+    assert len(credentials) == 2
+    assert credentials[0].subject != credentials[1].subject
+    for link, document in zip((first, second), documents, strict=True):
+        for credential in credentials:
+            assert (credential.subject in document) == (credential.subscription_id == link["id"])
+    assert (await client.post(f"{path}/{first['id']}/revoke")).status_code == 200
+    assert (await client.get(first["url"])).status_code == 404
+    assert base64.b64decode((await client.get(second["url"])).text).decode() == documents[1]
+    assert (await client.post(f"/api/users/{user['id']}/revoke")).status_code == 200
+    assert (await client.get(second["url"])).status_code == 404
+    assert (await client.post(path, json={"label": "forbidden"})).status_code == 409
+
+
+@pytest.mark.parametrize("method,suffix", [("get", ""), ("post", ""), ("post", "/x/revoke")])
+async def test_link_management_requires_operator(anonymous, method, suffix):
+    response = await getattr(anonymous, method)(f"/api/users/unknown/links{suffix}")
+    assert response.status_code == 401
+
+
+async def test_panel_manages_links_without_exposing_urls_in_inventory(client):
+    user = (await client.post("/api/users", json={"nickname": "alice"})).json()
+    path = f"/panel/users/{user['id']}"
+    api_path = f"/api/users/{user['id']}/links"
+    first = (await client.get(api_path)).json()[0]
+    page = await client.get(f"{path}/links")
+    assert page.status_code == 200
+    assert "1 / 5" in page.text
+    assert first["url"] not in page.text
+    response = await client.post(f"{path}/links", data={"label": "<phone>"})
+    assert response.status_code == 200, response.text
+    assert "&lt;phone&gt;" in response.text
+    assert "users-changed" in response.headers["HX-Trigger"]
+    assert (await client.post(f"{path}/link-limit", data={"link_limit": "1"})).status_code == 422
+    assert (await client.post(f"{path}/link-limit", data={"link_limit": "4"})).status_code == 200
+    second = (await client.get(api_path)).json()[1]
+    page = await client.get(f"{path}/subscription", params={"link_id": second["id"]})
+    assert second["url"] in page.text
+    assert first["url"] not in page.text
+    confirm = await client.get(f"{path}/links/{second['id']}/revoke")
+    assert confirm.status_code == 200
+    assert "Their other links keep working" in confirm.text
+    response = await client.post(f"{path}/links/{second['id']}/revoke")
+    assert response.status_code == 200
+    assert (await client.get(second["url"])).status_code == 404
+
+
+async def test_link_ids_cannot_be_used_under_another_user(client):
+    alice = (await client.post("/api/users", json={"nickname": "alice"})).json()
+    bob = (await client.post("/api/users", json={"nickname": "bob"})).json()
+    link = (await client.get(f"/api/users/{alice['id']}/links")).json()[0]
+    response = await client.post(f"/api/users/{bob['id']}/links/{link['id']}/revoke")
+    assert response.status_code == 404
+    response = await client.get(
+        f"/panel/users/{bob['id']}/subscription", params={"link_id": link["id"]}
+    )
+    assert response.status_code == 404
+    assert (await client.get(link["url"])).status_code == 200
+
+
+async def test_wireguard_links_have_separate_addresses_and_a_pool_counts_links(
+    client, session, accepting_nodes, nothing_retired
+):
+    import io
+    import zipfile
+
+    from control.app.models import NodeTransport, Subscription
+    from control.app.services import delivery, nodes
+    from edge.registry import SubscriptionFormat
+
+    from .conftest import GENERATED_SSH_KEY
+    from .test_every_user_holds_their_own_address import params_for
+
+    node = (
+        await client.post(
+            "/api/nodes",
+            json={
+                "name": "entry",
+                "address": "first.example.test",
+                "location_label": "Testland",
+                "ssh_private_key": GENERATED_SSH_KEY,
+            },
+        )
+    ).json()
+    response = await client.post(
+        f"/api/nodes/{node['id']}/transports",
+        json={
+            "transport_name": "wireguard",
+            "params": params_for(
+                "wireguard", tunnel_address="10.70.0.1/24", peer_tunnel_address="10.70.0.2/32"
+            ),
+            "pool_size": 2,
+        },
+    )
+    assert response.status_code == 201, response.text
+    row_id = response.json()["id"]
+    user = (await client.post("/api/users", json={"nickname": "alice"})).json()
+    path = f"/api/users/{user['id']}/links"
+    assert (await client.post(path, json={"label": "laptop"})).status_code == 201
+    # Applying a new node grants every existing link, not just one per person.
+    response = await client.post(f"/api/nodes/{node['id']}/apply")
+    assert response.status_code == 200, response.text
+    issued = (await client.get(path)).json()
+    credentials = list((await session.scalars(select(Credential))).unique())
+    assert len({credential.tunnel_address for credential in credentials}) == 2
+    assert len({credential.subject for credential in credentials}) == 2
+    archives = []
+    for link in issued:
+        fetched = await client.get(link["config_file_url"])
+        assert fetched.status_code == 200
+        archive = zipfile.ZipFile(io.BytesIO(fetched.content))
+        archives.append(archive.read(archive.namelist()[0]))
+    assert archives[0] != archives[1]
+    # Host delivery must carry the same per-link documents as central delivery.
+    row = await session.get(NodeTransport, row_id)
+    material = await delivery.artifacts_for_node(
+        session, await nodes.get_node(session, node["id"]), [row]
+    )
+    for link in issued:
+        stored = await session.get(Subscription, link["id"])
+        artifact = next(
+            item
+            for item in material
+            if item.name == delivery.artifact_name(node["id"], stored.token)
+            and item.shape == SubscriptionFormat.CLIENT_CONFIG_FILE
+        )
+        assert artifact.content == (await client.get(link["config_file_url"])).content
+    assert (await client.post(path, json={"label": "third"})).status_code == 409
+    assert len((await client.get(path)).json()) == 2
+    assert (await client.post(f"{path}/{issued[0]['id']}/revoke")).json()["complete"] is True
+    assert (await client.post(path, json={"label": "replacement"})).status_code == 201
+    retained = await client.get(issued[1]["config_file_url"])
+    archive = zipfile.ZipFile(io.BytesIO(retained.content))
+    assert archive.read(archive.namelist()[0]) == archives[1]
+
+
+async def test_concurrent_link_creation_and_user_revocation_leave_no_access(client, session):
+    user = (await client.post("/api/users", json={"nickname": "alice"})).json()
+    path = f"/api/users/{user['id']}"
+    created, revoked = await asyncio.gather(
+        client.post(f"{path}/links", json={"label": "racing device"}),
+        client.post(f"{path}/revoke"),
+    )
+    assert created.status_code in {201, 409}, created.text
+    assert revoked.status_code == 200
+    issued = (await client.get(f"{path}/links")).json()
+    assert all(link["revoked_at"] is not None and link["url"] is None for link in issued)
+    assert not list(await session.scalars(select(Credential)))
+
+
+async def test_concurrent_link_revocations_withdraw_once(client):
+    user = (await client.post("/api/users", json={"nickname": "alice"})).json()
+    path = f"/api/users/{user['id']}/links"
+    link = (await client.get(path)).json()[0]
+    responses = await asyncio.gather(
+        *(client.post(f"{path}/{link['id']}/revoke") for _ in range(2))
+    )
+    assert all(response.status_code == 200 for response in responses)
+    assert sorted(response.json()["withdrew"] for response in responses) == [False, True]
+    assert sorted(response.json()["complete"] for response in responses) == [False, True]
+
+
+async def test_stale_session_counts_the_links_that_are_active_now(client, session):
+    from control.app.services import links
+
+    user = (await client.post("/api/users", json={"nickname": "alice"})).json()
+    path = f"/api/users/{user['id']}/links"
+    second = (await client.post(path, json={"label": "second"})).json()
+    held = await links.list_links(session, user["id"])
+    assert len(held) == 2
+    assert (await client.post(f"{path}/{second['id']}/revoke")).status_code == 200
+    updated = await links.set_limit(session, user["id"], 1)
+    assert updated.effective_link_limit == 1
+
+
+@pytest.mark.parametrize("surface", ["api", "panel"])
+async def test_partial_link_revocation_is_a_persistent_warning(
+    client, session, reality_params, accepting_nodes, surface
+):
+    from control.app.models import Node
+
+    from .test_adding_a_user_reaches_the_nodes import a_serving_node
+
+    node_id = await a_serving_node(
+        client, reality_params, name="entry", address="192.0.2.71"
+    )
+    user = (await client.post("/api/users", json={"nickname": "alice"})).json()
+    assert user["complete"] is True
+    assert user["nodes_updated"] == [node_id]
+    node = await session.get(Node, node_id)
+    node.ssh_private_key = None
+    await session.commit()
+    path = f"/panel/users/{user['id']}"
+    link = (await client.get(f"/api/users/{user['id']}/links")).json()[0]
+    for _ in range(2):
+        response = await client.post(f"{path}/links/{link['id']}/revoke")
+        assert response.status_code == 200
+        assert "innerHTML:#banner-slot" in response.text
+        assert "banner-failure" in response.text
+        assert "innerHTML:#toast-slot" not in response.text
+    assert (await client.get(link["url"])).status_code == 404
+
+    # Revoking the person later cannot confirm the earlier failed link withdrawal:
+    # its credential rows are gone, so this call has no record of that node to push.
+    revoked_user = await client.post(f"/{surface}/users/{user['id']}/revoke")
+    assert revoked_user.status_code == 200
+    if surface == "api":
+        assert revoked_user.json()["withdrew"] is True
+        assert revoked_user.json()["complete"] is False
+        assert "earlier link withdrawals" in revoked_user.json()["summary"]
+    else:
+        assert "innerHTML:#banner-slot" in revoked_user.text
+        assert "innerHTML:#toast-slot" not in revoked_user.text
+        assert "earlier link withdrawals" in revoked_user.text
+
+
+async def test_refused_panel_values_are_preserved(client):
+    user = (await client.post("/api/users", json={"nickname": "alice"})).json()
+    path = f"/panel/users/{user['id']}"
+    refused = await client.post(f"{path}/link-limit", data={"link_limit": "0"})
+    assert refused.status_code == 422
+    assert 'value="0"' in refused.text
+    assert 'id="link-limit-error"' in refused.text

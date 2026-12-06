@@ -869,7 +869,7 @@ POOL_SIZE_NOT_TAKEN = (
     "address, so there is no pool to size on it."
 )
 POOL_SIZE_BELOW_THE_FLEET = (
-    "a pool of {size} cannot hold the {people} users this control plane already has, "
+    "a pool of {size} cannot hold the {people} active links this control plane already has, "
     "and every one of them is granted a credential here the moment this node serves. "
     "Nothing has been changed — size the pool for the fleet."
 )

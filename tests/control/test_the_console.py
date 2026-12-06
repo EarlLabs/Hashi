@@ -446,7 +446,7 @@ async def test_revoking_confirms_first_then_names_the_object(client) -> None:
 
     done = await client.post(f"/panel/users/{user_id}/revoke")
     assert done.status_code == 200
-    assert "mira revoked — link is dead" in done.text
+    assert "mira revoked — all links are dead" in done.text
     assert "users-changed" in done.headers.get("HX-Trigger", "")
 
     # The row is inert afterwards, with no way back — the design's revoke/restore
@@ -4786,7 +4786,7 @@ async def test_the_keys_screen_measures_the_fleet_and_never_the_people(
 
     body = (await client.get("/panel/keys")).text
 
-    assert ">users on it<" in body
+    assert ">links on it<" in body
     for cell in FORBIDDEN_CELLS:
         assert cell not in body.lower(), (
             f"the Keys screen shows {cell!r}, which the charter says must not exist"
@@ -5338,8 +5338,11 @@ AUDIT_SURFACES = ("/panel/audit",)
 TRAIL_NODE = "leaf-ams-1"
 TRAIL_TRANSPORT = "vless-reality"
 EVENT_SENTENCES = {
+    AuditAction.LINK_ADDED: f"link added for user {TRAIL_NODE}",
+    AuditAction.LINK_REVOKED: f"link revoked for user {TRAIL_NODE}",
+    AuditAction.USER_LINK_LIMIT_SET: f"link limit changed for user {TRAIL_NODE}",
     AuditAction.USER_ADDED: f"user {TRAIL_NODE} added",
-    AuditAction.USER_REVOKED: f"user {TRAIL_NODE} revoked — link is dead",
+    AuditAction.USER_REVOKED: f"user {TRAIL_NODE} revoked — all links are dead",
     AuditAction.NODE_ADDED: f"node {TRAIL_NODE} added",
     AuditAction.NODE_STATE_CHANGED: f"{TRAIL_NODE} is now {TRAIL_TRANSPORT}",
     AuditAction.NODE_APPLIED: f"config applied to {TRAIL_NODE}",
@@ -5436,7 +5439,7 @@ async def a_trail(client, reality_params) -> list[str]:
     assert revoked.status_code == 200, revoked.text
 
     return [
-        "user mira revoked — link is dead",
+        "user mira revoked — all links are dead",
         "user mira added",
         "leaf-ams-1 is now active",
         "vless-reality enabled on leaf-ams-1",

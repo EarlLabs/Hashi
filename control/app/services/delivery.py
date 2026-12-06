@@ -365,35 +365,21 @@ async def artifacts_for_node(
     artifacts: list[delivery.Artifact] = []
     for user_id, held_subscriptions in by_user.items():
         user = users[user_id]
-        # Rendered once per user and placed under each of their live subscriptions'
-        # names: two links to one person are two names for one document, and re-rendering
-        # per link would mean the same fleet could produce two different answers inside
-        # one apply.
-        document = await subscriptions.render(session, user, over=user_facing)
-        archive = subscriptions.archive_of(
-            await subscriptions.config_files_for(session, user, over=user_facing)
-        )
         for subscription in held_subscriptions:
+            # Every link carries its own device identity in both representations.
+            document = await subscriptions.render(
+                session, user, over=user_facing, subscription_id=subscription.id
+            )
+            archive = subscriptions.archive_of(await subscriptions.config_files_for(
+                session, user, over=user_facing, subscription_id=subscription.id
+            ))
             name = artifact_name(node.id, subscription.token)
-            artifacts.append(
-                delivery.Artifact(
-                    name=name,
-                    shape=SubscriptionFormat.V1_URI_LIST,
-                    content=document.encode(),
-                )
-            )
-            # BOTH SHAPES, always, including the empty archive's note. It is about the
-            # SHAPE and not the contents, which the row set above has already narrowed:
-            # a user who asks this host for the archive and finds no file has been
-            # answered something different from an archive saying there is nothing in it
-            # right now, and the second is what this product decided that state says.
-            artifacts.append(
-                delivery.Artifact(
-                    name=name,
-                    shape=SubscriptionFormat.CLIENT_CONFIG_FILE,
-                    content=archive,
-                )
-            )
+            artifacts.extend([
+                delivery.Artifact(name=name, shape=SubscriptionFormat.V1_URI_LIST,
+                                  content=document.encode()),
+                delivery.Artifact(name=name, shape=SubscriptionFormat.CLIENT_CONFIG_FILE,
+                                  content=archive),
+            ])
     return artifacts
 
 

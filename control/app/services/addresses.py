@@ -54,6 +54,7 @@ from control.app.models import (
     Credential,
     Node,
     NodeTransport,
+    Subscription,
     TransportPurpose,
     User,
 )
@@ -462,25 +463,16 @@ def edge_credential(
 
 
 async def fleet_size(session: AsyncSession, *, extra: int = 0) -> int:
-    """How many people a pool on a serving row has to hold. ONE definition, three readers.
+    """How many active links every serving pool must hold, plus proposed additions.
 
-    Counts ACTIVE USERS rather than credentials held, deliberately: every active user
-    gets a credential on every serving row, so that count is what the pool must hold, and
-    reading the credentials instead would answer "is it full now" — which is a different
-    question, and the one that lets a row be enabled at a size it can never satisfy.
-
-    A function of its own because three places ask it and they must not drift: the
-    refusal when a user is added (``shortfalls`` below), the refusal when a pool is
-    sized at enable (``nodes.sized_pool``), and the floor in the enable dialog's own
-    placeholder (``console.pool_boxes``). Each had written the query out again. Change
-    who counts as being in the fleet with three copies and the console offers a floor the
-    service refuses, with nothing red anywhere.
-
-    ``extra`` is how many people are about to be added — one, for a user being created.
+    Count links even before they have credentials on a node: applying or enabling
+    that node grants every active link. A revoked user contributes no links.
     """
     return (
         await session.execute(
-            select(func.count()).select_from(User).where(User.revoked_at.is_(None))
+            select(func.count()).select_from(Subscription).join(User).where(
+                User.revoked_at.is_(None), Subscription.revoked_at.is_(None)
+            )
         )
     ).scalar_one() + extra
 
@@ -592,7 +584,7 @@ def too_small(short: list[Shortfall]) -> str:
     """
     listed = "; ".join(named(row) for row in short)
     return (
-        f"a transport that gives every user an address of its own has too small a "
+        f"a transport that gives every link an address of its own has too small a "
         f"pool: {listed}. Nothing has been changed — make the pool bigger on that "
         "transport first."
     )

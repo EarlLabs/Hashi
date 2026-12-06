@@ -17,7 +17,7 @@
   <div class="dialog blueprint dialog-wide" role="dialog" aria-modal="true"
        aria-labelledby="subscription-title">
     <div class="dialog-title" id="subscription-title">
-      {{ user.nickname }}'s {{ "links" if handed and handed.links|length > 1 else "link" }}
+      {{ user.nickname }}'s {{ link_label or ("links" if handed and handed.links|length > 1 else "link") }}
     </div>
     {% if handed %}
     {#
@@ -30,14 +30,17 @@
     {% include "panel/not_pushed.html" %}
     {% with prefix = "subscription" %}{% include "panel/links.html" %}{% endwith %}
     <div class="dialog-actions">
+      <button class="btn btn-secondary" type="button"
+              hx-get="/panel/users/{{ user.id }}/links" hx-target="#dialog-slot">manage links</button>
       <button class="btn btn-secondary" type="button" data-close-dialog>close</button>
     </div>
     {% else %}
     <div class="dialog-body">
-      {{ user.nickname }} has no live subscription, so there is nothing to hand
-      over. That is what a revoked user looks like.
+      {{ user.nickname }} has no active link selected, so there is nothing to hand over.
     </div>
     <div class="dialog-actions">
+      <button class="btn btn-secondary" type="button"
+              hx-get="/panel/users/{{ user.id }}/links" hx-target="#dialog-slot">manage links</button>
       <button class="btn btn-secondary" type="button" data-close-dialog>close</button>
     </div>
     {% endif %}

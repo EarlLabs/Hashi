@@ -96,7 +96,9 @@ async def deliver_subscription(
     user = subscription.user
 
     if subscription_format is SubscriptionFormat.CLIENT_CONFIG_FILE:
-        configs = await subscriptions.config_files_for(session, user)
+        configs = await subscriptions.config_files_for(
+            session, user, subscription_id=subscription.id
+        )
         # An empty archive rather than a 404, for the same reason ``render`` returns an
         # empty document: a user whose nodes are momentarily degraded has not been
         # revoked, and their client must not report it as though they had been.
@@ -112,7 +114,7 @@ async def deliver_subscription(
         )
 
     return Response(
-        content=await subscriptions.render(session, user),
+        content=await subscriptions.render(session, user, subscription_id=subscription.id),
         # text/plain is what stock clients expect for a base64 subscription; a JSON
         # content type makes some of them refuse the response outright.
         media_type="text/plain; charset=utf-8",

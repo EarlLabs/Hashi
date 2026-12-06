@@ -1,0 +1,128 @@
+"""Independent subscription links owned by a user.
+
+WHAT: list, create, revoke and limit the links a person can hold.
+WHY: each device needs credentials of its own, while the person remains one user.
+HOW: lock the user row through each mutation, commit credentials before pushing,
+     and reuse the fleet's existing apply and revocation outcomes.
+"""
+
+import datetime
+
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from control.app.errors import Conflict, DomainError, NotFound
+from control.app.models import AuditAction, Credential, Subscription, User
+from control.app.services import addresses, audit, nodes, onboarding, subscriptions, users
+from control.app.settings import MAX_USER_LINK_LIMIT, bound_settings
+
+
+async def list_links(session: AsyncSession, user_id: str) -> list[Subscription]:
+    await users.get_user(session, user_id)
+    return list(
+        (
+            await session.scalars(
+                select(Subscription)
+                .where(Subscription.user_id == user_id)
+                .order_by(Subscription.created_at, Subscription.id)
+                .execution_options(populate_existing=True)
+            )
+        ).unique()
+    )
+
+
+async def get_link(session: AsyncSession, user_id: str, link_id: str) -> Subscription:
+    link = await session.scalar(
+        select(Subscription)
+        .where(Subscription.id == link_id, Subscription.user_id == user_id)
+        .execution_options(populate_existing=True)
+    )
+    if link is None:
+        raise NotFound("no such link for this user")
+    return link
+
+
+async def _lock_user(session: AsyncSession, user_id: str) -> User:
+    # Columns only avoids locking the nullable sides of joined ORM relationships.
+    found = await session.scalar(select(User.id).where(User.id == user_id).with_for_update())
+    if found is None:
+        raise NotFound("no such user")
+    user = await users.get_user(session, user_id)
+    await session.refresh(user, ["revoked_at", "link_limit"])
+    return user
+
+
+async def set_limit(session: AsyncSession, user_id: str, limit: int | None) -> User:
+    if limit is not None and (
+        isinstance(limit, bool)
+        or not isinstance(limit, int)
+        or not 1 <= limit <= MAX_USER_LINK_LIMIT
+    ):
+        raise DomainError(f"the link limit must be a whole number from 1 to {MAX_USER_LINK_LIMIT}")
+    user = await _lock_user(session, user_id)
+    if not user.is_active:
+        raise Conflict("cannot change the link limit of a revoked user")
+    effective = limit if limit is not None else bound_settings().default_user_link_limit
+    active = sum(link.is_active for link in await list_links(session, user_id))
+    if effective < active:
+        raise Conflict(
+            f"this user has {active} active links; revoke links before lowering the limit"
+        )
+    if user.link_limit != limit:
+        user.link_limit = limit
+        audit.record(session, AuditAction.USER_LINK_LIMIT_SET, first_label=user.nickname)
+    await session.commit()
+    return user
+
+
+async def create_link(
+    session: AsyncSession, user_id: str, *, label: str
+) -> tuple[Subscription, onboarding.ReachOutcome]:
+    label = label.strip()
+    if not label or len(label) > 64:
+        raise DomainError("a link label must contain between 1 and 64 characters")
+    user = await _lock_user(session, user_id)
+    if not user.is_active:
+        raise Conflict("cannot add a link to a revoked user")
+    active = sum(link.is_active for link in await list_links(session, user_id))
+    if active >= user.effective_link_limit:
+        raise Conflict(
+            f"this user has reached their limit of {user.effective_link_limit} active links"
+        )
+    short = await addresses.shortfalls(session, extra=1)
+    if short:
+        raise Conflict(addresses.too_small(short))
+    serving = await nodes.serving_transports(session)
+    link = subscriptions.issue(session, user, label=label)
+    await session.flush()
+    granted = await users.grant_link_on(session, user, link, serving)
+    granted_on = {credential.node_transport_id for credential in granted}
+    node_ids = list(dict.fromkeys(row.node_id for row in serving if row.id in granted_on))
+    audit.record(session, AuditAction.LINK_ADDED, first_label=user.nickname)
+    await session.commit()
+    reached = await onboarding.reach(session, node_ids)
+    await session.refresh(link)
+    return link, reached
+
+
+async def revoke_link(session: AsyncSession, user_id: str, link_id: str):
+    from control.app.services import revocation
+
+    user = await _lock_user(session, user_id)
+    link = await get_link(session, user_id, link_id)
+    withdrew = link.revoked_at is None and user.is_active
+    credentials = list(
+        (
+            await session.scalars(select(Credential).where(Credential.subscription_id == link.id))
+        ).unique()
+    )
+    affected = list({row.node_transport.id: row.node_transport for row in credentials}.values())
+    for credential in credentials:
+        await session.delete(credential)
+    link.revoked_at = link.revoked_at or datetime.datetime.now(datetime.UTC)
+    if withdrew:
+        audit.record(session, AuditAction.LINK_REVOKED, first_label=user.nickname)
+    await session.commit()
+    return await revocation.push_withdrawal(
+        session, affected, revocation.RevocationOutcome(user_id=user_id, withdrew=withdrew)
+    )

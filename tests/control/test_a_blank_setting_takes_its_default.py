@@ -41,11 +41,13 @@ def test_a_blank_interval_is_the_default_and_not_a_boot_failure(environment) -> 
     environment.setenv("HASHI_FINDING_REMEASURE_INTERVAL", "")
     environment.setenv("HASHI_NODE_SETTLE_TIMEOUT", "")
     environment.setenv("HASHI_AUDIT_RETENTION_DAYS", "")
+    environment.setenv("HASHI_DEFAULT_USER_LINK_LIMIT", "")
     settings = Settings()
     defaults = Settings.model_fields
     assert settings.finding_remeasure_interval == defaults["finding_remeasure_interval"].default
     assert settings.node_settle_timeout == defaults["node_settle_timeout"].default
     assert settings.audit_retention_days == defaults["audit_retention_days"].default
+    assert settings.default_user_link_limit == 5
 
 
 def test_a_value_that_is_set_is_the_value(environment) -> None:

@@ -159,7 +159,7 @@ TRANSPORT_NOT_IN_THE_LINK = (
 # and not a property of the protocol, so two nodes running the same protocol can serve
 # different numbers of people.
 TRANSPORT_ADDRESS_PER_USER = (
-    "gives every user their own address inside the tunnel, from a pool sized on each "
+    "gives every link its own address inside the tunnel, from a pool sized on each "
     "node that runs it"
 )
 
@@ -415,6 +415,8 @@ class UserRow:
     # instead would have read ``1 / 1`` over exactly that fault.
     transports_served: int
     transports_serving: int
+    active_links: int
+    link_limit: int
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -2383,12 +2385,13 @@ async def user_rows(session: AsyncSession) -> list[UserRow]:
             nickname=user.nickname,
             is_active=user.is_active,
             added=user.created_at,
-            transports_served=sum(
-                1
-                for credential in user.credentials
+            transports_served=len({
+                credential.node_transport_id for credential in user.credentials
                 if credential.node_transport_id in serving_ids
-            ),
+            }),
             transports_serving=len(serving_ids),
+            active_links=sum(link.is_active for link in user.subscriptions),
+            link_limit=user.effective_link_limit,
         )
         for user in await users.list_users(session)
     ]
@@ -2743,7 +2746,7 @@ def _transport_row(meta: TransportMeta) -> TransportRow:
 # never printed — a field name here would be this file knowing which protocol it is
 # looking at, and would tell the operator something they cannot act on either way.
 STALE_MATERIAL = (
-    "material for {count} of the users on this row was minted before this protocol "
+    "material for {count} of the links on this row was minted before this protocol "
     "declared all of it, so no configuration file can be built for them on this node and "
     "their download returns nothing for it. What they already imported keeps working — "
     "the node still authorises them. Use \"rotate keys\" on this row: it re-mints what "
@@ -3614,7 +3617,9 @@ class ShapeHeld:
     waiting: tuple[str, ...]
 
 
-async def shapes_held(session: AsyncSession, user: User) -> dict[SubscriptionFormat, ShapeHeld]:
+async def shapes_held(
+    session: AsyncSession, user: User, subscription_id: str | None = None
+) -> dict[SubscriptionFormat, ShapeHeld]:
     """Which shapes this person's credentials are in, each with the transports in it.
 
     See the section comment above for which rows count and why; "serving" is
@@ -3627,6 +3632,7 @@ async def shapes_held(session: AsyncSession, user: User) -> dict[SubscriptionFor
         .join(Credential, Credential.node_transport_id == NodeTransport.id)
         .join(Node, NodeTransport.node_id == Node.id)
         .where(Credential.user_id == user.id)
+        .where(Credential.subscription_id == subscription_id if subscription_id else True)
         .where(NodeTransport.enabled.is_(True))
         .where(NodeTransport.purpose == TransportPurpose.USERS)
     )
@@ -3661,7 +3667,9 @@ def _carries(nickname: str, held: ShapeHeld | None) -> str:
     return LINK_CARRIES_AND_WAITS.format(nickname=nickname, transports=now, waiting=later)
 
 
-async def links_for(session: AsyncSession, base_url: str, user: User) -> HandedLinks | None:
+async def links_for(
+    session: AsyncSession, base_url: str, user: User, subscription_id: str | None = None
+) -> HandedLinks | None:
     """The URLs to hand this user, labelled, or ``None`` with no live subscription.
 
     Always the subscription link, first; then one link per OTHER shape this person holds
@@ -3677,12 +3685,14 @@ async def links_for(session: AsyncSession, base_url: str, user: User) -> HandedL
     """
     result = await session.execute(
         select(Subscription).where(Subscription.user_id == user.id)
+        .where(Subscription.id == subscription_id if subscription_id else True)
+        .order_by(Subscription.created_at, Subscription.id)
     )
     live = [row for row in result.scalars().unique() if row.is_active]
     if not live:
         return None
     token = live[0].token
-    held = await shapes_held(session, user)
+    held = await shapes_held(session, user, live[0].id)
 
     shapes = [SubscriptionFormat.V1_URI_LIST] + [
         shape for shape in SubscriptionFormat
@@ -3888,6 +3898,13 @@ def settings_rows(settings: Settings) -> list[SettingRow]:
     lie in a different field. It is still a statement and not a field.
     """
     return [
+        SettingRow(
+            label="default links per user",
+            value=str(settings.default_user_link_limit),
+            variables=("HASHI_DEFAULT_USER_LINK_LIMIT",),
+            note=("Maximum active links for a user without an override. "
+                  "Each link has its own credentials."),
+        ),
         SettingRow(
             label="subscription base URL",
             value=settings.public_base_url,
@@ -4173,9 +4190,9 @@ def ssh_key_set(node_name: str) -> str:
 # In the panel's vocabulary (``user``), like every other constant in this file, because
 # these are read straight onto the page rather than passed through ``wording``.
 POOL_BOX_HINT = (
-    "This protocol gives every user their own address inside the tunnel, so it has to be "
-    "told how many it may hand out. One address is one user, counted upwards from the "
-    "first one this transport is given above; a pool smaller than the users you already "
+    "This protocol gives every link its own address inside the tunnel, so it has to be "
+    "told how many it may hand out. One address is one link, counted upwards from the "
+    "first one this transport is given above; a pool smaller than the active links you already "
     "have is refused before anything is saved."
 )
 
@@ -4191,7 +4208,7 @@ POOL_BOX_HINT = (
 # can also be a number that takes an address away from somebody who is using it. The
 # product refuses that, and the operator should know it will before they type.
 POOL_BOX_RESIZE_HINT = (
-    "How many users this protocol may hand an address to, counted upwards from the first "
+    "How many links this protocol may hand an address to, counted upwards from the first "
     "address above. Empty keeps what it has now; a row enabled before pools existed has "
     "no size and hands out exactly the one address it renders today. No address a device "
     "already holds is ever moved — a size or a range that would move one is refused and "
@@ -4309,7 +4326,7 @@ def pool_takers(people: int) -> str:
     refusal for a pool below it becomes something they were warned about rather than
     something they discovered.
 
-    Singular at one, and its own sentence at zero: "0 active users each take an address"
+    Singular at one, and its own sentence at zero: "0 active links each take an address"
     is both ungrammatical and misleading on a first-run panel, where the honest thing to
     say is that the size is a ceiling for the people who are not here yet — a ceiling
     this milestone also ships the means to raise, which is why that branch names where.
@@ -4322,14 +4339,14 @@ def pool_takers(people: int) -> str:
     """
     if people == 0:
         return (
-            "No user is active yet, so nothing takes an address from it today — the "
+            "No link is active yet, so nothing takes an address from it today — the "
             "size is the ceiling on how many this node serves on this protocol, until "
             "you raise it on Keys & configs, under replace params."
         )
     if people == 1:
-        return "1 active user takes an address from it the moment this node serves."
+        return "1 active link takes an address from it the moment this node serves."
     return (
-        f"{people} active users each take an address from it the moment this node serves."
+        f"{people} active links each take an address from it the moment this node serves."
     )
 
 

@@ -644,9 +644,14 @@ async def test_two_changes_reaching_one_address_end_in_a_refusal(
         rival = User(nickname="rival")
         other.add(rival)
         await other.flush()
+        from control.app.services import subscriptions
+
+        rival_link = subscriptions.issue(other, rival)
+        await other.flush()
         other.add(
             Credential(
                 user_id=rival.id,
+                subscription_id=rival_link.id,
                 node_transport_id=row_id,
                 subject="rival-subject",
                 secrets=json.dumps({}),
@@ -1405,9 +1410,14 @@ async def test_a_resize_that_loses_a_race_for_an_address_is_a_refusal(
         rival = User(nickname="rival")
         other.add(rival)
         await other.flush()
+        from control.app.services import subscriptions
+
+        rival_link = subscriptions.issue(other, rival)
+        await other.flush()
         other.add(
             Credential(
                 user_id=rival.id,
+                subscription_id=rival_link.id,
                 node_transport_id=row_id,
                 subject="rival-subject",
                 secrets=json.dumps({}),
@@ -2092,7 +2102,7 @@ async def test_the_enable_dialog_says_how_many_users_will_each_take_an_address(
 
     assert dialog.status_code == 200
     assert console.pool_takers(2) in dialog.text, dialog.text
-    assert "2 active users each take an address" in dialog.text
+    assert "2 active links each take an address" in dialog.text
     # And the placeholder still offers the same floor, from the same count.
     assert 'placeholder="2 or more"' in dialog.text
 

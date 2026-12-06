@@ -194,6 +194,7 @@ async def create_users(session: AsyncSession, *, nicknames: Sequence[str]) -> Cr
         await session.flush()
 
         subscriptions.issue(session, user)
+        await session.flush()
         granted = await grant_on(session, user, serving)
         granted_on.update(credential.node_transport_id for credential in granted)
 
@@ -251,6 +252,27 @@ async def grant_on(
         # forbids: access returning through a side door.
         raise Conflict("cannot grant access to a revoked user")
 
+    # Serialise against adding/revoking links and whole-user revocation. Select only
+    # this table's columns: eager relationships must not expand the FOR UPDATE lock.
+    await session.execute(select(User.id).where(User.id == user.id).with_for_update())
+    active = await session.scalar(select(User.revoked_at).where(User.id == user.id))
+    if active is not None:
+        raise Conflict("cannot grant access to a revoked user")
+    links = list((await session.scalars(select(Subscription).where(
+        Subscription.user_id == user.id, Subscription.revoked_at.is_(None)
+    ).order_by(Subscription.created_at, Subscription.id))).unique())
+    granted = []
+    for link in links:
+        granted.extend(await grant_link_on(session, user, link, rows))
+    return granted
+
+
+async def grant_link_on(
+    session: AsyncSession, user: User, link: Subscription, rows: Sequence[NodeTransport]
+) -> list[Credential]:
+    """Mint one identity per link and transport; the caller holds the user's lock."""
+    if link.user_id != user.id or link.revoked_at is not None or not user.is_active:
+        raise Conflict("cannot grant credentials to a revoked link or another user's link")
     installed = discover()
     granted: list[Credential] = []
     # The rows this call minted something on, by id so a user granted twice in one
@@ -264,7 +286,7 @@ async def grant_on(
     # I/O, which in async SQLAlchemy is not a slow query but an immediate
     # MissingGreenlet crash. Explicit queries are the async idiom for a reason.
     existing = await session.execute(
-        select(Credential.node_transport_id).where(Credential.user_id == user.id)
+        select(Credential.node_transport_id).where(Credential.subscription_id == link.id)
     )
     held = set(existing.scalars())
 
@@ -296,6 +318,7 @@ async def grant_on(
 
         credential = Credential(
             user_id=user.id,
+            subscription_id=link.id,
             node_transport_id=node_transport.id,
             subject=subject,
             secrets=json.dumps({**minted.secrets, **minted.params}),
