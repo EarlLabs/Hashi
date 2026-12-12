@@ -107,6 +107,14 @@ echo "new config OK"
 STAMP=$(date +%Y%m%d%H%M%S)
 UNIT=$(systemctl show -p FragmentPath --value "$SERVICE")
 systemctl stop "$SERVICE" || true
+# A drop-in that sets ExecStart outranks the unit file written below, and a sing-box
+# started by hand keeps the TUN device: either one leaves the OLD config running behind a
+# service that reports "active" - which is what happened on the owner's desktop. Both are
+# moved aside or stopped here; the drop-ins are kept as .bak files, not deleted.
+for d in $(systemctl show -p DropInPaths --value "$SERVICE"); do
+  grep -q '^ExecStart' "$d" 2>/dev/null && { mv "$d" "$d.bak-$STAMP"; echo "moved aside drop-in $d"; }
+done
+pkill -f 'sing-box run' 2>/dev/null && { echo "stopped a sing-box started outside the service"; sleep 2; }
 [ -f "$UNIT" ] && cp -p "$UNIT" "$UNIT.bak-$STAMP"
 cp -p "$OLD_CFG" "$OLD_CFG.bak-$STAMP"
 install -d -m 700 "$DIR"
@@ -127,11 +135,25 @@ RestartSec=5
 WantedBy=multi-user.target
 UNIT
 systemctl daemon-reload
+RUNNING=$(systemctl show -p ExecStart --value "$SERVICE" | sed -n 's/.*argv\[\]=\([^;]*\);.*/\1/p')
+case "$RUNNING" in "$DIR/sing-box run -c $DIR/config.json"*) ;; *) die "systemd still starts something else: $RUNNING";; esac
 systemctl start "$SERVICE"
 sleep 20
 systemctl is-active --quiet "$SERVICE" || { journalctl -u "$SERVICE" -n 20 --no-pager; die "$SERVICE did not start; old unit kept at $UNIT.bak-$STAMP"; }
-NOW=$(curl -s -m 3 http://127.0.0.1:19090/proxies/auto | sed -n 's/.*"now":"\([^"]*\)".*/\1/p')
-EXIT_IP=$(curl -s -m 10 https://api.ipify.org || true)
 echo
 echo "================ RESULT ================"
-echo "$SERVICE running sing-box $SING_BOX_VERSION; route in use: ${NOW:-still measuring}; exit-ip: ${EXIT_IP:-none} (one of the servers above = works)"
+python3 - "$DIR/config.json" <<'PY2'
+import json, sys, urllib.request, urllib.parse
+cfg = json.load(open(sys.argv[1]))
+for o in cfg["outbounds"]:
+    if o.get("type") != "vless":
+        continue
+    q = urllib.parse.quote(o["tag"], safe="")
+    try:
+        d = json.load(urllib.request.urlopen(f"http://127.0.0.1:19090/proxies/{q}/delay?timeout=8000&url=https%3A%2F%2Fwww.gstatic.com%2Fgenerate_204", timeout=12))["delay"]
+        print(f"{o['server']}:{o['server_port']} OK")
+    except Exception as e:
+        print(f"{o['server']}:{o['server_port']} FAIL {str(e)[:60]}")
+PY2
+EXIT_IP=$(curl -s -m 10 https://api.ipify.org || true)
+echo "exit-ip: ${EXIT_IP:-NONE - not working}"
