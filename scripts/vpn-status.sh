@@ -51,7 +51,7 @@ journalctl -u $S -n 40 --no-pager -o cat 2>/dev/null \
 grep -E '^(== service|== check|== error|== lan|== exit-ip)' "$REPORT"
 SENT=0
 if [ -n "$TO" ]; then
-  if timeout 5 bash -c 'cat "$1" > "/dev/tcp/$2/54190"' _ "$REPORT" 2>/dev/null; then echo "report sent to $TO"; SENT=1
+  if timeout 5 bash -c 'cat "$1" > "/dev/tcp/$2/54190"' _ "$REPORT" "$TO" 2>/dev/null; then echo "report sent to $TO"; SENT=1
   else echo "could not send the report to $TO"; fi
 fi
 # The other direction: when this machine cannot reach the listener, hand the report to
