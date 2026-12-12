@@ -84,7 +84,7 @@ def config_path(
 # It lives in `edge` rather than in `control` for the same reason everything else about
 # a protocol does — the control plane must not be able to name a transport or the
 # daemon that runs it.
-XRAY_IMAGE = "ghcr.io/xtls/xray-core:1.8.24"
+XRAY_IMAGE = "ghcr.io/xtls/xray-core:26.11.9"
 
 # CORRECTED in backlog item 28, and the correction is worth reading rather than
 # glossing. This line used to say ``ghcr.io/amnezia-vpn/amneziawg-go:v0.2.12`` with an
@@ -158,6 +158,12 @@ class DataPlane:
 
     capabilities: tuple[str, ...] = ()
     devices: tuple[str, ...] = ()
+
+    # The user the container runs as, or ``None`` for the image's own ``USER``. Set when
+    # the image's default cannot do the job: the config is written 0600 (``place_config``)
+    # and the daemon may need a port below 1024, and an image that switches to an
+    # unprivileged user can do neither.
+    user: str | None = None
 
 
 # ``wg-quick``'s own rule for an interface name, copied from its source
@@ -235,7 +241,14 @@ def _wg_quick_command(tool: str) -> tuple[str, ...]:
 
 DATA_PLANES = {
     ConfigFormat.XRAY_JSON: DataPlane(
-        image=XRAY_IMAGE, command=("run", "-config", "{config}")
+        image=XRAY_IMAGE,
+        command=("run", "-config", "{config}"),
+        # Root, explicitly. Xray images from 25.x on run as UID 65532, which cannot read
+        # the 0600 config or bind :443 — measured on 26.11.9 against a live node's config
+        # ("permission denied"). Root is what 1.8.24 ran as, so this keeps a node's
+        # behaviour unchanged across the upgrade. Rejected: loosening the config's mode,
+        # which would make every user's credential readable by any account on the node.
+        user="0",
     ),
     ConfigFormat.WG_QUICK_PLAIN: DataPlane(
         image=WIREGUARD_IMAGE,
@@ -494,6 +507,7 @@ def services_for(
                 "command": [part.format(config=path) for part in data_plane.command],
                 "capabilities": list(data_plane.capabilities),
                 "devices": list(data_plane.devices),
+                "user": data_plane.user,
             }
         )
     return services

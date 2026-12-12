@@ -145,7 +145,7 @@ NO_USER_HERE = {
         "So no user can be dialled into one here without also standing up a TLS 1.3 "
         "host for it to borrow: a second instrument, and a different question. "
         "MEASURED, not recalled, against the pinned binary in .tools/xray (1.8.24, the "
-        "same version DATA_PLANES pins) on loopback, because an excuse resting on "
+        "version DATA_PLANES pinned at the time) on loopback, because an excuse resting on "
         "remembered protocol behaviour is worth nothing: with `dest` pointed at a closed "
         "port, a correctly-keyed client received NOTHING and the server logged "
         "`REALITY: failed to dial dest: ... connection refused`; with the same client, "

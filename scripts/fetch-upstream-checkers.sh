@@ -21,18 +21,18 @@
 set -euo pipefail
 
 # Pinned to an exact patch version, never a bare major and never "latest".
-XRAY_VERSION="v1.8.24"
+XRAY_VERSION="v26.11.9"
 
 # The SHA-256 of the release asset for this version and platform. This is the
 # line that makes the fetch reproducible rather than merely repeatable: without
-# it, "v1.8.24" is whatever the tag points at today.
+# it, "v26.11.9" is whatever the tag points at today.
 #
 # Populated by running this script once and pasting the digest it prints. It is
 # EMPTY on purpose rather than wrong — a placeholder digest would either fail
 # forever or, worse, be "fixed" by someone pasting whatever they just downloaded,
 # which is not verification. While it is empty the script fetches, prints the
 # digest, and says in one line that the download was NOT verified.
-XRAY_SHA256_LINUX_64="47a860787e823474a358d6bca536547df6dd08b69c6de482ea92a9e7e8f8969c"
+XRAY_SHA256_LINUX_64="b651f7e1d9966ee2c1b1ee1bf8b52c72771824d3065dce96bbc8bcc19ed95f82"
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 TOOLS="${REPO_ROOT}/.tools"

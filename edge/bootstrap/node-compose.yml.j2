@@ -31,6 +31,9 @@ services:
     image: {{ transport.image }}
     restart: unless-stopped
     network_mode: host
+{% if transport.user %}
+    user: "{{ transport.user }}"
+{% endif %}
 {% if transport.command %}
     # Rendered through `tojson` rather than quoted by hand, which is what this line used
     # to do. A data plane's command may legitimately be a shell command line (the
