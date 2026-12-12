@@ -63,7 +63,7 @@ for o in old.get("outbounds", []):
         tag = f'{tag}:{o.get("server_port")}'
     outs.append({
         "type": "vless", "tag": tag, "server": o["server"], "server_port": o["server_port"],
-        "uuid": o["uuid"], "flow": o.get("flow", ""), "domain_resolver": "local",
+        "uuid": o["uuid"], "flow": o.get("flow", ""), "domain_resolver": "bootstrap",
         "tls": {"enabled": True, "server_name": tls.get("server_name", ""),
                 "utls": {"enabled": True, "fingerprint": (tls.get("utls") or {}).get("fingerprint", "chrome")},
                 "reality": {"enabled": True, "public_key": reality.get("public_key", ""),
@@ -81,9 +81,13 @@ if names:
     rules.append({"domain": sorted(set(names)), "outbound": "direct"})
 cfg = {
     "log": {"level": "warn"},
+    # "bootstrap" is a plain resolver sing-box dials itself, outside the tunnel. Not the
+    # "local" (system) resolver: on a systemd-resolved host the system's upstream query
+    # re-enters the tunnel, is hijacked back to sing-box, and the servers' own names never
+    # resolve - measured on the owner's desktop as "exchange failed" for every name.
     "dns": {"servers": [{"type": "https", "tag": "remote", "server": "1.1.1.1", "detour": "auto"},
-                        {"type": "local", "tag": "local"}],
-            "rules": ([{"domain": sorted(set(names)), "server": "local"}] if names else []),
+                        {"type": "udp", "tag": "bootstrap", "server": "1.1.1.1"}],
+            "rules": ([{"domain": sorted(set(names)), "server": "bootstrap"}] if names else []),
             "final": "remote", "strategy": "ipv4_only"},
     "inbounds": [{"type": "tun", "tag": "tun-in", "address": ["172.19.0.1/30"], "mtu": 1400,
                   "auto_route": True, "strict_route": True, "stack": "system"}],
@@ -91,7 +95,7 @@ cfg = {
                    "url": "https://www.gstatic.com/generate_204", "interval": "30s", "tolerance": 100}]
                  + outs + [{"type": "direct", "tag": "direct"}],
     "route": {"rules": rules, "final": "auto", "auto_detect_interface": True,
-              "default_domain_resolver": "local"},
+              "default_domain_resolver": "bootstrap"},
     "experimental": {"clash_api": {"external_controller": "127.0.0.1:19090"}},
 }
 json.dump(cfg, open(sys.argv[2], "w"), indent=1)
@@ -124,10 +128,10 @@ WantedBy=multi-user.target
 UNIT
 systemctl daemon-reload
 systemctl start "$SERVICE"
-sleep 10
+sleep 20
 systemctl is-active --quiet "$SERVICE" || { journalctl -u "$SERVICE" -n 20 --no-pager; die "$SERVICE did not start; old unit kept at $UNIT.bak-$STAMP"; }
 NOW=$(curl -s -m 3 http://127.0.0.1:19090/proxies/auto | sed -n 's/.*"now":"\([^"]*\)".*/\1/p')
-CHECK=$(curl -s -o /dev/null -m 10 -w '%{http_code}' https://www.gstatic.com/generate_204 || true)
+EXIT_IP=$(curl -s -m 10 https://api.ipify.org || true)
 echo
 echo "================ RESULT ================"
-echo "$SERVICE running sing-box $SING_BOX_VERSION; route in use: ${NOW:-still measuring}; test request: ${CHECK:-failed} (204 = works)"
+echo "$SERVICE running sing-box $SING_BOX_VERSION; route in use: ${NOW:-still measuring}; exit-ip: ${EXIT_IP:-none} (one of the servers above = works)"
