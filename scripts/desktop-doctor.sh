@@ -1,0 +1,87 @@
+#!/usr/bin/env bash
+# WHAT: one run that gets the owner's Linux desktop to a state Claude can work on over the
+#       LAN: reports disk health, repairs a half-finished dpkg/apt state where it can,
+#       makes sure an SSH server runs (with scripts/lan-ssh-access.sh adding the Mac's key),
+#       and records the VPN service's state. Prints a short summary at the end; the full
+#       report stays on the machine at /tmp/hashi-desktop-report.txt.
+# WHY:  on 2026-12-12 the desktop's VPN stopped connecting after the nodes moved to Xray
+#       26.11.9, the owner could only run a script there (no pasting), apt was broken
+#       ("dpkg returned an error code (1)") and the disk is failing - so the SSH server the
+#       fix needed would not install. Relaying one command at a time by hand did not work.
+#       Nothing here removes a package: when dpkg cannot configure one, the report names
+#       it and the SSH server is installed around it (`apt-get download` + `dpkg -i`).
+#       The report masks UUIDs and keys, and the summary carries no credential.
+# HOW:  sudo bash scripts/desktop-doctor.sh          (from the repository's root)
+
+set -u
+REPORT=/tmp/hashi-desktop-report.txt
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+[ "$(id -u)" -eq 0 ] || { echo "run it with sudo"; exit 1; }
+: > "$REPORT"; chmod 644 "$REPORT"
+log()  { printf '%s\n' "$*" | tee -a "$REPORT"; }
+sect() { log ""; log "===== $*"; }
+mask() { sed -E 's/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/<uuid>/g; s/("(private_key|public_key|password|short_id)"[^"]*")[^"]*/\1<x>/g'; }
+export DEBIAN_FRONTEND=noninteractive
+
+sect "system"
+USER_NAME="${SUDO_USER:-root}"
+IPS=$(hostname -I 2>/dev/null)
+log "user: $USER_NAME   addresses: $IPS"
+df -h / | tee -a "$REPORT"
+DISK_ERRS=$(dmesg 2>/dev/null | grep -i -c -E 'i/o error|ata[0-9.]*: .*error|nvme.*error|remount.*read-only|EXT4-fs error')
+log "disk error lines in dmesg: $DISK_ERRS"
+dmesg 2>/dev/null | grep -i -E 'i/o error|ata[0-9.]*: .*error|nvme.*error|remount.*read-only|EXT4-fs error' | tail -5 >> "$REPORT"
+
+sect "dpkg / apt repair"
+timeout 900 dpkg --configure -a > /tmp/hd-dpkg.txt 2>&1; DPKG_RC=$?
+tail -15 /tmp/hd-dpkg.txt >> "$REPORT"
+BROKEN=$(grep -o 'error processing package [^ ]*' /tmp/hd-dpkg.txt | awk '{print $4}' | sort -u | tr '\n' ' ')
+log "dpkg --configure -a rc=$DPKG_RC  failing packages: ${BROKEN:-none}"
+if command -v apt-get >/dev/null; then
+  timeout 900 apt-get -f install -y > /tmp/hd-apt.txt 2>&1; APT_RC=$?
+  tail -15 /tmp/hd-apt.txt >> "$REPORT"
+  log "apt-get -f install rc=$APT_RC"
+fi
+
+sect "ssh server"
+have_sshd() { command -v sshd >/dev/null 2>&1 || [ -x /usr/sbin/sshd ]; }
+if ! have_sshd && command -v apt-get >/dev/null; then
+  timeout 900 apt-get install -y openssh-server >> "$REPORT" 2>&1 || {
+    log "apt could not install openssh-server - installing it around the broken package"
+    D=$(mktemp -d); ( cd "$D" && timeout 600 apt-get download openssh-server openssh-sftp-server openssh-client >> "$REPORT" 2>&1 )
+    ls "$D"/*.deb >/dev/null 2>&1 && timeout 600 dpkg -i "$D"/*.deb >> "$REPORT" 2>&1
+    rm -rf "$D"
+  }
+fi
+if have_sshd; then
+  bash "$HERE/lan-ssh-access.sh" 2>&1 | tee -a "$REPORT"
+else
+  log "SSH server still not installed"
+fi
+SSH_STATE=$( (systemctl is-active ssh 2>/dev/null; systemctl is-active sshd 2>/dev/null) | grep -m1 -x active || echo inactive)
+log "ssh: $SSH_STATE"
+
+sect "vpn service"
+VPN_STATE=$(systemctl is-active hashi-vpn 2>/dev/null || true)
+log "hashi-vpn: ${VPN_STATE:-missing}"
+EXEC=$(systemctl show -p ExecStart --value hashi-vpn 2>/dev/null | sed -n 's/.*argv\[\]=\([^;]*\);.*/\1/p')
+log "ExecStart: $EXEC"
+BIN=$(printf '%s\n' "$EXEC" | awk '{print $1}')
+[ -x "$BIN" ] && log "binary version: $("$BIN" version 2>/dev/null | head -1)"
+CFG=$(printf '%s\n' "$EXEC" | awk '{for (i = 1; i < NF; i++) if ($i == "-c") print $(i + 1)}')
+if [ -n "$CFG" ] && [ -r "$CFG" ] && command -v python3 >/dev/null; then
+  python3 - "$CFG" <<'EOF' | tee -a "$REPORT"
+import json, sys
+c = json.load(open(sys.argv[1]))
+for o in c.get("outbounds", []):
+    print("outbound:", o.get("tag"), o.get("type"), o.get("server"), o.get("server_port"), o.get("outbounds") or "")
+print("final:", c.get("route", {}).get("final"))
+EOF
+fi
+journalctl -u hashi-vpn -n 30 --no-pager 2>/dev/null | mask >> "$REPORT"
+
+echo
+echo "================ SUMMARY (send these two lines) ================"
+echo "SSH: $SSH_STATE  user=$USER_NAME  ip=$IPS"
+echo "disk-errors=$DISK_ERRS  broken-packages=${BROKEN:-none}  vpn=${VPN_STATE:-missing}"
+echo "full report: $REPORT"
