@@ -9,6 +9,7 @@
 #       different fix; one word per check tells them apart. The expected values below are
 #       truncated SHA-256 fingerprints of the owner's current routes - they confirm a match
 #       without putting a credential, key or fleet address in this public repository.
+#       Then the same routes through sing-box with no TUN, and the clock against the web.
 # HOW:  sudo bash scripts/vpn-diagnose.sh
 set -u
 S=hashi-vpn
@@ -75,4 +76,35 @@ for o in json.load(open(sys.argv[1]))["outbounds"]:
             c.close()
     print(f"{o['server_port']} {o.get('tag', '')[:24]}: cfg={cfg} dns={dns} tcp={tcp}")
 PY
+# Step 2: the same routes through sing-box itself, without the TUN device - one local
+# SOCKS port per route. Passing here while the service fails points at the TUN side;
+# failing here with tcp=OK above points at the handshake (clock, keys, filtering).
+echo "clock: $(date -u +%H:%M:%S) UTC here, $(curl -sI -m 8 https://ya.ru 2>/dev/null | sed -n 's/^[Dd]ate: .* \([0-9:]*\) GMT.*/\1/p') UTC on the web"
+T=$(mktemp -d)
+python3 - "$CFG" "$T/c.json" <<'PY2'
+import json, sys
+c = json.load(open(sys.argv[1]))
+outs = [o for o in c["outbounds"] if o.get("type") == "vless"]
+for i, o in enumerate(outs):
+    o["domain_resolver"] = "boot"
+    o["tag"] = f'{o["tag"]}#{i}'  # sing-box refuses two routes with one name
+json.dump({
+    "log": {"level": "warn"},
+    "dns": {"servers": [{"type": "udp", "tag": "boot", "server": "1.1.1.1"}]},
+    "inbounds": [{"type": "socks", "tag": f"in{i}", "listen": "127.0.0.1", "listen_port": 19301 + i} for i in range(len(outs))],
+    "outbounds": outs + [{"type": "direct", "tag": "direct"}],
+    "route": {"rules": [{"inbound": f"in{i}", "outbound": o["tag"]} for i, o in enumerate(outs)],
+              "default_domain_resolver": "boot"},
+}, open(sys.argv[2], "w"))
+for i, o in enumerate(outs):
+    print(19301 + i, o["server_port"], o["tag"][:24].replace(" ", "_"), file=open(sys.argv[2] + ".map", "a"))
+PY2
+/usr/local/lib/hashi-vpn/sing-box run -c "$T/c.json" > "$T/log" 2>&1 & SB=$!
+sleep 3
+while read -r port sport tag; do
+  ip=$(curl -s -m 12 --socks5-hostname "127.0.0.1:$port" https://api.ipify.org)
+  if [ -n "$ip" ]; then echo "$sport ${tag//_/ }: singbox=OK"
+  else echo "$sport ${tag//_/ }: singbox=FAIL $(grep -i -E 'error|fatal' "$T/log" | tail -1 | sed -E 's/^.*(ERROR|FATAL)//' | cut -c1-90)"; fi
+done < "$T/c.json.map"
+kill $SB 2>/dev/null; rm -rf "$T"
 systemctl start "$S" 2>/dev/null
