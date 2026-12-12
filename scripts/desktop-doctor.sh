@@ -22,6 +22,9 @@ log()  { printf '%s\n' "$*" | tee -a "$REPORT"; }
 sect() { log ""; log "===== $*"; }
 mask() { sed -E 's/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/<uuid>/g; s/("(private_key|public_key|password|short_id)"[^"]*")[^"]*/\1<x>/g'; }
 export DEBIAN_FRONTEND=noninteractive
+# Short network timeouts: without a VPN some repositories never answer, and the default
+# waits make a stuck download look like a hung machine.
+APT_OPTS=(-o Acquire::http::Timeout=10 -o Acquire::https::Timeout=10 -o Acquire::Retries=0 -o DPkg::Lock::Timeout=60)
 
 sect "system"
 USER_NAME="${SUDO_USER:-root}"
@@ -33,12 +36,14 @@ log "disk error lines in dmesg: $DISK_ERRS"
 dmesg 2>/dev/null | grep -i -E 'i/o error|ata[0-9.]*: .*error|nvme.*error|remount.*read-only|EXT4-fs error' | tail -5 >> "$REPORT"
 
 sect "dpkg / apt repair"
-timeout 900 dpkg --configure -a > /tmp/hd-dpkg.txt 2>&1; DPKG_RC=$?
+log "dpkg --configure -a (output shown live, up to 5 min)..."
+timeout 300 dpkg --configure -a 2>&1 | tee /tmp/hd-dpkg.txt | tail -n +1; DPKG_RC=${PIPESTATUS[0]}
 tail -15 /tmp/hd-dpkg.txt >> "$REPORT"
 BROKEN=$(grep -o 'error processing package [^ ]*' /tmp/hd-dpkg.txt | awk '{print $4}' | sort -u | tr '\n' ' ')
 log "dpkg --configure -a rc=$DPKG_RC  failing packages: ${BROKEN:-none}"
 if command -v apt-get >/dev/null; then
-  timeout 900 apt-get -f install -y > /tmp/hd-apt.txt 2>&1; APT_RC=$?
+  log "apt-get -f install (up to 5 min)..."
+  timeout 300 apt-get "${APT_OPTS[@]}" -f install -y 2>&1 | tee /tmp/hd-apt.txt; APT_RC=${PIPESTATUS[0]}
   tail -15 /tmp/hd-apt.txt >> "$REPORT"
   log "apt-get -f install rc=$APT_RC"
 fi
@@ -46,10 +51,11 @@ fi
 sect "ssh server"
 have_sshd() { command -v sshd >/dev/null 2>&1 || [ -x /usr/sbin/sshd ]; }
 if ! have_sshd && command -v apt-get >/dev/null; then
-  timeout 900 apt-get install -y openssh-server >> "$REPORT" 2>&1 || {
+  log "installing openssh-server (up to 5 min)..."
+  timeout 300 apt-get "${APT_OPTS[@]}" install -y openssh-server 2>&1 | tee -a "$REPORT"; [ "${PIPESTATUS[0]}" -eq 0 ] || {
     log "apt could not install openssh-server - installing it around the broken package"
-    D=$(mktemp -d); ( cd "$D" && timeout 600 apt-get download openssh-server openssh-sftp-server openssh-client >> "$REPORT" 2>&1 )
-    ls "$D"/*.deb >/dev/null 2>&1 && timeout 600 dpkg -i "$D"/*.deb >> "$REPORT" 2>&1
+    D=$(mktemp -d); ( cd "$D" && timeout 300 apt-get "${APT_OPTS[@]}" download openssh-server openssh-sftp-server openssh-client >> "$REPORT" 2>&1 )
+    ls "$D"/*.deb >/dev/null 2>&1 && timeout 300 dpkg -i "$D"/*.deb 2>&1 | tee -a "$REPORT"
     rm -rf "$D"
   }
 fi
