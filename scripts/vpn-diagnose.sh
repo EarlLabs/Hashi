@@ -9,7 +9,7 @@
 #       different fix; one word per check tells them apart. The expected values below are
 #       truncated SHA-256 fingerprints of the owner's current routes - they confirm a match
 #       without putting a credential, key or fleet address in this public repository.
-#       Then the same routes through sing-box with no TUN, and the clock against the web.
+#       Then each route through sing-box (several TLS fingerprints) and Xray, with no TUN.
 # HOW:  sudo bash scripts/vpn-diagnose.sh
 set -u
 S=hashi-vpn
@@ -76,35 +76,62 @@ for o in json.load(open(sys.argv[1]))["outbounds"]:
             c.close()
     print(f"{o['server_port']} {o.get('tag', '')[:24]}: cfg={cfg} dns={dns} tcp={tcp}")
 PY
-# Step 2: the same routes through sing-box itself, without the TUN device - one local
-# SOCKS port per route. Passing here while the service fails points at the TUN side;
-# failing here with tcp=OK above points at the handshake (clock, keys, filtering).
-echo "clock: $(date -u +%H:%M:%S) UTC here, $(curl -sI -m 8 https://ya.ru 2>/dev/null | sed -n 's/^[Dd]ate: .* \([0-9:]*\) GMT.*/\1/p') UTC on the web"
+# Step 2: the same routes through real clients, without the TUN device - one local SOCKS
+# port per route and client. sing-box is tried with several TLS fingerprints and Xray
+# with its default one: when tcp=OK above but a client fails here, the network filters
+# that client's handshake, and the one that passes is the one to run.
+XRAY_URL=https://github.com/XTLS/Xray-core/releases/download/v26.11.9/Xray-linux-64.zip
+XRAY_SHA256=b651f7e1d9966ee2c1b1ee1bf8b52c72771824d3065dce96bbc8bcc19ed95f82
 T=$(mktemp -d)
-python3 - "$CFG" "$T/c.json" <<'PY2'
+python3 - "$CFG" "$T" <<'PY2'
 import json, sys
-c = json.load(open(sys.argv[1]))
+c = json.load(open(sys.argv[1])); T = sys.argv[2]
 outs = [o for o in c["outbounds"] if o.get("type") == "vless"]
+fps = ["chrome", "firefox", "safari", "randomized"]
+sb_in, sb_out, sb_rules, xr_in, xr_out, xr_rules, lines = [], [], [], [], [], [], []
+port = 19301
 for i, o in enumerate(outs):
-    o["domain_resolver"] = "boot"
-    o["tag"] = f'{o["tag"]}#{i}'  # sing-box refuses two routes with one name
-json.dump({
-    "log": {"level": "warn"},
-    "dns": {"servers": [{"type": "udp", "tag": "boot", "server": "1.1.1.1"}]},
-    "inbounds": [{"type": "socks", "tag": f"in{i}", "listen": "127.0.0.1", "listen_port": 19301 + i} for i in range(len(outs))],
-    "outbounds": outs + [{"type": "direct", "tag": "direct"}],
-    "route": {"rules": [{"inbound": f"in{i}", "outbound": o["tag"]} for i, o in enumerate(outs)],
-              "default_domain_resolver": "boot"},
-}, open(sys.argv[2], "w"))
-for i, o in enumerate(outs):
-    print(19301 + i, o["server_port"], o["tag"][:24].replace(" ", "_"), file=open(sys.argv[2] + ".map", "a"))
+    row = [str(o["server_port"]), o["tag"][:20].replace(" ", "_")]
+    for fp in fps:
+        t = dict(o, tag=f"r{i}-{fp}", domain_resolver="boot")
+        t["tls"] = dict(o["tls"], utls={"enabled": True, "fingerprint": fp})
+        sb_out.append(t); sb_in.append({"type": "socks", "tag": f"i{port}", "listen": "127.0.0.1", "listen_port": port})
+        sb_rules.append({"inbound": f"i{port}", "outbound": t["tag"]}); row.append(f"sb-{fp}:{port}"); port += 1
+    tls = o["tls"]; re_ = tls.get("reality", {})
+    xr_out.append({"tag": f"x{i}", "protocol": "vless",
+        "settings": {"vnext": [{"address": o["server"], "port": o["server_port"],
+                     "users": [{"id": o["uuid"], "encryption": "none", "flow": o.get("flow", "")}]}]},
+        "streamSettings": {"network": "tcp", "security": "reality", "realitySettings": {
+            "serverName": tls.get("server_name", ""), "fingerprint": "chrome",
+            "publicKey": re_.get("public_key", ""), "shortId": re_.get("short_id", "")}}})
+    xr_in.append({"tag": f"xi{i}", "listen": "127.0.0.1", "port": port, "protocol": "socks", "settings": {"udp": False}})
+    xr_rules.append({"type": "field", "inboundTag": [f"xi{i}"], "outboundTag": f"x{i}"}); row.append(f"xray:{port}"); port += 1
+    lines.append(" ".join(row))
+json.dump({"log": {"level": "warn"}, "dns": {"servers": [{"type": "udp", "tag": "boot", "server": "1.1.1.1"}]},
+           "inbounds": sb_in, "outbounds": sb_out + [{"type": "direct", "tag": "direct"}],
+           "route": {"rules": sb_rules, "default_domain_resolver": "boot"}}, open(f"{T}/sb.json", "w"))
+json.dump({"log": {"loglevel": "warning"}, "inbounds": xr_in, "outbounds": xr_out,
+           "routing": {"rules": xr_rules}}, open(f"{T}/xr.json", "w"))
+open(f"{T}/map", "w").write("\n".join(lines) + "\n")
 PY2
-/usr/local/lib/hashi-vpn/sing-box run -c "$T/c.json" > "$T/log" 2>&1 & SB=$!
+/usr/local/lib/hashi-vpn/sing-box run -c "$T/sb.json" > "$T/sb.log" 2>&1 & SB=$!
+XR=""
+if [ "$(uname -m)" = x86_64 ] && curl -fsSL -m 120 -o "$T/x.zip" "$XRAY_URL" \
+   && [ "$(sha256sum "$T/x.zip" | cut -d' ' -f1)" = "$XRAY_SHA256" ] \
+   && python3 -c 'import zipfile,sys; zipfile.ZipFile(sys.argv[1]).extract("xray", sys.argv[2])' "$T/x.zip" "$T"; then
+  chmod +x "$T/xray"; "$T/xray" run -c "$T/xr.json" > "$T/xr.log" 2>&1 & XR=$!
+else echo "(xray could not be fetched - its column is skipped)"; fi
 sleep 3
-while read -r port sport tag; do
-  ip=$(curl -s -m 12 --socks5-hostname "127.0.0.1:$port" https://api.ipify.org)
-  if [ -n "$ip" ]; then echo "$sport ${tag//_/ }: singbox=OK"
-  else echo "$sport ${tag//_/ }: singbox=FAIL $(grep -i -E 'error|fatal' "$T/log" | tail -1 | sed -E 's/^.*(ERROR|FATAL)//' | cut -c1-90)"; fi
-done < "$T/c.json.map"
-kill $SB 2>/dev/null; rm -rf "$T"
+while read -r sport tag rest; do
+  out="$sport ${tag//_/ }:"
+  for item in $rest; do
+    name=${item%%:*}; port=${item##*:}
+    [ "$name" = xray ] && [ -z "$XR" ] && continue
+    ip=$(curl -s -m 10 --socks5-hostname "127.0.0.1:$port" https://api.ipify.org)
+    out="$out $name=$([ -n "$ip" ] && echo OK || echo fail)"
+  done
+  echo "$out"
+done < "$T/map"
+echo "sing-box says: $(grep -i -E 'error|fatal' "$T/sb.log" | tail -1 | sed -E 's/^.*(ERROR|FATAL)[^ ]* //' | cut -c1-100)"
+kill $SB $XR 2>/dev/null; rm -rf "$T"
 systemctl start "$S" 2>/dev/null
