@@ -41,6 +41,16 @@ timeout 300 dpkg --configure -a 2>&1 | tee /tmp/hd-dpkg.txt | tail -n +1; DPKG_R
 tail -15 /tmp/hd-dpkg.txt >> "$REPORT"
 BROKEN=$(grep -o 'error processing package [^ ]*' /tmp/hd-dpkg.txt | awk '{print $4}' | sort -u | tr '\n' ' ')
 log "dpkg --configure -a rc=$DPKG_RC  failing packages: ${BROKEN:-none}"
+# Why each package fails, in one line each: the reason sits a few lines above dpkg's
+# "error processing package" line, and the usual ones for kernel packages are a full
+# /boot and a DKMS module that does not build against the new kernel.
+BOOT_USE=$(df --output=pcent /boot 2>/dev/null | tail -1 | tr -d ' %')
+log "/boot used: ${BOOT_USE:-?}%   / used: $(df --output=pcent / | tail -1 | tr -d ' ')"
+command -v dkms >/dev/null && { log "dkms status:"; dkms status 2>&1 | tee -a "$REPORT"; }
+REASON=$(grep -i -E 'no space left|dkms|bad return status|exited with return code|input/output|read-only|error:|failed' /tmp/hd-dpkg.txt | grep -v 'error processing package' | sort | uniq -c | sort -rn | head -4 | sed 's/^ *//' | tr '\n' ';')
+log "reason lines: ${REASON:-none found}"
+log "openssh-server on its own:"
+timeout 120 dpkg --configure openssh-server 2>&1 | tail -6 | tee -a "$REPORT"
 if command -v apt-get >/dev/null; then
   log "apt-get -f install (up to 5 min)..."
   timeout 300 apt-get "${APT_OPTS[@]}" -f install -y 2>&1 | tee /tmp/hd-apt.txt; APT_RC=${PIPESTATUS[0]}
@@ -87,7 +97,8 @@ fi
 journalctl -u hashi-vpn -n 30 --no-pager 2>/dev/null | mask >> "$REPORT"
 
 echo
-echo "================ SUMMARY (send these two lines) ================"
+echo "================ SUMMARY (send these three lines) ================"
 echo "SSH: $SSH_STATE  user=$USER_NAME  ip=$IPS"
 echo "disk-errors=$DISK_ERRS  broken-packages=${BROKEN:-none}  vpn=${VPN_STATE:-missing}"
+echo "boot=${BOOT_USE:-?}%  reason: ${REASON:-none found}"
 echo "full report: $REPORT"
