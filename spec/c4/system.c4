@@ -35,6 +35,12 @@ model {
       panel = component 'Panel' {
         description 'Jinja2 + HTMX screens, behind the operator session'
         metadata { path 'control/app/panel' }
+
+        nodesScreen = component 'Nodes screen' {
+          description 'Every node of the fleet as a row: state, transports, what the last probe found'
+          metadata { path 'control/app/templates/panel/screens/nodes.html' }
+          link ./screens/nodes.png 'Screen'
+        }
       }
       api = component 'API' {
         description 'JSON routes under /api, behind the operator session'
@@ -47,6 +53,11 @@ model {
       services = component 'Services' {
         description 'Apply, health, routing, backups: the control plane dials nodes over SSH'
         metadata { path 'control/app/services' }
+
+        healthWatch = component 'Health watch' {
+          description 'Probes every node from the panel host on a schedule; the control plane dials, a node never reports in'
+          metadata { path 'control/app/services/health.py' }
+        }
       }
     }
 
