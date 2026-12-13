@@ -719,7 +719,8 @@ async def test_rotating_material_leaves_every_address_where_it_was(
     session.expire_all()
     row = (await session.execute(select(NodeTransport))).scalars().unique().one()
     watch = f"{host_of(probe_credentials.probe_address(row))}/32"
-    assert sorted(set(after) - {watch}) == before, "a rotation moved somebody's address"
+    kept = sorted(route for route in after if route != watch)
+    assert kept == before, "a rotation moved somebody's address"
 
 
 async def test_revoking_a_user_frees_their_address_for_the_next_one(

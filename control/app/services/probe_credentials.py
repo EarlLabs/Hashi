@@ -51,7 +51,7 @@ async def ensure(session: AsyncSession, node_transport: NodeTransport) -> ProbeC
         )
     minted = keymaterial.mint(meta.key_material, KeyScope.CLIENT)
     # "subject" is the transport's declared name for a client's identity, taken out of the
-    # minted material the way ``users`` does it, so this module never decides what one is.
+    # minted material, so this module never decides what one is.
     subject = minted.secrets.pop("subject", None) or minted.params.pop("subject", None)
     if subject is None:
         raise Conflict(
@@ -115,8 +115,8 @@ def rendered_for(row: ProbeCredential, node_transport: NodeTransport) -> EdgeCre
 async def ensure_for_node(session: AsyncSession, node_id: str) -> None:
     """Mint the watch's credential on every enabled user-facing row of one node.
 
-    Called by apply before it renders, so the render that is pushed already carries it.
-    A transport this image does not ship is skipped, as ``users`` skips it.
+    Must run before a node is rendered for a push, so that render already carries it.
+    A transport this image does not ship is skipped: nothing can say what it holds.
     """
     installed = discover()
     listed = await session.execute(

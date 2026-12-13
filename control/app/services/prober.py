@@ -15,8 +15,8 @@ HOW:  ``POST {prober_url}/tunnel`` with ``{"format", "content", "fetch_url"}``, 
       client's error text can quote the URL it dialled.
 
       THREE ANSWERS. ``None`` means no usable answer came back: the prober is down or
-      unreachable, answered with a non-200 status (``deploy/prober/prober.py`` uses 503
-      for "could not try"), or answered in another shape. ``fetched=False`` is a 200 from
+      unreachable, answered with a non-200 status (see ``deploy/prober/prober.py``), or
+      answered in another shape. ``fetched=False`` is a 200 from
       the prober saying the fetch through the tunnel failed.
 """
 

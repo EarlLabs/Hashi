@@ -199,10 +199,10 @@ class Settings(BaseSettings):
     # default would be an address this project chose for the fleet.
     prober_url: str | None = None
     probe_fetch_url: str | None = None
-    # ``prober_timeout``: seconds one request to the prober may take. It must exceed the
-    # prober's worst case for one tunnel, or a slow dead tunnel is cut off here instead of
-    # being answered; see ``deploy/prober/prober.py`` and ``PROBER_STEP_TIMEOUT`` in
-    # ``deploy/docker-compose.yml``.
+    # ``prober_timeout``: seconds one request to the prober may take. It should exceed the
+    # prober's usual worst case for one tunnel, or a slow dead tunnel is cut off here
+    # instead of being answered; see ``deploy/prober/prober.py`` and
+    # ``PROBER_STEP_TIMEOUT`` in ``deploy/docker-compose.yml``.
     prober_timeout: float = Field(default=90.0, gt=0)
 
     # How long the audit trail keeps an entry, in days. Thirty rather than ninety or

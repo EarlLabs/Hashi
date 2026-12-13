@@ -631,8 +631,6 @@ async def render_for_node(session: AsyncSession, node: Node) -> dict[str, str]:
             # services/users.py:revoke for why deletion is the real guarantee.
             if row.user.is_active
         ]
-        # Sorted so the rendered config is byte-stable regardless of row order,
-        # which is what makes the applied digest a drift signal rather than noise.
         # The watch's own identity on this transport, if one was minted — M43.1 (HW-11).
         # It rides in every render so a re-apply or a rotation never locks the probe out.
         # Appended before the sort, so the file stays byte-stable. A row that cannot take
@@ -642,6 +640,8 @@ async def render_for_node(session: AsyncSession, node: Node) -> dict[str, str]:
             probe_client = probe_credentials.rendered_for(probe, node_transport)
             if probe_client is not None:
                 credentials.append(probe_client)
+        # Sorted so the rendered config is byte-stable regardless of row order,
+        # which is what makes the applied digest a drift signal rather than noise.
         credentials.sort(key=lambda credential: credential.subject)
 
         transport = profile(node_transport.transport_name)
