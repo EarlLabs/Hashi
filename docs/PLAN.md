@@ -3903,6 +3903,16 @@ hardcoded:
   them is dead, and that is exactly the failure that hurts most users at once.
 - **It can be reached for `apply`.** If SSH fails, the operator cannot rotate this
   node away, and needs to know before an emergency, not during one.
+- **Two levels for every check: plain reachability, and a real tunnel through each
+  protocol.** Added by the owner on 2026-12-13. Plain means the address pings and
+  the port accepts TCP. Inside means the control plane connects as a client through
+  each enabled transport (Reality, AmneziaWG, any later one), fetches a known URL
+  through it, and checks the exit address. That proves the tunnel carries traffic
+  end to end, including through the hop. The two levels fail apart. On 2026-12-13
+  the ports answered while the tunnels died seconds after connecting, and a
+  whole-IP block kills both. An alert says which level failed. The probe uses its
+  own credential, minted for the control plane and never for a person. That
+  credential appears in no user's subscription and counts against no link limit.
 
 **Hard constraints, from the charter and CLAUDE.md:**
 - **The control plane dials the node, never the reverse.** No agent on a node
@@ -3937,6 +3947,8 @@ They run against the e2e stand's fake Telegram.
 - A single dropped probe produces no message.
 - With the entry→leaf hop cut while both nodes' ports still answer, the owner is still alerted, about the hop.
 - With SSH to a node refused while its transports serve, the owner is alerted that the node cannot be applied.
+- With a transport's port still open but its tunnel no longer carrying traffic (the daemon answers TCP but the in-protocol fetch fails), the owner is alerted, and the alert says the failure is inside the protocol, not at the address.
+- The probe's credential appears in no user's subscription and in no user count in the panel.
 - The panel shows every node's status, last check time and failing check, and says when an alert could not be delivered.
 - Every address, port and threshold comes from node records or configuration, and a grep of the change finds none hardcoded.
 - No log, table or message produced by this milestone names a user, a credential or a destination.
@@ -3982,7 +3994,7 @@ remains unperformed.
 
 ---
 
-## → M41 — A user owns multiple links with configurable limits · deployed 2026-12-06 · visual acceptance open
+## ✅ M41 — A user owns multiple links with configurable limits · deployed 2026-12-06 · **closed by the owner 2026-12-13**
 
 **Current scope and status (2026-12-06).** The owner's current request is many links
 per user, configurable with a default of **5**. This supersedes the older proposal's
@@ -4492,7 +4504,7 @@ would widen the one surface this milestone keeps narrow.
 4. The acceptance line: `yes`, with the scenario above.
 5. The command's name: `/adduser`.
 
-## → M36 — Losing the entry box costs two commands and a DNS change · asked for by the owner 2026-10-13 · built 2026-10-13 on `task/M36` · acceptance: walk on a local container stand (docs/tracker/M36); the real-host walk is the owner's
+## ✅ M36 — Losing the entry box costs two commands and a DNS change · asked for by the owner 2026-10-13 · built 2026-10-13 on `task/M36` · acceptance: walk on a local container stand (docs/tracker/M36); the real-host walk is the owner's · **closed by the owner 2026-12-13**
 
 **Why.** On 2026-10-13 the box carrying the control plane and the entry node died. The
 rebuild onto a fresh Ubuntu took a dozen hand-typed steps: docker and make by hand, the
