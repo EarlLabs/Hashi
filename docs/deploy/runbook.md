@@ -1498,6 +1498,7 @@ Every transport this image ships, and what each one may be asked to do:
 |---|---|---|---|
 | `vless-reality` | yes — Xray terminates the connection and originates its own | yes | no — a hop is two ends of one tunnel network that each need an address of their own, and this transport hands its consumers none: it identifies them by their material |
 | `vless-ws-tls` | yes, once a certificate and key are on the node | yes, on the same condition | no, for the same reason |
+| `vless-xhttp` | yes — Xray again, so the same as `vless-reality` | yes | no, for the same reason |
 | `amneziawg` | no — the panel refuses it at both doors, and an apply refuses a node already in that state | yes | yes, and today it is the only one |
 | `wireguard` | no — the same refusal, for the same reason | no — retired: the panel does not offer it, and a row enabled before that carries no traffic on a host this runbook prepared | no — it is protocol-blocked where this matters, and the form will not offer it |
 
