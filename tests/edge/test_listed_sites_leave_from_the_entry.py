@@ -84,8 +84,8 @@ def hop(name, node, request, **extra) -> str:
 
 
 def test_both_proxies_split() -> None:
-    """The two Xray transports declare it, and nothing else does."""
-    assert SPLITTING == ["vless-reality", "vless-ws-tls"]
+    """The Xray transports declare it, and nothing else does."""
+    assert SPLITTING == ["vless-reality", "vless-ws-tls", "vless-xhttp"]
 
 
 # --- off is off --------------------------------------------------------------------
@@ -93,7 +93,13 @@ def test_both_proxies_split() -> None:
 
 @pytest.mark.parametrize("name", SPLITTING)
 def test_off_renders_the_file_the_entry_had_before_m34(name, node, request) -> None:
-    """The golden file was rendered by the code at ecd15c5, before this feature existed."""
+    """The golden file was rendered by the code at ecd15c5, before this feature existed.
+
+    Except ``vless-xhttp``'s, which postdates M34 and was rendered with nothing passed
+    when the transport arrived (M45.1): for it this holds "off" to that first render,
+    and ``tests/edge/test_vless_xhttp.py`` holds its hop file to the first transport's
+    outside the stream layer.
+    """
     golden = (GOLDEN / f"{name}-server-hop.json").read_text()
     assert hop(name, node, request) == golden
     assert hop(name, node, request, direct=None) == golden

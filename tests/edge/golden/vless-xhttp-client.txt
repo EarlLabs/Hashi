@@ -1,0 +1,1 @@
+vless://aaaaaaaa-0000-4000-8000-000000000001@192.0.2.10:443?encryption=none&security=reality&type=xhttp&sni=sub.example.com&fp=chrome&pbk=0Rf8h2v0aFVQVGxLZ0VNQmxwQVVCMFJmOGgydjBhRlY&sid=4567cdef&path=%2FTESTxhttpPATHsecret0123456789&mode=auto

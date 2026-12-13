@@ -158,6 +158,14 @@ NO_USER_HERE = {
         "tests/edge/test_a_users_lookup_leaves_through_the_hop.py, which is "
         "parametrised over every transport rather than over this shortlist."
     ),
+    "vless-xhttp": (
+        "Reality outside, so the same reason as `vless-reality` above: its server dials "
+        "the decoy `dest` and needs a live TLS 1.3 host there before any user can be "
+        "dialled in, and this scenario stands up none. The lookup is asserted on the "
+        "rendered config by tests/edge/test_a_users_lookup_leaves_through_the_hop.py, "
+        "parametrised over every transport, and tests/edge/test_vless_xhttp.py holds "
+        "everything below its stream layer equal to `vless-reality`'s."
+    ),
 }
 
 # The proxy transports a user is actually dialled into below.
