@@ -14,6 +14,7 @@ from control.app.models.node import (
     NodeTransport,
     TransportPurpose,
 )
+from control.app.models.probe import ProbeCredential
 from control.app.models.routing import (
     OwnerList,
     RoutingListVersion,
@@ -34,6 +35,7 @@ __all__ = [
     "NodeState",
     "NodeTransport",
     "OwnerList",
+    "ProbeCredential",
     "RoutingListVersion",
     "RoutingOwnerEntry",
     "RoutingSchedule",

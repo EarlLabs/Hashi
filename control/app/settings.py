@@ -179,6 +179,30 @@ class Settings(BaseSettings):
     # to change. See ``services/health.remeasure_findings`` for what it may and may not do.
     finding_remeasure_interval: float = Field(default=60.0, ge=0)
 
+    # --- the node health watch — M43.1 ------------------------------------------------
+    #
+    # Every ceiling and address the checks use, so none is written into a service
+    # (``CLAUDE.md``: nothing hardcoded). The schedule, the down/up thresholds and the
+    # alert path are later steps' settings and are not here.
+    #
+    # ``health_connect_timeout``: seconds one TCP connect or TLS handshake to a node's
+    # port may take before it counts as no answer.
+    health_connect_timeout: float = Field(default=5.0, gt=0)
+    # ``health_hop_max_handshake_age``: how old the newest handshake on an entry's hop
+    # interface may be before the hop is called dead. The hop keeps a 25-second keepalive,
+    # so a live one handshakes about every two minutes; the default allows two missed
+    # rounds on top.
+    health_hop_max_handshake_age: float = Field(default=300.0, gt=0)
+    # ``prober_url``: where the prober container answers on the local docker network (ADR
+    # 0002). Unset means no prober is configured, and every inside-level check then says it
+    # could not ask rather than failing. ``probe_fetch_url``: the URL the prober fetches
+    # through each tunnel to learn the exit address; unset has the same effect. Neither has
+    # a default, because a default would be an address this project chose for the fleet.
+    prober_url: str | None = None
+    probe_fetch_url: str | None = None
+    # ``prober_timeout``: seconds the prober gets for one tunnel (connect, fetch, answer).
+    prober_timeout: float = Field(default=30.0, gt=0)
+
     # How long the audit trail keeps an entry, in days. Thirty rather than ninety or
     # forever: what the trail answers — did I do this, what did I change before it
     # broke — decays in days, while the risk it carries grows with every day it is
