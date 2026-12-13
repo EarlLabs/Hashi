@@ -16,6 +16,23 @@ Charter: `docs/product/charter.md`. Frozen acceptance criteria:
 
 ---
 
+## Execution order — set by the owner 2026-12-13
+
+The open milestones, in the owner's order. Each one is built in turn; this order is
+the owner's approval to start them in sequence.
+
+1. **M45** — XHTTP as the entry's one way in, on 443.
+2. **M43** — node health watch with Telegram alerts.
+3. **M44** — private nodes and the owner's client scripts (started on `feat/private-nodes`).
+4. **M48** — the panel on the open internet behind mTLS.
+5. **M49** — the panel redesign: the fleet as a map.
+6. **M47** — the entry's hop over TCP instead of AmneziaWG.
+7. **M35** — one link, a page with plain and with-rules configs per app.
+8. **M46** — link limits set live in the panel.
+
+Moving the entry's hop off `leaf-ams` is **not** to be done until the owner asks for it
+(the owner's decision, 2026-12-13).
+
 ## General rules for every milestone below
 
 - **M1 gates the verification of everything else.** Until `apply` takes effect, a
@@ -3875,6 +3892,197 @@ command to get there.
 
 ---
 
+## → M49 — The panel, redesigned: the fleet as a map, everyday tasks in a few clicks · asked for by the owner 2026-12-13 · planned 2026-12-13
+
+**Why.** In the owner's words: everything is complicated and there is a lot of text. The
+panel grew screen by screen over 48 milestones. It explains a lot, but the owner cannot
+**see** the fleet. When changing a hop or a transport, the owner cannot tell which leg
+of the path they are changing. On 2026-12-13 it took a long conversation to establish
+that a user's traffic goes user → entry over one transport and entry → leaf over
+another. A picture would have shown it at a glance.
+
+**What the owner asked for:**
+- **The topology as an interactive map**, in the spirit of Cisco Packet Tracer or a
+  LikeC4 view. Every node is a box: entry, leaves, private nodes (M44). Every
+  connection is a line: the user-facing ways in to the entry, and the hops between
+  nodes, each labelled with its transport and port. IP addresses are visible on the map.
+- **Click into anything.** A node opens its details: addresses, transports,
+  ports, health once M43 exists, and actions such as apply or enable a transport.
+  A line opens that leg: its transport, both ends, its state.
+- **Change a connection on the map.** Choosing a hop and changing its target or
+  transport (M47) happens on the line itself, so the owner always knows which leg
+  they are touching. Before anything is applied, the panel says in one sentence what
+  changes and for whom, for example "every entry user's exit moves to leaf-ams2".
+- **The everyday tasks are simple:** add a user, give them a link, set their limit
+  (M46), add a node, enable a protocol on it. Each is a short flow with little text.
+  The long explanations move to an optional "details" fold, so nothing is lost.
+- **Works on a phone**, because after M48 the owner will open it from one.
+
+**Constraints:**
+- **The stack stays Jinja2 + HTMX.** How the map is drawn (server-rendered SVG with
+  HTMX for interaction, or a small vendored graph library) is decided in M49.1. A
+  graph library is a new dependency, and that is an architect decision, recorded in
+  `docs/decisions.md`.
+- **The map shows the fleet, never people's activity.** It shows no live
+  connections, no per-user traffic and nothing about who uses which route. User
+  counts per route are allowed only if they come from configuration (who holds a
+  credential), not from observation.
+- **Every existing capability stays reachable.** The redesign removes clutter, not
+  features. Every panel action that exists today has a place in the new one.
+- **No feature work hides inside the redesign.** Hops with a choice of transport
+  belong to M47, health to M43, limits to M46. The map shows them once they exist and
+  has room for them before.
+
+### M49.1 — Design first: the owner's real tasks, the screen list, the map's look and the drawing approach, as wireframes the owner approves before any build
+### M49.2 — The topology map: nodes, ways in, hops, transports, ports and addresses, drawn from the live records; click a node or a line to open its details
+### M49.3 — Changing the fleet on the map: a hop's target and transport, a node's transports, each with a one-sentence "what changes for whom" before apply
+### M49.4 — Users in a few clicks: list, add, remove, links, limits, with the long text folded away
+### M49.5 — Adding a node as a short guided flow with its checks shown as they pass
+### M49.6 — Every old action found a place; the panel works on a phone; stand scenarios walk the main flows
+
+**E2E:** the existing panel scenarios under `tests/e2e/control/` stay green through
+the redesign. New ones (names fixed when M49.6 is written) cover the map rendering
+the stand's fleet, opening a node and a hop from it, and the add-user and add-node
+flows.
+
+**Done when**
+- The owner opens the panel and sees the whole fleet as a map: entry, leaves, ways in and hops, each line labelled with its transport and port, IP addresses visible.
+- Clicking a node shows its details and actions. Clicking a line shows that leg and lets the owner change it, with a one-sentence statement of the effect before apply.
+- Adding a user and giving them a link, adding a node, and enabling a protocol on a node each take a short flow with little text.
+- Every action the old panel had is still reachable.
+- The panel is usable on a phone screen.
+- The map and every screen show nothing about live connections or per-user activity.
+- The owner approved the wireframes before the build started, and the drawing approach and any new dependency are recorded in `docs/decisions.md`.
+
+acceptance: yes
+The owner's scenario: the owner opens the panel and, without reading anything, can
+point at the entry, the leaves and the line between them, and say which transport
+each user-facing way in and each hop uses. They click the hop line, pick another
+leaf, read the one-sentence effect and apply. Then they add a user, give them a link
+and send it, all in a minute or two. Finally they open the same panel on their phone
+and do it again.
+
+## → M48 — The panel opens from anywhere, but only on the owner's own devices (mTLS) · asked for by the owner 2026-12-13 · planned 2026-12-13
+
+**Why.** Today the panel is reachable only through the management AmneziaWG tunnel or an
+SSH port-forward. Both need setup on the device, and both broke during the
+2026-11/12 blocks: UDP across the border died, and SSH from Russia to the leaf hung.
+The owner wants to open the panel from the open internet and change something from
+their own device, and from nobody else's.
+
+**Shape.** The panel gets its own hostname (configuration, not code) on the public
+443, behind **mutual TLS**: Caddy requires a client certificate signed by a
+**private CA** that exists only for this purpose. A device without such a certificate
+fails the TLS handshake and never reaches the application. It does not see a login
+page, so there is nothing to probe or brute-force. The password login stays as the
+second factor. The tunnel and SSH paths stay as fallbacks.
+
+**Devices.** The owner issues one certificate per device (Mac, iPhone, …) and can list
+them and revoke one, for example a lost phone, without touching the others. Caddy
+trusts the specific device certificates, or checks a revocation list, so that
+revoking one takes effect at once. The step decides which. The CA's private key
+never leaves the panel host. A device's certificate reaches the device over a path
+that is already authenticated (the tunnel or SSH), as a `.p12` that macOS and iOS
+import.
+
+**Must not change:** `sub.hashi.win` and every user's subscription work exactly as
+before, with no client certificate asked of anyone. After M45, 443 is shared with
+Xray, which hands every non-client connection to Caddy unchanged. The client
+certificate must survive that hand-off: M48.3 proves it. Access logging stays off.
+The panel's hostname is not advertised anywhere a user sees.
+
+### M48.1 — (infra) The panel's hostname on 443 requires a client certificate from the private CA; nothing else served on 443 changes
+### M48.2 — (scripts) The private CA and per-device certificates: issue (`.p12`), list, revoke; revocation takes effect without a restart
+### M48.3 — (infra) The mTLS panel keeps working behind M45's shared 443 (Xray hands the connection to Caddy with the client certificate intact)
+### M48.4 — (docs) Installing a device certificate on macOS and iPhone, and revoking a lost device, written for the owner
+### M48.5 — Stand scenarios: no certificate, a valid one, a revoked one, and the subscription unaffected
+
+**E2E:** new scenarios under `tests/e2e/infra/` (names fixed when M48.5 is written):
+without a client certificate the handshake to the panel hostname fails and the
+application logs nothing; with a valid one the login page loads; a revoked one
+fails; a subscription fetch on the same 443 needs no certificate.
+
+**Done when**
+- From an ordinary network, on the owner's Mac with its certificate installed, the panel opens at its hostname and the owner can log in and change a setting.
+- The same address from a device without the certificate fails at the TLS handshake. No login page is shown, and the panel application receives nothing.
+- The owner issues a certificate for a second device, and it works. Revoking it stops that device at once while the first keeps working.
+- Every user's subscription and `sub.hashi.win` work exactly as before, with no certificate.
+- This holds both before and after M45 puts Xray on 443.
+- The panel's hostname and the CA's paths are configuration, the CA key stays on the panel host, and access logging stays off.
+
+acceptance: yes
+The owner's scenario: the owner issues a certificate for their Mac and iPhone and
+installs both. On mobile data, with no tunnel and no SSH, the owner opens the panel
+on the phone, logs in and changes a user's link limit. A friend's phone opening the
+same address gets a connection error, not a page. The owner revokes the iPhone
+certificate from the Mac, and the phone can no longer connect. The friend's
+subscription keeps working throughout.
+
+## → M47 — The entry leaves the country over TCP, not AmneziaWG · asked for by the owner 2026-12-13 · planned 2026-12-13
+
+**Why.** Every user on entry-ru reaches the internet through the hop entry → leaf. The
+hop is AmneziaWG, which is UDP, and on 2026-12-13 it hung by a thread:
+- Since 2026-11-19, new UDP flows from the Russian data centre to `leaf-ams` are
+  dropped in transit. By 2026-12-13 `leaf-ams`' whole address was dead from Russia
+  (TCP 443, TCP 22, ICMP).
+- The hop still works only because its one flow (51840 ↔ 51840) was opened before
+  the block and has never been interrupted. A container restart or a conntrack
+  reset on the path ends it, and no new one can be opened. Every entry user then
+  loses their exit at once.
+- UDP across the border is exactly what the TSPU handles worst for us, and
+  WireGuard-family traffic is recognisable however it is obfuscated.
+
+The owner's direction: both legs run over TCP transports that look like ordinary
+HTTPS. The user → entry leg is M45 (XHTTP). This milestone does the entry → leaf
+leg. Moving the hop to `leaf-ams2` or to a new leaf requires a new hop anyway, so
+the new hop is built on the new transport rather than as another AmneziaWG flow.
+
+**Shape.** The hop's transport becomes **data**, chosen per hop in the panel like a
+user-facing transport. The first TCP options are **VLESS + XHTTP + Reality** (preferred,
+for M45's reason) and **VLESS + Reality**. The entry's Xray dials the leaf as a client,
+and the leaf serves the hop on its own inbound, with its own per-node decoy.
+AmneziaWG stays available as a hop transport. It is no longer the only one, and it
+is not the default.
+
+**What does not change:** a user on the entry still exits from the leaf's address.
+The entry's direct routing (M34 lists) and refused ranges still apply before the hop.
+A hop that is down still never sends anyone out of the entry's own address. M44's
+per-route hops and M43's hop health check both work whatever the hop's transport is.
+
+**Hard constraints:** the hop's credential is minted for the hop, never for a person,
+and appears in no subscription. Ports are placed, not constants. Decoys are per node.
+`edge` renders the hop with no I/O. Nothing logs who went through it.
+
+### M47.1 — (edge) A hop rendered over a TCP transport: the entry's outbound and the leaf's inbound, for XHTTP+Reality and Reality, pure
+### M47.2 — (control) A hop's transport is chosen in the panel; the hop's service credential is minted and kept out of every subscription
+### M47.3 — (control) Direct routing, refused ranges and fail-closed behaviour hold over a TCP hop exactly as over AmneziaWG
+### M47.4 — (ops, owner-gated) Cut-over: a TCP hop to `leaf-ams2` or a new leaf; the old AmneziaWG hop dissolved when the owner says so, at a time the owner picks
+### M47.5 — Stand scenarios: users exit through a TCP hop; a cut hop fails closed; direct routing still leaves from the entry
+
+**E2E:** new scenarios under `tests/e2e/edge/` and `tests/e2e/control/` (names fixed
+when M47.5 is written): a user on the stand's entry exits from the leaf's address
+over a TCP hop; stopping the leaf's hop inbound cuts the user's traffic rather than
+sending it out of the entry; a listed direct destination still leaves from the
+entry.
+
+**Done when**
+- In the panel, the owner creates a hop and picks its transport: XHTTP+Reality, Reality or AmneziaWG.
+- Over a TCP hop, every entry user exits from the leaf's address, and listed direct destinations still leave from the entry.
+- With the leaf's hop inbound stopped, entry users lose their traffic. Nobody is sent out of the entry's own address.
+- The hop's credential is in no user's subscription and in no user count.
+- On the real fleet, the entry exits through a TCP hop to a leaf reachable from Russia, and the old AmneziaWG flow is gone. This is the owner-gated cut-over, reported from the real hosts.
+- No port, address or decoy is hardcoded, and nothing logs who went through the hop.
+- Before the cut-over, the TCP hop and the AmneziaWG hop are measured side by side on the real hosts: throughput, connection setup time, and the leaf's CPU under load. The numbers are reported to the owner, who decides with them. (The owner asked on 2026-12-13 whether speed drops. Expected: a small loss, with the leaf's CPU as the real limit, since `leaf-ams2` has 1 CPU, and UDP apps such as calls doing worse over TCP. That is an estimate until measured.)
+
+acceptance: yes
+The owner's scenario: on a stand with an entry and a leaf, the owner creates a hop
+over XHTTP+Reality and applies. A user connected to the entry sees the leaf's address
+at `ifconfig.me`, and a Russian site from the direct list still opens from the
+entry. The owner stops the leaf's hop inbound, and the user's internet stops rather
+than leaking out of the entry. On the real fleet, at a time the owner chooses, the
+entry's hop moves to a reachable leaf over TCP, and the owner's own devices exit
+from the new leaf.
+
 ## → M46 — The link limit is set in the panel, for everyone or for one user, and applies at once · asked for by the owner 2026-12-13 · planned 2026-12-13
 
 M41 made each user's link limit overridable in the panel, but the limit for everyone
@@ -3985,6 +4193,93 @@ browses normally for an hour from home. On the phone, the owner opens the link i
 an Xray-based app and does the same. The panel and the subscription page still
 open in a browser at the usual addresses. When the owner is satisfied, they ask
 for 8443 and 49443 to be closed, and the old routes disappear from every link.
+## → M44 — A node for one user, reachable directly and through the entry · asked for by the owner 2026-12-13 · planned 2026-12-13
+
+The owner wants to add a node for one person: it appears in that user's link and
+nobody else's, it accepts nobody else, and the choice is made in the admin panel.
+It must be reachable like any other node: directly from Russia, and through the
+entry.
+
+The direct half is built (branch `feat/private-nodes`, commit `30fff9b`, tests not
+yet run). Who receives a node is decided where credentials are minted
+(`users.grant_link_on`). A subscription renders from credentials, so a user who
+holds nothing on a node can neither see it nor connect to it, and one check covers
+both. For now a private node is refused as a hop's far end, because an entry has
+exactly one way out (`relay.exit_through_hop` refuses a second hop). With one way
+out, every user on the entry would leave through the private node.
+
+The "through the entry" half needs the entry to have more than one way out: the
+existing shared hop for everyone, plus one private hop per private node, each
+reached only from that private node's own user-facing route on the entry.
+
+**Added by the owner on 2026-12-13: for now this is for the owner, and it comes
+with scripts.** In practice the first private-node user is the owner. What the owner
+needs is to **choose what to connect through**: this node or that one, this
+protocol on that node, directly or through the entry. So the milestone also
+delivers **client scripts** (macOS first, alongside `scripts/client-setup-macos.sh`)
+that do exactly that, and they must be **current and proven to work**, not
+remembered:
+- **List what the owner can connect through.** Every route in the owner's
+  subscription, by node, transport and path (direct, or through which entry).
+  The list is read live from the subscription and never written into the script,
+  so a node or protocol added in the panel shows up with nothing to edit.
+- **Connect through a chosen route**: by node (`--node leaf-ams2`), by node and
+  protocol (`--node entry-ru --transport xhttp`), or by path (`--via entry`). The
+  script refuses an ambiguous or unknown choice and prints the list.
+- **Check a route before trusting it.** One command tests every route the same way:
+  does it connect, does traffic flow, which exit address comes back. It prints one
+  line per route. This is the check the owner ran by hand on 2026-12-13.
+- **"Proven to work" is a gate, not a promise.** Each script has tests in
+  `tests/infra/`, and the stand scenarios of M44.5 run the connect and check
+  commands against the stand's nodes. A script that has drifted from what the
+  subscription delivers fails there, not on the owner's laptop.
+
+**Hard constraints, from the charter and CLAUDE.md:**
+- **Ownership is data.** Nothing branches on a user, node or transport name. The
+  private route's port is placed like any other port (`placement`) and never
+  hardcoded.
+- **The entry's shared exit does not change.** Every existing entry user exits
+  exactly as before. A private hop that is down takes only its owner's route down,
+  and never sends anyone out of the entry's own address.
+- **Never log who connected.** Ownership is a configuration fact about a node, not
+  a record of use.
+- **`edge` stays pure.** Choosing a hop per route is rendering, with no I/O.
+- **The control plane dials the node, never the reverse.**
+
+### M44.1 — (control) A node belongs to everyone or to one user: model, migration 0014, the grant filter, `nodes.set_owner`, the panel's "who gets it" dialog. Built on `feat/private-nodes`; this step gates it on `make verify` and review
+### M44.2 — (edge) An entry can have more than one way out: each hop gets its own route table and source address, and a user-facing transport renders with the exit of the hop it is bound to
+### M44.3 — (control) A private route on the entry: when a private node gets a hop from the entry, the entry gains a user-facing row bound to that hop and granted only to the node's owner. The far-end refusal is lifted for that case only. `exit_through_hop` becomes "the exit of this row"
+### M44.4 — (control) The panel shows a private node's routes (direct, and through which entry), and making a node public or private keeps its private hop and entry row consistent
+### M44.5 — Stand scenarios: owner vs. another user, direct and through the entry; the shared exit unaffected
+### M44.6 — (scripts) The owner's client scripts: list routes, connect through a chosen node / protocol / path, check every route in one line each; tested in `tests/infra/` and run against the stand
+
+**E2E:** new scenarios under `tests/e2e/control/` (names fixed when M44.5 is
+written): a private node is in its owner's link and nobody else's, both directly
+and through the entry; another user's credential is refused by the private node
+once applied; the entry's existing users still exit through the shared hop.
+
+**Done when**
+- In the panel, the owner can give a node to one user, or back to everyone, from the node's row.
+- The private node's routes (direct and through the entry) are in its owner's subscription and in no other user's, including users and links added later.
+- After an apply, the private node and the private entry route accept the owner's credentials and refuse everyone else's.
+- The entry's other users exit exactly as before: same exit, same leaf. Stopping the private hop changes nothing for them.
+- Making a serving node private removes it from every other link at once, and from the host at the next apply. Making it public grants it to every active user.
+- A private node is never the far end of the entry's shared hop.
+- On the Mac, the owner lists every route in their subscription, connects through a chosen node, a chosen protocol on a node, or a chosen path, and checks all routes with one command that prints one line each. The list comes live from the subscription.
+- The client scripts' tests pass in `make test-infra`, and the stand scenarios connect through each route type with them.
+- Every port and address comes from node records or placement, and a grep of the change finds none hardcoded.
+- No log, table or message produced by this milestone records who connected or where to.
+
+acceptance: yes
+The owner's scenario: on a stand with an entry, a leaf and a third node, the owner
+adds two users, gives the third node to one of them and applies. That user's link
+shows the private node twice, directly and through the entry, and both carry
+traffic. The other user's link does not show it at all, and pointing the other
+user's existing credential at the private node is refused. Both users still
+reach the internet through the entry's ordinary route. The owner then makes the
+node public; after a refresh, the second user sees it too.
+
+---
 
 ## → M43 — The owner hears about a dead node from Telegram, not from a user · asked for by the owner 2026-12-13 · planned 2026-12-13
 
