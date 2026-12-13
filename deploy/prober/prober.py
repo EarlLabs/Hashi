@@ -19,6 +19,11 @@ HOW:  two formats, named by the value of ``edge.registry.SubscriptionFormat``:
         interface name, and ONE host route for the fetch address is pointed into it, so
         the container's own default route and every other flow are untouched.
 
+      THREE ANSWERS. ``fetched: true`` and ``fetched: false`` are only given once the tunnel
+      was up and a fetch went through it, or failed through it. Anything this container
+      itself could not do first (resolve the fetch name, bring an interface up, install the
+      route, start Xray) is a 503 and says nothing about the node.
+
       The exit address is the body of the fetched URL, which is expected to be a plain
       address. A body that is not one leaves ``exit_address`` null, and the control plane
       reads that as "could not tell", not as a failure.
@@ -61,6 +66,16 @@ MAX_FETCH_BYTES = 4096
 
 class Refused(Exception):
     """The request cannot be turned into a tunnel at all. Carries no text on purpose."""
+
+
+class NotAsked(Exception):
+    """This container failed before a single byte went through the tunnel.
+
+    The third answer. A local DNS lookup, an interface that would not come up, a route
+    that would not install, an Xray that never listened: each says nothing about the node,
+    and answering ``fetched: false`` for it would page the owner about a healthy one. It is
+    answered with a 503, which the control plane reads as "could not ask".
+    """
 
 
 # --- turning a client entry into a client config -------------------------------------------
@@ -181,6 +196,8 @@ def _socks5_connect(proxy_port: int, host: str, port: int, timeout: float) -> so
     return sock
 
 
+# HTTP/1.0 below, on purpose: a 1.0 request cannot be answered with chunked transfer
+# encoding, so the body is the address and not a hex chunk size in front of it.
 def fetch_text(url: str, connect, timeout: float) -> str | None:
     """GET ``url`` over a socket ``connect(host, port)`` makes. The body, or ``None``."""
     parts = urllib.parse.urlsplit(url)
@@ -194,7 +211,7 @@ def fetch_text(url: str, connect, timeout: float) -> str | None:
             sock = ssl.create_default_context().wrap_socket(sock, server_hostname=parts.hostname)
         path = (parts.path or "/") + (f"?{parts.query}" if parts.query else "")
         sock.sendall(
-            f"GET {path} HTTP/1.1\r\nHost: {parts.netloc}\r\nConnection: close\r\n"
+            f"GET {path} HTTP/1.0\r\nHost: {parts.netloc}\r\n"
             "Accept: text/plain\r\n\r\n".encode()
         )
         data = b""
@@ -266,7 +283,7 @@ def through_xray(uri: str, url: str, *, timeout: float) -> tuple[bool, str | Non
                 break
             time.sleep(0.2)
         else:
-            return False, None
+            raise NotAsked
         body = fetch_text(url, lambda h, p: _socks5_connect(port, h, p, timeout), timeout)
         return body is not None, exit_address_of(body)
     finally:
@@ -283,11 +300,11 @@ def through_awg(config_text: str, url: str, *, timeout: float) -> tuple[bool, st
     config, _ = wg_config_for_a_container(config_text)
     parts = urllib.parse.urlsplit(url)
     if parts.scheme not in ("http", "https") or not parts.hostname:
-        return False, None
+        raise Refused
     try:
         target = socket.getaddrinfo(parts.hostname, None, socket.AF_INET)[0][4][0]
     except OSError:
-        return False, None
+        raise NotAsked from None
     name = "prb" + secrets.token_hex(3)
     workdir = tempfile.mkdtemp(prefix="prober-")
     path = os.path.join(workdir, f"{name}.conf")
@@ -295,11 +312,14 @@ def through_awg(config_text: str, url: str, *, timeout: float) -> tuple[bool, st
     try:
         with open(path, "w", opener=lambda p, f: os.open(p, f, 0o600)) as handle:
             handle.write(config)
-        up = _quiet("awg-quick", "up", path, timeout=timeout + 15).returncode == 0
+        try:
+            up = _quiet("awg-quick", "up", path, timeout=timeout + 15).returncode == 0
+        except subprocess.TimeoutExpired:
+            up = False
         if not up:
-            return False, None
+            raise NotAsked
         if _quiet("ip", "route", "replace", f"{target}/32", "dev", name).returncode != 0:
-            return False, None
+            raise NotAsked
         body = fetch_text(
             url, lambda h, p: socket.create_connection((target, p), timeout=timeout), timeout
         )
@@ -357,6 +377,8 @@ def make_handler(timeout: float):
                     answer = open_tunnel(request, timeout=timeout)
             except (Refused, ValueError, TypeError):
                 return self._send(400, {})
+            except NotAsked:
+                return self._send(503, {})
             except Exception:  # a client that crashed is "could not ask", never a traceback
                 return self._send(500, {})
             self._send(200, answer)

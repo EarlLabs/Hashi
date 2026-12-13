@@ -374,8 +374,11 @@ services:
     devices:
       - /dev/net/tun:/dev/net/tun
     read_only: true
+    # /run for amneziawg-go's control socket (/var/run/amneziawg), /tmp for the per-request
+    # configs: the root is read-only, so these are the only two places it may write.
     tmpfs:
       - /tmp
+      - /run
     security_opt:
       - no-new-privileges:true
     logging:

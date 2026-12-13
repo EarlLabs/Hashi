@@ -59,6 +59,9 @@ def test_the_prober_has_only_the_capability_it_needs() -> None:
     assert prober["cap_add"] == ["NET_ADMIN"]
     assert prober["devices"] == ["/dev/net/tun:/dev/net/tun"]
     assert prober["read_only"] is True
+    # amneziawg-go creates /var/run/amneziawg/<if>.sock; on a read-only root it dies
+    # ("mkdir /var/run/amneziawg: read-only file system"), measured on the built image.
+    assert {"/tmp", "/run"} <= set(prober["tmpfs"])
     assert "no-new-privileges:true" in prober["security_opt"]
     assert not prober.get("privileged")
     control = yaml.safe_load(COMPOSE.read_text())["services"]["control"]
@@ -295,3 +298,65 @@ def test_the_service_answers_the_documented_shape_and_logs_nothing(capfd) -> Non
         server.server_close()
     captured = capfd.readouterr()
     assert captured.out == "" and captured.err == "", "the service wrote output for a request"
+
+
+def test_a_failure_before_the_tunnel_is_a_503_and_not_a_failed_fetch() -> None:
+    """HW-9: a prober that could not do its own part says so, and is not read as "no"."""
+    prober = load_prober()
+    outcomes = {"unasked": prober.NotAsked}
+
+    def fake_tunnel(request, *, timeout):
+        raise outcomes[request["format"]]
+
+    prober.open_tunnel = fake_tunnel
+    server = prober.http.server.ThreadingHTTPServer(("127.0.0.1", 0), prober.make_handler(1))
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        connection = http.client.HTTPConnection("127.0.0.1", server.server_address[1], timeout=5)
+        connection.request(
+            "POST",
+            "/tunnel",
+            body=json.dumps({"format": "unasked", "content": "c", "fetch_url": "u"}),
+        )
+        assert connection.getresponse().status == 503
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def test_a_name_that_will_not_resolve_here_is_not_a_dead_tunnel() -> None:
+    """HW-9: the panel host's own DNS failing says nothing about the node."""
+    prober = load_prober()
+    with pytest.raises(prober.NotAsked):
+        prober.through_awg(
+            "[Interface]\nAddress = 10.0.0.2/32\n[Peer]\nPublicKey = P\n",
+            "https://no-such-name.invalid/ip",
+            timeout=1,
+        )
+
+
+def test_the_fetch_is_http_one_point_zero_so_the_body_is_never_chunked() -> None:
+    """HW-5: a chunked body would start with a hex size and the exit address would read as none."""
+    prober = load_prober()
+    seen = []
+
+    def serve_once():
+        listener = socket.socket()
+        listener.bind(("127.0.0.1", 0))
+        listener.listen(1)
+
+        def run() -> None:
+            connection, _ = listener.accept()
+            seen.append(connection.recv(4096))
+            connection.sendall(b"HTTP/1.0 200 OK\r\n\r\n192.0.2.5\n")
+            connection.close()
+            listener.close()
+
+        threading.Thread(target=run, daemon=True).start()
+        return listener.getsockname()[1]
+
+    port = serve_once()
+    prober.fetch_text(
+        "http://fetch.invalid/ip", lambda h, p: socket.create_connection(("127.0.0.1", port)), 2
+    )
+    assert seen[0].startswith(b"GET /ip HTTP/1.0\r\n")
