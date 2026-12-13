@@ -1013,7 +1013,7 @@ def vless_ws_tls_proxy_params() -> dict[str, object]:
 
 
 @pytest.fixture(scope="module")
-def vless_ws_tls_client_config():
+def vless_ws_tls_client_config(throwaway_certificate_sha256):
     """Build a user's client out of the product's OWN client entry, and nothing else.
 
     A real user is handed a URI by the subscription and pastes it into a client; what
@@ -1023,9 +1023,13 @@ def vless_ws_tls_client_config():
     the config a node is given, every assertion below would fail rather than silently
     measure a connection this test had arranged by hand.
 
-    ``allowInsecure`` is the one thing a real client would not carry, and it is here
-    because the certificate is a throwaway self-signed one minted for this run. Nothing
-    about TLS trust is being measured; the name being looked up is.
+    ``pinnedPeerCertSha256`` is the one thing a real client would not carry, and it is
+    here because the certificate is a throwaway self-signed one minted for this run, so
+    no trust root vouches for it. Nothing about TLS trust is being measured; the name
+    being looked up is. It replaced ``allowInsecure``, which Xray 26 removed outright: a
+    client config carrying it does not start at all, and from 2026-12-12 (the bump to
+    26.11.9) until this was changed every assertion below failed as "answered ''" with
+    no word about why.
     """
 
     def build(entry: str) -> str:
@@ -1068,12 +1072,14 @@ def vless_ws_tls_client_config():
                             "security": query["security"],
                             "wsSettings": {
                                 "path": query["path"],
-                                "headers": {"Host": query["host"]},
+                                # ``host``, not ``headers.Host``: Xray 26 warns that the
+                                # header form is deprecated and will be removed.
+                                "host": query["host"],
                             },
                             "tlsSettings": {
                                 "serverName": query["sni"],
                                 "alpn": ["http/1.1"],
-                                "allowInsecure": True,
+                                "pinnedPeerCertSha256": throwaway_certificate_sha256,
                             },
                         },
                     }
@@ -1180,6 +1186,14 @@ def looked_up(request, measured, material_a_config_names) -> dict:
 
     sources = {"leaf": addresses["leaf_internet"], "entry": addresses["entry_internet"]}
     time.sleep(PROXY_SECONDS)
+    # Checked like each proxy below, because a client that never started is otherwise
+    # reported by every test as an empty answer — which is how Xray 26 refusing
+    # ``allowInsecure`` hid behind "the name never resolved" for days.
+    running = run(["docker", "inspect", "-f", "{{.State.Running}}", client])
+    assert running.stdout.strip() == "true", (
+        "the user's client is not running, so nothing below measures anything:\n"
+        f"{fleet.logs(client)[-2000:]}"
+    )
     install_lookup_counters(*counting, resolver, sources)
 
     mutated_config, mutations = without_the_keys_that_resolve_a_name_here(proxy_config)
