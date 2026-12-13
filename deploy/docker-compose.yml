@@ -92,6 +92,17 @@ services:
       # M34. The backup's quiet hour is read by the control plane too: the routing lists
       # are refreshed, and the entries they changed applied, in that hour — applying
       # restarts an entry's proxy, so it goes where the owner already said is quiet.
+      # The node health watch's inputs — M43.1. Every one blank-tolerant: unset means the
+      # default in control/app/settings.py, and for the two URLs it means "not configured",
+      # on which every inside-level check says it could not ask instead of failing. The
+      # prober URL is where the `prober` service below answers on this compose network; the
+      # fetch URL is the page the prober fetches through each tunnel to learn the exit
+      # address, and it has NO default — a default would be an address this project chose.
+      HASHI_HEALTH_CONNECT_TIMEOUT: ${HASHI_HEALTH_CONNECT_TIMEOUT:-}
+      HASHI_HEALTH_HOP_MAX_HANDSHAKE_AGE: ${HASHI_HEALTH_HOP_MAX_HANDSHAKE_AGE:-}
+      HASHI_PROBER_URL: ${HASHI_PROBER_URL:-}
+      HASHI_PROBE_FETCH_URL: ${HASHI_PROBE_FETCH_URL:-}
+      HASHI_PROBER_TIMEOUT: ${HASHI_PROBER_TIMEOUT:-}
       HASHI_BACKUP_AT: ${HASHI_BACKUP_AT:-}
       HASHI_BACKUP_TZ: ${HASHI_BACKUP_TZ:-}
       HASHI_ROUTING_CHECK_INTERVAL: ${HASHI_ROUTING_CHECK_INTERVAL:-}
@@ -328,6 +339,55 @@ services:
       timeout: 5s
       retries: 3
       start_period: 20s
+
+  # The in-tunnel client of the node health watch — M43.1, ADR 0002. OFF BY DEFAULT, behind
+  # the `prober` profile like the bot: `make up PROFILES=prober`, and set HASHI_PROBER_URL
+  # and HASHI_PROBE_FETCH_URL in .env so the control plane uses it.
+  #
+  # PUBLISHES NOTHING and is reached only by the control plane, over this compose network.
+  # The channel carries a credential (the watch's own), which is why there is no `ports:` and
+  # why it must never be published. The control container gets no NET_ADMIN and no client
+  # binary; this one gets exactly NET_ADMIN and /dev/net/tun, with every other capability
+  # dropped, and a read-only root.
+  #
+  # NO LOGS, deliberately: the logging driver is `none`. The request names a credential and a
+  # destination and the charter forbids a record of either; the service writes no log line
+  # of its own (tests/infra holds that), and this stops the engine keeping one for it. The
+  # cost is that `docker compose logs prober` is empty — the healthcheck and the control
+  # plane's "could not ask" are how a broken prober is noticed.
+  #
+  # Its two settings are this file's own, not the control plane's: the port it listens on
+  # INSIDE the network (the URL in .env must name it) and how long one step may take.
+  prober:
+    profiles: ["prober"]
+    build:
+      context: ..
+      dockerfile: deploy/docker/prober.Dockerfile
+    restart: unless-stopped
+    environment:
+      PROBER_PORT: "8081"
+      PROBER_STEP_TIMEOUT: "15"
+    cap_drop:
+      - ALL
+    cap_add:
+      - NET_ADMIN
+    devices:
+      - /dev/net/tun:/dev/net/tun
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      driver: none
+    expose:
+      - "8081"
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8081/healthz').read()"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
 
   caddy:
     # Built, not pulled, so the Caddyfile is IN the image: a bind mount of
