@@ -65,6 +65,26 @@ def runner_text(tmp_path: pathlib.Path, *extra: str) -> str:
     return result.stdout
 
 
+def config_run(
+    tmp_path: pathlib.Path, *pick: str, mode: str = "--config-from"
+) -> subprocess.CompletedProcess:
+    """The runner's ``--config-from`` (or ``--xray-from``) over ``ROUTES``, with ``pick`` args."""
+    runner = tmp_path / "hashi-vpn.sh"
+    runner.write_text(runner_text(tmp_path))
+    sub = tmp_path / "subscription.b64"
+    sub.write_text(base64.b64encode("\n".join(ROUTES).encode()).decode())
+    return subprocess.run(
+        ["bash", str(runner), mode, str(sub), *pick],
+        capture_output=True, text=True, timeout=60, stdin=subprocess.DEVNULL,
+    )
+
+
+def xray_config(tmp_path: pathlib.Path) -> dict:
+    result = config_run(tmp_path, mode="--xray-from")
+    assert result.returncode == 0, result.stderr
+    return json.loads(result.stdout)
+
+
 def built_config(tmp_path: pathlib.Path, *extra: str) -> dict:
     """The config the installed runner would hand sing-box for ``ROUTES``."""
     runner = tmp_path / "hashi-vpn.sh"
@@ -135,11 +155,92 @@ def test_every_route_in_the_subscription_goes_into_the_auto_group(tmp_path) -> N
     auto = next(o for o in config["outbounds"] if o["tag"] == "auto")
     assert auto["type"] == "urltest"
     assert auto["outbounds"] == ["entry-one:8443", "leaf-two:443", "entry-one:49443"]
-    assert config["route"]["final"] == "auto"
 
 
-def test_each_route_keeps_its_own_server_and_disguise(tmp_path) -> None:
+def test_traffic_and_dns_leave_through_the_pick_selector_defaulting_to_auto(tmp_path) -> None:
     config = built_config(tmp_path)
+    pick = next(o for o in config["outbounds"] if o["tag"] == "pick")
+    assert pick["type"] == "selector"
+    assert pick["outbounds"] == ["auto", "entry-one:8443", "leaf-two:443", "entry-one:49443"]
+    assert pick["default"] == "auto"
+    assert config["route"]["final"] == "pick"
+    remote = next(s for s in config["dns"]["servers"] if s["tag"] == "remote")
+    assert remote["detour"] == "pick"
+
+
+@pytest.mark.parametrize(
+    ("asked", "pinned"),
+    [
+        ("leaf-two", "leaf-two:443"),
+        ("49443", "entry-one:49443"),
+        ("entry-one:8443", "entry-one:8443"),
+    ],
+)
+def test_a_route_named_by_a_unique_part_is_pinned(tmp_path, asked: str, pinned: str) -> None:
+    result = config_run(tmp_path, asked)
+    assert result.returncode == 0, result.stderr
+    pick = next(o for o in json.loads(result.stdout)["outbounds"] if o["tag"] == "pick")
+    assert pick["default"] == pinned
+
+
+def test_an_unknown_option_is_refused(tmp_path) -> None:
+    assert config_run(tmp_path, "--bogus").returncode == 2
+
+
+@pytest.mark.parametrize("asked", ["entry-one", "nowhere"])
+def test_an_ambiguous_or_unknown_route_is_refused_with_the_list(tmp_path, asked: str) -> None:
+    result = config_run(tmp_path, asked)
+    assert result.returncode == 2
+    assert result.stdout == ""
+    assert "entry-one:8443, leaf-two:443, entry-one:49443" in result.stderr
+
+
+def test_each_route_keeps_its_own_server_and_disguise_in_xray(tmp_path) -> None:
+    config = xray_config(tmp_path)
+    leaf = next(o for o in config["outbounds"] if o["tag"] == "out-1")
+    assert leaf["protocol"] == "vless"
+    (server,) = leaf["settings"]["vnext"]
+    assert (server["address"], server["port"]) == ("203.0.113.7", 443)
+    assert server["users"][0]["flow"] == "xtls-rprx-vision"
+    assert leaf["streamSettings"]["realitySettings"] == {
+        "serverName": "decoy-b.invalid", "fingerprint": "firefox",
+        "publicKey": "PUBKEYBBBB", "shortId": "cd34",
+    }
+
+
+def test_each_sing_box_route_is_a_socks_hop_to_its_own_xray_port(tmp_path) -> None:
+    config = built_config(tmp_path)
+    xray = xray_config(tmp_path)
+    hops = {o["tag"]: o for o in config["outbounds"] if o["type"] == "socks"}
+    assert list(hops) == ["entry-one:8443", "leaf-two:443", "entry-one:49443"]
+    ports = [o["server_port"] for o in hops.values()]
+    assert len(set(ports)) == 3 and all(o["server"] == "127.0.0.1" for o in hops.values())
+    # Each hop lands on the Xray inbound routed to the outbound for the same route.
+    inbound_port = {i["tag"]: i["port"] for i in xray["inbounds"]}
+    for rule in xray["routing"]["rules"]:
+        (inbound,) = rule["inboundTag"]
+        n = int(rule["outboundTag"].removeprefix("out-"))
+        assert inbound_port[inbound] == ports[n]
+    assert all(i["listen"] == "127.0.0.1" for i in xray["inbounds"])
+
+
+def test_xray_never_logs_who_reached_what(tmp_path) -> None:
+    assert xray_config(tmp_path)["log"]["access"] == "none"
+
+
+def test_xrays_own_sockets_go_straight_out_before_anything_else(tmp_path) -> None:
+    rules = built_config(tmp_path)["route"]["rules"]
+    assert rules[0] == {"action": "sniff"}
+    assert rules[1]["outbound"] == "direct"
+    assert rules[1]["process_path"][0].endswith("/core/xray")
+
+
+def test_sing_box_mode_speaks_vless_itself(tmp_path) -> None:
+    result = config_run(tmp_path, "--sing-box")
+    assert result.returncode == 0, result.stderr
+    config = json.loads(result.stdout)
+    assert not [o for o in config["outbounds"] if o["type"] == "socks"]
+    assert not [r for r in config["route"]["rules"] if "process_path" in r]
     leaf = next(o for o in config["outbounds"] if o["tag"] == "leaf-two:443")
     assert (leaf["server"], leaf["server_port"]) == ("203.0.113.7", 443)
     assert leaf["flow"] == "xtls-rprx-vision"
