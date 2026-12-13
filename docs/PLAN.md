@@ -3875,6 +3875,69 @@ command to get there.
 
 ---
 
+## → M44 — A node for one user, reachable directly and through the entry · asked for by the owner 2026-12-13 · planned 2026-12-13
+
+The owner wants to add a node for one person: it appears in that user's link and
+nobody else's, it accepts nobody else, and the choice is made in the admin panel.
+It must be reachable like any other node: directly from Russia, and through the
+entry.
+
+The direct half is built (branch `feat/private-nodes`, commit `30fff9b`, tests not
+yet run). Who receives a node is decided where credentials are minted
+(`users.grant_link_on`). A subscription renders from credentials, so a user who
+holds nothing on a node can neither see it nor connect to it, and one check covers
+both. For now a private node is refused as a hop's far end, because an entry has
+exactly one way out (`relay.exit_through_hop` refuses a second hop). With one way
+out, every user on the entry would leave through the private node.
+
+The "through the entry" half needs the entry to have more than one way out: the
+existing shared hop for everyone, plus one private hop per private node, each
+reached only from that private node's own user-facing route on the entry.
+
+**Hard constraints, from the charter and CLAUDE.md:**
+- **Ownership is data.** Nothing branches on a user, node or transport name. The
+  private route's port is placed like any other port (`placement`) and never
+  hardcoded.
+- **The entry's shared exit does not change.** Every existing entry user exits
+  exactly as before. A private hop that is down takes only its owner's route down,
+  and never sends anyone out of the entry's own address.
+- **Never log who connected.** Ownership is a configuration fact about a node, not
+  a record of use.
+- **`edge` stays pure.** Choosing a hop per route is rendering, with no I/O.
+- **The control plane dials the node, never the reverse.**
+
+### M44.1 — (control) A node belongs to everyone or to one user: model, migration 0014, the grant filter, `nodes.set_owner`, the panel's "who gets it" dialog. Built on `feat/private-nodes`; this step gates it on `make verify` and review
+### M44.2 — (edge) An entry can have more than one way out: each hop gets its own route table and source address, and a user-facing transport renders with the exit of the hop it is bound to
+### M44.3 — (control) A private route on the entry: when a private node gets a hop from the entry, the entry gains a user-facing row bound to that hop and granted only to the node's owner. The far-end refusal is lifted for that case only. `exit_through_hop` becomes "the exit of this row"
+### M44.4 — (control) The panel shows a private node's routes (direct, and through which entry), and making a node public or private keeps its private hop and entry row consistent
+### M44.5 — Stand scenarios: owner vs. another user, direct and through the entry; the shared exit unaffected
+
+**E2E:** new scenarios under `tests/e2e/control/` (names fixed when M44.5 is
+written): a private node is in its owner's link and nobody else's, both directly
+and through the entry; another user's credential is refused by the private node
+once applied; the entry's existing users still exit through the shared hop.
+
+**Done when**
+- In the panel, the owner can give a node to one user, or back to everyone, from the node's row.
+- The private node's routes (direct and through the entry) are in its owner's subscription and in no other user's, including users and links added later.
+- After an apply, the private node and the private entry route accept the owner's credentials and refuse everyone else's.
+- The entry's other users exit exactly as before: same exit, same leaf. Stopping the private hop changes nothing for them.
+- Making a serving node private removes it from every other link at once, and from the host at the next apply. Making it public grants it to every active user.
+- A private node is never the far end of the entry's shared hop.
+- Every port and address comes from node records or placement, and a grep of the change finds none hardcoded.
+- No log, table or message produced by this milestone records who connected or where to.
+
+acceptance: yes
+The owner's scenario: on a stand with an entry, a leaf and a third node, the owner
+adds two users, gives the third node to one of them and applies. That user's link
+shows the private node twice, directly and through the entry, and both carry
+traffic. The other user's link does not show it at all, and pointing the other
+user's existing credential at the private node is refused. Both users still
+reach the internet through the entry's ordinary route. The owner then makes the
+node public; after a refresh, the second user sees it too.
+
+---
+
 ## → M43 — The owner hears about a dead node from Telegram, not from a user · asked for by the owner 2026-12-13 · planned 2026-12-13
 
 On 2026-12-13 `leaf-ams` had been unreachable from Russia as a whole IP — TCP 443,
