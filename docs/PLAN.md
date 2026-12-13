@@ -3875,6 +3875,62 @@ command to get there.
 
 ---
 
+## → M48 — The panel opens from anywhere, but only on the owner's own devices (mTLS) · asked for by the owner 2026-12-13 · planned 2026-12-13
+
+**Why.** Today the panel is reachable only through the management AmneziaWG tunnel or an
+SSH port-forward. Both need setup on the device, and both broke during the
+2026-11/12 blocks: UDP across the border died, and SSH from Russia to the leaf hung.
+The owner wants to open the panel from the open internet and change something from
+their own device, and from nobody else's.
+
+**Shape.** The panel gets its own hostname (configuration, not code) on the public
+443, behind **mutual TLS**: Caddy requires a client certificate signed by a
+**private CA** that exists only for this purpose. A device without such a certificate
+fails the TLS handshake and never reaches the application. It does not see a login
+page, so there is nothing to probe or brute-force. The password login stays as the
+second factor. The tunnel and SSH paths stay as fallbacks.
+
+**Devices.** The owner issues one certificate per device (Mac, iPhone, …) and can list
+them and revoke one, for example a lost phone, without touching the others. Caddy
+trusts the specific device certificates, or checks a revocation list, so that
+revoking one takes effect at once. The step decides which. The CA's private key
+never leaves the panel host. A device's certificate reaches the device over a path
+that is already authenticated (the tunnel or SSH), as a `.p12` that macOS and iOS
+import.
+
+**Must not change:** `sub.hashi.win` and every user's subscription work exactly as
+before, with no client certificate asked of anyone. After M45, 443 is shared with
+Xray, which hands every non-client connection to Caddy unchanged. The client
+certificate must survive that hand-off: M48.3 proves it. Access logging stays off.
+The panel's hostname is not advertised anywhere a user sees.
+
+### M48.1 — (infra) The panel's hostname on 443 requires a client certificate from the private CA; nothing else served on 443 changes
+### M48.2 — (scripts) The private CA and per-device certificates: issue (`.p12`), list, revoke; revocation takes effect without a restart
+### M48.3 — (infra) The mTLS panel keeps working behind M45's shared 443 (Xray hands the connection to Caddy with the client certificate intact)
+### M48.4 — (docs) Installing a device certificate on macOS and iPhone, and revoking a lost device, written for the owner
+### M48.5 — Stand scenarios: no certificate, a valid one, a revoked one, and the subscription unaffected
+
+**E2E:** new scenarios under `tests/e2e/infra/` (names fixed when M48.5 is written):
+without a client certificate the handshake to the panel hostname fails and the
+application logs nothing; with a valid one the login page loads; a revoked one
+fails; a subscription fetch on the same 443 needs no certificate.
+
+**Done when**
+- From an ordinary network, on the owner's Mac with its certificate installed, the panel opens at its hostname and the owner can log in and change a setting.
+- The same address from a device without the certificate fails at the TLS handshake. No login page is shown, and the panel application receives nothing.
+- The owner issues a certificate for a second device, and it works. Revoking it stops that device at once while the first keeps working.
+- Every user's subscription and `sub.hashi.win` work exactly as before, with no certificate.
+- This holds both before and after M45 puts Xray on 443.
+- The panel's hostname and the CA's paths are configuration, the CA key stays on the panel host, and access logging stays off.
+
+acceptance: yes
+The owner's scenario: the owner issues a certificate for their Mac and iPhone and
+installs both. On mobile data, with no tunnel and no SSH, the owner opens the panel
+on the phone, logs in and changes a user's link limit. A friend's phone opening the
+same address gets a connection error, not a page. The owner revokes the iPhone
+certificate from the Mac, and the phone can no longer connect. The friend's
+subscription keeps working throughout.
+
 ## → M47 — The entry leaves the country over TCP, not AmneziaWG · asked for by the owner 2026-12-13 · planned 2026-12-13
 
 **Why.** Every user on entry-ru reaches the internet through the hop entry → leaf. The
