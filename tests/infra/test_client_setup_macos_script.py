@@ -296,3 +296,78 @@ def test_a_bundle_is_never_written_inside_the_repository(tmp_path) -> None:
     result = run("--subscription", SUBSCRIPTION, "--bundle", str(target), home=tmp_path)
     assert result.returncode == 1
     assert not target.exists()
+
+
+# --- XHTTP routes (M45.4) ---------------------------------------------------------------
+
+# One XHTTP route on the entry's 443 beside one Reality route, as the delivery endpoint
+# writes them after M45: the path is percent-encoded in the query, no `flow`.
+XHTTP_ROUTES = [
+    "vless://22222222-2222-2222-2222-222222222222@entry.example.invalid:443"
+    "?encryption=none&security=reality&type=xhttp&sni=sub.example.invalid&fp=chrome"
+    "&pbk=PUBKEYXXXX&sid=9a8b&path=%2FPATHsecret_for-tests&mode=auto"
+    "#Somewhere%20%C2%B7%20entry-one",
+    ROUTES[1],
+]
+
+
+def xhttp_run(tmp_path: pathlib.Path, *extra: str, mode: str) -> subprocess.CompletedProcess:
+    runner = tmp_path / "hashi-vpn.sh"
+    runner.write_text(runner_text(tmp_path))
+    sub = tmp_path / "subscription.b64"
+    sub.write_text(base64.b64encode("\n".join(XHTTP_ROUTES).encode()).decode())
+    return subprocess.run(
+        ["bash", str(runner), mode, str(sub), *extra],
+        capture_output=True, text=True, timeout=60, stdin=subprocess.DEVNULL,
+    )
+
+
+def test_an_xhttp_route_is_rendered_for_xray_with_its_path_and_mode(tmp_path) -> None:
+    result = xhttp_run(tmp_path, mode="--xray-from")
+    assert result.returncode == 0, result.stderr
+    config = json.loads(result.stdout)
+    entry = next(o for o in config["outbounds"] if o["tag"] == "out-0")
+    (server,) = entry["settings"]["vnext"]
+    assert (server["address"], server["port"]) == ("entry.example.invalid", 443)
+    assert server["users"][0]["flow"] == ""
+    stream = entry["streamSettings"]
+    assert stream["network"] == "xhttp"
+    assert stream["security"] == "reality"
+    assert stream["realitySettings"] == {
+        "serverName": "sub.example.invalid", "fingerprint": "chrome",
+        "publicKey": "PUBKEYXXXX", "shortId": "9a8b",
+    }
+    assert stream["xhttpSettings"] == {"path": "/PATHsecret_for-tests", "mode": "auto"}
+    # The Reality route beside it is untouched.
+    leaf = next(o for o in config["outbounds"] if o["tag"] == "out-1")
+    assert leaf["streamSettings"]["network"] == "tcp"
+    assert "xhttpSettings" not in leaf["streamSettings"]
+
+
+def test_both_routes_reach_the_auto_group_under_xray(tmp_path) -> None:
+    result = xhttp_run(tmp_path, mode="--config-from")
+    assert result.returncode == 0, result.stderr
+    auto = next(o for o in json.loads(result.stdout)["outbounds"] if o["tag"] == "auto")
+    assert auto["outbounds"] == ["entry-one:443", "leaf-two:443"]
+
+
+def test_sing_box_mode_leaves_an_xhttp_route_out_and_says_so(tmp_path) -> None:
+    result = xhttp_run(tmp_path, "--sing-box", mode="--config-from")
+    assert result.returncode == 0, result.stderr
+    assert "skipped entry-one:443: XHTTP needs Xray" in result.stderr
+    config = json.loads(result.stdout)
+    auto = next(o for o in config["outbounds"] if o["tag"] == "auto")
+    assert auto["outbounds"] == ["leaf-two:443"]
+
+
+def test_a_subscription_of_only_xhttp_routes_is_refused_under_sing_box(tmp_path) -> None:
+    runner = tmp_path / "hashi-vpn.sh"
+    runner.write_text(runner_text(tmp_path))
+    sub = tmp_path / "subscription.b64"
+    sub.write_text(base64.b64encode(XHTTP_ROUTES[0].encode()).decode())
+    result = subprocess.run(
+        ["bash", str(runner), "--config-from", str(sub), "--sing-box"],
+        capture_output=True, text=True, timeout=60, stdin=subprocess.DEVNULL,
+    )
+    assert result.returncode != 0
+    assert "no route this engine can speak" in result.stderr

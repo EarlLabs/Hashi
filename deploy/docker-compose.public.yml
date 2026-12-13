@@ -39,7 +39,21 @@ services:
       # What is served here is `/sub/*` and a redirect to it; everything else is 404
       # (deploy/caddy/Caddyfile).
       - "80:80"
-      - "443:443"
+      # Caddy's TLS listener — M45. `443` on every address unless HASHI_PUBLIC_TLS_PUBLISH
+      # says otherwise; the value is the HOST half of the mapping, so `127.0.0.1:<port>`
+      # publishes it on loopback only. That is the shape for a host whose entry node holds
+      # 443 itself and names this listener as its decoy (a `vless-xhttp` row — see
+      # edge/transports/vless_xhttp/ for what reaches it). The container side stays 443,
+      # so nothing in the Caddyfile changes between the two shapes.
+      #
+      # A DEFAULT rather than a `:?` guard, which is this file's one exception and is
+      # deliberate. The rule exists because an unset bind address would publish the
+      # CONSOLE on every interface; this mapping is the delivery endpoint, which faces
+      # the world by design, and its default is exactly the line it replaced — so a
+      # deployed `.env`, or one restored from a bucket, that predates the variable keeps
+      # the shape it had instead of refusing to start. tests/infra/test_compose.py
+      # holds the exception to this one mapping.
+      - "${HASHI_PUBLIC_TLS_PUBLISH:-443}:443"
       # The console on the management tunnel's address is NOT here: it is the one
       # mapping that needs an address this host actually has, and a machine restored
       # from a bucket has no tunnel yet — so it lives in docker-compose.tunnel.yml and

@@ -102,6 +102,34 @@ def vless_ws_tls_params() -> dict[str, object]:
     }
 
 
+@pytest.fixture
+def vless_xhttp_credentials(vless_reality_credentials) -> list[Credential]:
+    """The same two users: a VLESS client needs nothing but its subject."""
+    return vless_reality_credentials
+
+
+@pytest.fixture
+def vless_xhttp_params() -> dict[str, object]:
+    """Valid VLESS + XHTTP + Reality parameters.
+
+    The decoy is a loopback address on a port of its own — the shape M45 places on an
+    entry, where the node's own TLS server answers whatever Reality does not
+    authenticate. Both are reserved/fixture values, never a real host.
+    """
+    return {
+        "port": 443,
+        "decoy_host": "127.0.0.1",
+        "decoy_port": 8443,
+        "server_names": ("sub.example.com", "panel.example.com"),
+        "private_key": FAKE_PRIVATE_KEY,
+        "public_key": FAKE_PUBLIC_KEY,
+        "short_id": "4567cdef",
+        "xhttp_path_secret": "TESTxhttpPATHsecret0123456789",
+        "fingerprint": "chrome",
+        "mode": "auto",
+    }
+
+
 def with_real_certificate(
     params: dict[str, object], directory: pathlib.Path
 ) -> dict[str, object]:

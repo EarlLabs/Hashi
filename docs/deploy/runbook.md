@@ -189,7 +189,7 @@ step.
 | Machines | Arrangement | Who answers a user's refresh | Where `HASHI_SECRET_KEY` lives | Who holds TCP 443 |
 |---|---|---|---|---|
 | 1 | **C+E+L** — one box, no hop | the control plane, on `HASHI_PUBLIC_HOST` | on that box | the control plane's Caddy, so a user-facing transport goes on another port |
-| 2 | **C+E \| L** — control plane on the entry | the control plane, on `HASHI_PUBLIC_HOST` — which is the entry's own box | on the entry | the control plane's Caddy, on the entry |
+| 2 | **C+E \| L** — control plane on the entry | the control plane, on `HASHI_PUBLIC_HOST` — which is the entry's own box | on the entry | the control plane's Caddy, on the entry — or the entry's XHTTP route, with that Caddy behind it (*The entry holds 443*, below) |
 | 2 | **C+L \| E** — control plane on the leaf | the control plane; **and** the entry, for its own users, once it is a delivery host (*Which host answers a refresh*, below) | abroad, with the leaf | the control plane's Caddy on C+L; on E, the delivery listener once it is one |
 | 3 | **C \| E \| L** | as for C+L \| E | on C | as for C+L \| E |
 
@@ -1498,6 +1498,7 @@ Every transport this image ships, and what each one may be asked to do:
 |---|---|---|---|
 | `vless-reality` | yes — Xray terminates the connection and originates its own | yes | no — a hop is two ends of one tunnel network that each need an address of their own, and this transport hands its consumers none: it identifies them by their material |
 | `vless-ws-tls` | yes, once a certificate and key are on the node | yes, on the same condition | no, for the same reason |
+| `vless-xhttp` | yes — Xray again, so the same as `vless-reality` | yes | no, for the same reason |
 | `amneziawg` | no — the panel refuses it at both doors, and an apply refuses a node already in that state | yes | yes, and today it is the only one |
 | `wireguard` | no — the same refusal, for the same reason | no — retired: the panel does not offer it, and a row enabled before that carries no traffic on a host this runbook prepared | no — it is protocol-blocked where this matters, and the form will not offer it |
 
@@ -1651,6 +1652,57 @@ never dials a hop leaves it empty: its lookups and its exit already leave from t
 place, and its configuration does not change.
 
 ---
+
+## The entry holds 443
+
+For the arrangements where the control plane runs on the entry's own box — **C+E | L**
+and **C+E+L** in the table under *Where the three roles go*. The entry's one user-facing way in becomes a
+`vless-xhttp` route on **443**, and Caddy — the delivery endpoint and its redirect — moves
+behind it. The route is Reality outside: every connection it does not authenticate (a
+browser, a prober, a client with an old key) is relayed, unterminated, to the decoy its
+row names, and here the decoy is Caddy itself on loopback. So `https://<HASHI_PUBLIC_HOST>`
+still answers on 443 from outside, with the same certificate, and the decoy is a site
+whose name and address really belong together.
+
+The console is not on 443 in this shape and nothing here moves it: it stays on
+`HASHI_PRIVATE_PORT`, published on the tunnel address and on loopback exactly as before.
+
+**The switch, in this order.** Between steps 2 and 3 nothing answers on 443 — the
+delivery endpoint is unreachable for that minute, and the console is not affected.
+
+1. Pick a loopback port from this project's block that nothing on the box uses, and put it
+   in `.env`: `HASHI_PUBLIC_TLS_PUBLISH=127.0.0.1:<port>`. Always with `127.0.0.1:` in
+   front — a bare port publishes Caddy on every address, on a second TLS port.
+2. `make up-panel` (or `make up-panel-over-ssh`, whichever this box was brought up with).
+   Caddy now listens on `127.0.0.1:<port>` and 443 is free.
+3. In the panel, on the entry: enable **vless-xhttp** with port `443`, decoy host
+   `127.0.0.1`, decoy port `<port>`, and as server names `HASHI_PUBLIC_HOST` (any other
+   name Caddy serves on that listener may follow it). **Apply.** The keys, the short id
+   and the path are minted by the panel.
+4. Check from outside: the delivery address opens in a browser; a user's link, refreshed,
+   carries the new route; an Xray-based client connects through it.
+
+**Undoing it** is the same three moves backwards: remove the `vless-xhttp` row (or move
+its port) and apply, comment `HASHI_PUBLIC_TLS_PUBLISH` out, `make up-panel`.
+
+### Which apps can use an XHTTP route
+
+XHTTP is spoken by Xray and not by sing-box, so what decides it is the core an app is built
+on, not the app's name. As planned on 2026-12-13 (M45):
+
+| can use it — built on Xray | cannot — built on sing-box |
+|---|---|
+| Happ, V2Box, Streisand (iPhone, Mac) | v2RAGE (the owner's iPhone app) |
+| v2rayNG (Android) | any other app whose core is sing-box |
+| `vpnon` on a Mac, set up with `scripts/client-setup-macos.sh` | the same script run with `--sing-box` — it skips XHTTP routes and says so |
+
+An app missing from both columns has not been checked; look up its core before telling a
+person it works. A link carries the XHTTP route and the Reality routes side by side. Whether
+a sing-box app skips the entry it cannot read or refuses the whole link is the app's own
+behaviour and has not been measured here — check on that person's device after the first
+apply that their Reality routes still import. Either way such a person keeps a working link
+only while a Reality route is in it: move them to one of the left-hand apps before the
+Reality ports are closed.
 
 ## Sites that only open from Russia (direct sites)
 

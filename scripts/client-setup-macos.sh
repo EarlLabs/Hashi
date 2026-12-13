@@ -122,6 +122,8 @@ cat <<'RUNNER'
 # a SOCKS hop to it, and Xray's own sockets go straight out (a process rule), never back into
 # the TUN. Everything above the outbounds — auto, pick, vpnuse — is unchanged. --sing-box keeps
 # the old single-process path for a Mac without Happ's Xray.
+# An XHTTP route (`type=xhttp`, M45) is rendered for Xray with its path and mode; sing-box
+# has no XHTTP client, so --sing-box leaves those routes out and says which.
 # Names that go direct (hashi's own hosts, the direct suffixes) are resolved by the network's
 # own DHCP-given server, asked straight over the interface: a "local" (system resolver) server
 # sends the query to mDNSResponder, whose packet comes back into the TUN and is hijacked to
@@ -152,9 +154,12 @@ parse_args() {  # [--sing-box] [ROUTE] — returns 2 on an unknown option
 }
 
 field() { printf '%s' "$1" | tr '&' '\n' | sed -n "s/^$2=//p" | head -1; }
+# A query value percent-decoded: an XHTTP route's path arrives as %2F...; bash 3.2's printf
+# %b reads \xHH, so every % becomes \x.
+unpct() { printf '%b' "${1//%/\\x}"; }
 
 build_config() {   # build_config <base64 subscription> [xray config file] -> sing-box JSON on stdout
-  local s="$1" xfile="${2:-/dev/null}" i=0 xport xin="" xout="" xrule="" procrule="" lines outs="" tags="" ips="" iprule="" sfx="" sfxdns="" sfxroute="" l frag name body uuid rest hostport query host port tag domains
+  local s="$1" xfile="${2:-/dev/null}" i=0 xport xin="" xout="" xrule="" procrule="" lines outs="" tags="" ips="" iprule="" sfx="" sfxdns="" sfxroute="" l frag name body uuid rest hostport query host port tag domains net stream xmode
   while [ $(( ${#s} % 4 )) -ne 0 ]; do s="$s="; done
   lines=$(printf '%s' "$s" | base64 --decode 2>/dev/null | tr -d '\r' | grep '^vless://')
   [ -n "$lines" ] || { echo "no route in the subscription" >&2; return 1; }
@@ -168,13 +173,27 @@ build_config() {   # build_config <base64 subscription> [xray config file] -> si
     # The route's node name, from a fragment like "Amsterdam%20%C2%B7%20leaf-ams2".
     name=${frag##*%C2%B7%20}; { [ -n "$name" ] && [ "$name" != "$frag" ]; } || name=$host
     tag="$name:$port"
-    flow=$(field "$query" flow); fp=$(field "$query" fp)
+    flow=$(field "$query" flow); fp=$(field "$query" fp); net=$(field "$query" type)
+    # XHTTP (M45) is Xray's alone: sing-box has no client for it, so under --sing-box such a
+    # route is left out, said once, and the rest still connect.
+    if [ "$net" = xhttp ] && [ "$ENGINE" != xray ]; then
+      echo "skipped $tag: XHTTP needs Xray - run without --sing-box to use it" >&2
+      continue
+    fi
     if [ "$ENGINE" = xray ]; then
       xport=$((XPORT0 + i))
       outs="$outs$(printf '{"type":"socks","tag":"%s","server":"127.0.0.1","server_port":%s,"version":"5"},' "$tag" "$xport")"
       xin="$xin$(printf '{"tag":"in-%s","listen":"127.0.0.1","port":%s,"protocol":"socks","settings":{"udp":true,"auth":"noauth"}},' "$i" "$xport")"
-      xout="$xout$(printf '{"tag":"out-%s","protocol":"vless","settings":{"vnext":[{"address":"%s","port":%s,"users":[{"id":"%s","encryption":"none","flow":"%s"}]}]},"streamSettings":{"network":"tcp","security":"reality","realitySettings":{"serverName":"%s","fingerprint":"%s","publicKey":"%s","shortId":"%s"}}},' \
-        "$i" "$host" "$port" "$uuid" "$flow" "$(field "$query" sni)" "${fp:-chrome}" "$(field "$query" pbk)" "$(field "$query" sid)")"
+      # The stream layer is what the route's own `type` says: Reality over plain TCP, or
+      # Reality carrying XHTTP with the path and mode the route gives.
+      stream=$(printf '"network":"%s","security":"reality","realitySettings":{"serverName":"%s","fingerprint":"%s","publicKey":"%s","shortId":"%s"}' \
+        "${net:-tcp}" "$(field "$query" sni)" "${fp:-chrome}" "$(field "$query" pbk)" "$(field "$query" sid)")
+      if [ "$net" = xhttp ]; then
+        xmode=$(field "$query" mode)
+        stream="$stream$(printf ',"xhttpSettings":{"path":"%s","mode":"%s"}' "$(unpct "$(field "$query" path)")" "${xmode:-auto}")"
+      fi
+      xout="$xout$(printf '{"tag":"out-%s","protocol":"vless","settings":{"vnext":[{"address":"%s","port":%s,"users":[{"id":"%s","encryption":"none","flow":"%s"}]}]},"streamSettings":{%s}},' \
+        "$i" "$host" "$port" "$uuid" "$flow" "$stream")"
       xrule="$xrule$(printf '{"type":"field","inboundTag":["in-%s"],"outboundTag":"out-%s"},' "$i" "$i")"
     else
     outs="$outs$(printf '{"type":"vless","tag":"%s","server":"%s","server_port":%s,"uuid":"%s","flow":"%s","domain_resolver":"local","tls":{"enabled":true,"server_name":"%s","utls":{"enabled":true,"fingerprint":"%s"},"reality":{"enabled":true,"public_key":"%s","short_id":"%s"}}},' \
@@ -188,6 +207,7 @@ build_config() {   # build_config <base64 subscription> [xray config file] -> si
       case "$domains" in *"\"$host\""*) ;; *) domains="$domains,\"$host\"";; esac
     fi
   done <<< "$lines"
+  [ -n "$tags" ] || { echo "no route this engine can speak in the subscription" >&2; return 1; }
   ips=${ips#,}
   # The pinned route: an exact tag wins, otherwise the one tag containing PICK.
   local default="auto" t exact="" part="" nparts=0

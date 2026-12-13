@@ -158,6 +158,17 @@ NO_USER_HERE = {
         "tests/edge/test_a_users_lookup_leaves_through_the_hop.py, which is "
         "parametrised over every transport rather than over this shortlist."
     ),
+    "vless-xhttp": (
+        "Reality outside, so the same reason as `vless-reality` above for THIS fixture: "
+        "its server dials the decoy `dest`, and the lookup measurement stands up none. "
+        "It is dialled into the same hop by `xhttp_measured` at the bottom of this file "
+        "instead, which brings its own decoy (M45.6): a user's traffic comes out at the "
+        "leaf, and a probe without credentials is answered by the decoy's own site. The "
+        "lookup is asserted on the rendered config by "
+        "tests/edge/test_a_users_lookup_leaves_through_the_hop.py, parametrised over "
+        "every transport, and tests/edge/test_vless_xhttp.py holds everything below its "
+        "stream layer equal to `vless-reality`'s."
+    ),
 }
 
 # The proxy transports a user is actually dialled into below.
@@ -1347,3 +1358,332 @@ def test_every_proxy_transport_is_measured_or_excused() -> None:
         "written down. Give each a `<name>_proxy_params` and a `<name>_client_config` "
         "fixture, or add it to NO_USER_HERE saying what a lab cannot build for it"
     )
+
+
+# --- an XHTTP user through the same hop, and the decoy behind it — M45.6 ---------------
+#
+# M45 makes ``vless-xhttp`` the entry's one way in, on the port where TLS is unremarkable,
+# with the host's own web server behind it as Reality's decoy. Two things about that are
+# only true when run: that a user holding the product's own client entry is carried
+# through the entry and out of the LEAF (the rendered config binds its way out to the hop,
+# as every proxy here does), and that a connection holding no credential — a browser, a
+# prober — is answered by the decoy's real site rather than by anything of the tunnel's.
+#
+# Added to the hop ``measured`` built rather than to one of its own, for ``looked_up``'s
+# reason. The decoy is an instrument standing in for the host's Caddy, and is the second
+# thing ``NO_USER_HERE`` says a Reality transport needs: a live TLS 1.3 server to borrow.
+# The user asks for the destination's ADDRESS, not a name, so no resolver is needed here —
+# where a name is looked up is ``looked_up``'s question, asserted for this transport on the
+# rendered config in tests/edge/.
+
+XHTTP = "vless-xhttp"
+
+# The names the decoy serves and Reality accepts. Reserved example names (RFC 2606).
+XHTTP_NAMES = ("sub.example.com", "panel.example.com")
+
+# The port the XHTTP proxy holds in the entry's namespace: on a node it is the placed value
+# (443 on the owner's entry), here the fixture's own choice, kept apart from ``PROXY_PORT``
+# so it can never meet a proxy ``looked_up`` left behind.
+XHTTP_PORT = 9443
+
+# The decoy: Caddy serving both names from its own CA, answering with the name asked for,
+# and writing nothing down — for ``ECHO_CONFIG``'s reason. ``default_sni`` so a client that
+# names no host still gets a certificate, as the stand's real Caddyfile does.
+DECOY_CONFIG = textwrap.dedent(
+    """\
+    {
+    \tauto_https disable_redirects
+    \tskip_install_trust
+    \tdefault_sni sub.example.com
+    \tlog {
+    \t\toutput discard
+    \t}
+    }
+    https://sub.example.com, https://panel.example.com {
+    \ttls internal
+    \tlog {
+    \t\toutput discard
+    \t}
+    \trespond "decoy {host}"
+    }
+    """
+)
+
+# How long the decoy is given to answer for every name before the route is started — a
+# poll, not a sleep. Reality dials its decoy for EVERY connection, a credentialed user's
+# included (see ``NO_USER_HERE``), so a decoy that cannot yet serve a name is a route that
+# carries nothing under that name. On the first CI run (PR #22) the user and the probe for
+# the client's own SNI both got nothing, while the probe for the other name, made last,
+# was answered: Caddy was still minting its certificates when the measurement began.
+DECOY_WITHIN = 60
+
+
+def wait_for_the_decoy(decoy: str) -> None:
+    """Return once the decoy serves every name in ``XHTTP_NAMES`` from its own seat.
+
+    Asked inside the decoy, whose hosts file points both names at itself, so the request
+    carries each name as its SNI exactly as the route will relay it.
+    """
+    deadline = time.monotonic() + DECOY_WITHIN
+    pending = list(XHTTP_NAMES)
+    while pending and time.monotonic() < deadline:
+        name = pending[0]
+        answer = run(
+            ["docker", "exec", decoy, "wget", "-q", "-O-", "--no-check-certificate",
+             "--tries=1", "--timeout=3", f"https://{name}/"],
+            timeout=30,
+        )
+        if answer.stdout.strip() == f"decoy {name}":
+            pending.pop(0)
+        else:
+            time.sleep(1)
+    assert not pending, f"the decoy never answered for {pending} within {DECOY_WITHIN}s"
+
+
+def reality_keypair() -> tuple[str, str]:
+    """A real X25519 keypair in Reality's encoding: URL-safe base64 without padding."""
+    private = X25519PrivateKey.generate()
+    raw = private.private_bytes(
+        serialization.Encoding.Raw,
+        serialization.PrivateFormat.Raw,
+        serialization.NoEncryption(),
+    )
+    public = private.public_key().public_bytes(
+        serialization.Encoding.Raw, serialization.PublicFormat.Raw
+    )
+
+    def encode(value: bytes) -> str:
+        return base64.urlsafe_b64encode(value).rstrip(b"=").decode()
+
+    return encode(raw), encode(public)
+
+
+def xhttp_client_config(entry: str, destination: str) -> str:
+    """A user's Xray client built from the product's own XHTTP entry, and nothing else.
+
+    Parsed the way a client parses a pasted URI, for ``vless_ws_tls_client_config``'s
+    reason: if the entry a user is given did not dial the config the node is given, the
+    request below fails instead of measuring a connection arranged by hand. Nothing here is
+    insecure-by-test: Reality authenticates by the public key in the entry.
+    """
+    uri = urllib.parse.urlsplit(entry)
+    query = dict(urllib.parse.parse_qsl(uri.query))
+    return json.dumps(
+        {
+            "log": {"loglevel": "warning", "access": "none", "dnsLog": False},
+            "inbounds": [
+                {
+                    "tag": "device",
+                    "listen": "0.0.0.0",
+                    "port": USER_PORT,
+                    "protocol": "dokodemo-door",
+                    "settings": {"address": destination, "port": 80, "network": "tcp"},
+                }
+            ],
+            "outbounds": [
+                {
+                    "tag": "entry",
+                    "protocol": uri.scheme,
+                    "settings": {
+                        "vnext": [
+                            {
+                                "address": uri.hostname,
+                                "port": uri.port,
+                                "users": [
+                                    {"id": uri.username, "encryption": query["encryption"]}
+                                ],
+                            }
+                        ]
+                    },
+                    "streamSettings": {
+                        "network": query["type"],
+                        "security": query["security"],
+                        "realitySettings": {
+                            "serverName": query["sni"],
+                            "fingerprint": query["fp"],
+                            "publicKey": query["pbk"],
+                            "shortId": query["sid"],
+                        },
+                        "xhttpSettings": {"path": query["path"], "mode": query["mode"]},
+                    },
+                }
+            ],
+        },
+        indent=2,
+    )
+
+
+def probe_without_credentials(device: str, name: str) -> str:
+    """What a browser opening ``https://<name>:<port>/`` on the entry is answered with.
+
+    From the device, whose hosts file points both names at the entry's address, so the
+    TLS handshake carries the name as its SNI — the way a browser's does. Busybox ``wget``
+    in the device's image speaks TLS; certificate checking is off because the decoy's CA is
+    minted for this run, and what is measured is WHO answers, not whether to trust it.
+    """
+    for _ in range(USER_ATTEMPTS):
+        request = run(
+            [
+                "docker", "exec", device, "wget", "-q", "-O-", "--no-check-certificate",
+                "--tries=1", f"--timeout={REQUEST_SECONDS}",
+                f"https://{name}:{XHTTP_PORT}/",
+            ],
+            timeout=REQUEST_SECONDS + 30,
+        )
+        if request.stdout.strip():
+            return request.stdout.strip()
+    return ""
+
+
+@pytest.fixture(scope="module")
+def xhttp_measured(measured, tmp_path_factory) -> dict:
+    """An XHTTP user on the entry of ``measured``'s hop, and a probe that holds nothing."""
+    fleet = measured["fleet"]
+    addresses = measured["addresses"]
+    internet = measured["networks"]["internet"]
+    # The internet network was created on exactly this range (``Fleet.network``), so its
+    # addresses are derived from it like every other address in this file.
+    subnet = ipaddress.ip_network(THE_INTERNET)
+    decoy_address, device_address = str(subnet[50]), str(subnet[51])
+    directory = tmp_path_factory.mktemp("xhttp")
+
+    private_key, public_key = reality_keypair()
+    transport = profile(XHTTP)
+    params = transport.validate(
+        {
+            "port": XHTTP_PORT,
+            "decoy_host": decoy_address,
+            "decoy_port": 443,
+            "server_names": list(XHTTP_NAMES),
+            "private_key": private_key,
+            "public_key": public_key,
+            "short_id": uuid.uuid4().hex[:8],
+            "xhttp_path_secret": uuid.uuid4().hex,
+        }
+    )
+    # The node's record as the control plane holds it for an entry that dials a hop. The
+    # resolver is required to render under a hop (M16) and is never asked here: the user
+    # asks for an address.
+    node = dataclasses.replace(
+        measured["ends"]["entry"].node,
+        address=addresses["entry_internet"],
+        resolver=addresses["resolver"],
+    )
+    credential = Credential(subject=str(uuid.uuid4()))
+    proxy_config = transport.profile.render_server(
+        node, params, [credential], egress=Egress.HOP, exit_via=measured["exit_via"]
+    )
+    entry = transport.serialise(SubscriptionFormat.V1_URI_LIST, node, params, credential).entry
+
+    service = node_stack.services_for({XHTTP: proxy_config})[0]
+    config_name = pathlib.PurePosixPath(service["config_path"]).name
+
+    def daemon(purpose: str, config: str, placement: list[str]) -> str:
+        own = directory / purpose
+        own.mkdir()
+        (own / config_name).write_text(config)
+        # The account the node runs this data plane as (``DATA_PLANES``: root for Xray since
+        # 25.x), so the daemon here reads its config the way it does on a node.
+        user = ["--user", service["user"]] if service["user"] else []
+        return fleet.start(
+            f"xhttp-{purpose}",
+            [
+                *placement,
+                *user,
+                "-v", f"{own}:{node_stack.CONFIG_DIR}:ro",
+                service["image"],
+                *service["command"],
+            ],
+        )
+
+    caddyfile = directory / "Caddyfile"
+    caddyfile.write_text(DECOY_CONFIG)
+    decoy = fleet.start(
+        "xhttp-decoy",
+        [
+            "--network", internet,
+            "--ip", decoy_address,
+            *[f"--add-host={name}:127.0.0.1" for name in XHTTP_NAMES],
+            "-v", f"{caddyfile}:/etc/caddy/Caddyfile:ro",
+            ECHO_IMAGE,
+        ],
+    )
+    wait_for_the_decoy(decoy)
+    device = fleet.start(
+        "xhttp-device",
+        [
+            "--network", internet,
+            "--ip", device_address,
+            *[f"--add-host={name}:{addresses['entry_internet']}" for name in XHTTP_NAMES],
+            "--entrypoint", "sh",
+            DEVICE_IMAGE, "-c", "tail -f /dev/null",
+        ],
+    )
+    # In the entry's own namespace, where a node's proxy runs under ``network_mode: host``
+    # and where the hop's near address — what ``sendThrough`` names — exists.
+    proxy = daemon(
+        "proxy", proxy_config, ["--network", f"container:{measured['nodes']['entry']}"]
+    )
+    client = daemon(
+        "client",
+        xhttp_client_config(entry, addresses["destination"]),
+        ["--network", f"container:{device}"],
+    )
+    started = [client, proxy, device, decoy]
+    time.sleep(PROXY_SECONDS)
+    for container in (decoy, proxy, client):
+        running = run(["docker", "inspect", "-f", "{{.State.Running}}", container])
+        assert running.stdout.strip() == "true", (
+            f"{container} is not running, so nothing about XHTTP can be measured:\n"
+            f"{fleet.logs(container)[-2000:]}"
+        )
+
+    yield {
+        "addresses": addresses,
+        "entry": entry,
+        "through_the_entry": ask_for_the_name(device),
+        "probes": {name: probe_without_credentials(device, name) for name in XHTTP_NAMES},
+        # Read after both measurements, for the failure message only. Warnings and
+        # errors: the config writes no access log, so nobody's connection is in it.
+        "proxy_log": fleet.logs(proxy)[-2000:],
+    }
+
+    # Given back, for ``looked_up``'s reason: this fixture borrows ``measured``'s fleet,
+    # and fixed addresses and names left standing collide with the next instantiation.
+    for container in started:
+        run(["docker", "rm", "-f", container], timeout=120)
+
+
+def test_an_xhttp_user_comes_out_at_the_leaf(xhttp_measured) -> None:
+    """M45's route, measured the way M3's was: by the address the internet saw.
+
+    The user's client is built from the product's own entry and dials the product's own
+    server config on the entry. The entry can reach the destination by its own route
+    (``test_the_entry_could_have_reached_it_directly``), so an XHTTP config that lost its
+    hop binding would answer here with the entry's address.
+    """
+    addresses = xhttp_measured["addresses"]
+    assert xhttp_measured["through_the_entry"] == addresses["leaf_internet"], (
+        f"an XHTTP user's request came out at {xhttp_measured['through_the_entry']!r}; it "
+        f"should have come out at the leaf ({addresses['leaf_internet']}). The entry's own "
+        f"address is {addresses['entry_internet']}, and an empty answer means the tunnel "
+        f"never carried it. Entry: {xhttp_measured['entry']}\n"
+        f"The route's own log:\n{xhttp_measured['proxy_log']}"
+    )
+
+
+def test_a_probe_without_credentials_gets_the_decoys_own_site(xhttp_measured) -> None:
+    """Whatever holds no credential is handed to the decoy, for every name it serves.
+
+    On the owner's entry the decoy is the host's own Caddy, so this is the delivery
+    endpoint and the redirect still answering on the shared port. Here it is an
+    instrument that answers with the name it was asked for — so a reply naming the right
+    host is the decoy's own, and nothing of the tunnel's answered instead.
+    """
+    for name, body in xhttp_measured["probes"].items():
+        assert body == f"decoy {name}", (
+            f"a connection to {name} on the XHTTP port with no credential was answered "
+            f"with {body!r}, not by the decoy's own site. The route's own log:\n"
+            f"{xhttp_measured['proxy_log']}"
+        )
+
