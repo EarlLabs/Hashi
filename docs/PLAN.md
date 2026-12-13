@@ -3875,6 +3875,117 @@ command to get there.
 
 ---
 
+## → M46 — The link limit is set in the panel, for everyone or for one user, and applies at once · asked for by the owner 2026-12-13 · planned 2026-12-13
+
+M41 made each user's link limit overridable in the panel, but the limit for everyone
+else is still `HASHI_DEFAULT_USER_LINK_LIMIT` in the control plane's `.env`, at 5.
+Changing it means editing a secrets file on the host and restarting the control
+plane. The owner wants both knobs in the admin panel, with no restart: the default
+for all users, and an override for one user. The default goes up to **15**.
+
+**Behaviour to settle in the first step, stated here so acceptance can tell a
+choice from an omission:**
+- A limit is read at the moment a link is created, from the panel, the bot's
+  `/addlink` or anywhere else. Nothing caches it past a change.
+- Lowering a limit below what a user already holds deletes nothing. It only refuses
+  new links until the user is under the limit again. The panel shows such a user as
+  over the limit.
+- A per-user override wins over the default. Clearing the override puts the user
+  back on the default, whatever the default is at that moment.
+- The `.env` variable stops being the source. It either seeds the stored default
+  on first boot or is removed; the first step decides which and records it.
+  Either way, a value changed in the panel survives a restart.
+
+### M46.1 — (control) The default link limit is stored, not configured: migration seeds it at 15; every limit check reads it live
+### M46.2 — (control) The panel edits the default and a user's override, with "use the default" to clear an override, without a restart
+### M46.3 — (control) The bot's link commands state the user's current limit and refuse with it when it is reached
+### M46.4 — Stand scenarios: change the default, override one user, lower below current, restart
+
+**E2E:** new scenarios under `tests/e2e/control/` (names fixed when M46.4 is
+written): raising the default lets a user at the old limit add a link with no
+restart; an override beats the default; clearing it falls back; lowering keeps
+existing links and refuses new ones; a restart keeps the panel's value.
+
+**Done when**
+- The panel has one field for the default link limit and one per user. Saving either takes effect for the next link created, with no restart.
+- A new installation and the current one both start at a default of 15. Nobody's existing links change.
+- A user with an override gets the override. Clearing it gives them the current default.
+- Lowering a limit below what a user holds removes none of their links, refuses the next one, and the panel shows the user as over the limit.
+- The value set in the panel survives a control-plane restart.
+- The bot reports the same limit the panel shows.
+
+acceptance: yes
+The owner's scenario: in the panel, the owner sets the default to 15. A user who
+already has five links adds a sixth from the bot straight away. The owner gives
+one user an override of 2. That user, holding three, cannot add another, and the
+panel marks them over the limit. The owner clears the override, the user is back
+on 15, and adds one. The owner restarts the control plane, and every value is
+still what they set.
+
+## → M45 — XHTTP becomes the Russian entry's one way in, on 443 · asked for by the owner 2026-12-13 · planned 2026-12-13
+
+**Why, with evidence from 2026-12-13.** From the owner's home ISP (GranLine), every
+VLESS+Reality+Vision route was cut within seconds to minutes. This held for both
+Amsterdam leaves and both entry ports (8443 and 49443), and for both clients
+tried (sing-box and Xray). The cut is per client IP and server port, and it is
+temporary. In the same hour, a hand-made test route on entry-ru, VLESS over
+**XHTTP** with Reality (container `hashi-test-xhttp`, port 47443, own-domain decoy),
+connected from the same home and held in real use, exiting through the hop. The
+likely reason is that XHTTP carries traffic as ordinary HTTP/2 requests and
+responses, with padding, so the TLS-inside-TLS pattern that gives Vision away is
+not there. The owner also does not want more and more ports as a workaround. One
+port is cut as easily as two, and a server answering TLS on many ports looks
+like what it is.
+
+So the entry gets **one** user-facing way in: XHTTP+Reality, on **443**, the port
+where TLS is unremarkable. 443 is taken by Caddy today (panel and subscription
+delivery). Xray takes 443, and everything that is not an authenticated client
+(the panel, `sub.hashi.win`, a prober) is handed to Caddy as Reality's own
+destination on the same host. The decoy is then our own domain on our own IP, the
+one disguise whose SNI and address agree. 8443 and 49443 close once users have
+moved. That switch is the owner's call, not a timer.
+
+**Client reality, to plan around.** sing-box does not speak XHTTP. Clients built on
+Xray do: Happ, V2Box, Streisand, v2rayNG, and `vpnon` on the Mac, which already
+dials through Xray. v2RAGE (the owner's iPhone app) is built on sing-box and
+**cannot** use this route. So the subscription keeps a Reality route until the
+owner retires it, and the plan tells sing-box users which app to switch to.
+
+**Hard constraints:** the transport is one new package under `edge/transports/`,
+with no `if transport ==` outside it. 443 is the node's placed port, not a
+constant. The decoy is per node, never a shared default. `edge` renders with
+no I/O. Access logging stays off for the new listener as for every other.
+
+### M45.1 — (edge) A `vless_xhttp` transport: server inbound and client link render (XHTTP + Reality), pure, with its own tests
+### M45.2 — (control) The transport is enabled on a node from the panel, placed, minted for every user and delivered in the subscription
+### M45.3 — (infra) The entry serves it on 443 and hands every non-client connection to Caddy; the panel and subscription delivery keep working through the switch
+### M45.4 — (scripts) The Mac client renders XHTTP routes through Xray; the client docs name the apps that can and cannot use them
+### M45.5 — (ops, owner-gated) Cut-over: the test container and port 47443 removed; 8443 and 49443 disabled when the owner says users have moved
+### M45.6 — Stand scenarios: an XHTTP client carries traffic through the entry and its hop; the panel and subscription answer on 443 alongside it
+
+**E2E:** new scenarios under `tests/e2e/edge/` and `tests/e2e/control/` (names
+fixed when M45.6 is written): an XHTTP route in a user's link carries traffic
+through the stand's entry and out of its leaf; the panel login and a subscription
+fetch both work on the same 443; a probe without credentials gets Caddy's real
+site.
+
+**Done when**
+- In the panel, the owner enables XHTTP on a node, and after an apply every user's link carries the new route.
+- On the entry, the panel, `sub.hashi.win` and the XHTTP route all answer on 443 at the same time. A browser opening the address sees our real site.
+- An Xray-based client (Mac `vpnon`, Happ) connects through the route and exits through the entry's hop.
+- From the owner's home network, the route holds in ordinary use where the Reality routes are cut. This is the owner's field check, reported, never claimed from a test run.
+- The test container `hashi-test-xhttp` and port 47443 are gone.
+- 8443 and 49443 are closed only after the owner says so. Until then they keep serving.
+- No port, address or decoy in the change is hardcoded, and the new listener logs nothing about who connected.
+
+acceptance: yes
+The owner's scenario: in the panel, the owner enables XHTTP on entry-ru and
+applies. On the Mac, `vpnon` (after the client refresh) connects through it and
+browses normally for an hour from home. On the phone, the owner opens the link in
+an Xray-based app and does the same. The panel and the subscription page still
+open in a browser at the usual addresses. When the owner is satisfied, they ask
+for 8443 and 49443 to be closed, and the old routes disappear from every link.
+
 ## → M43 — The owner hears about a dead node from Telegram, not from a user · asked for by the owner 2026-12-13 · planned 2026-12-13
 
 On 2026-12-13 `leaf-ams` had been unreachable from Russia as a whole IP — TCP 443,
