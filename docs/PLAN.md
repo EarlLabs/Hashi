@@ -3875,6 +3875,80 @@ command to get there.
 
 ---
 
+## → M43 — The owner hears about a dead node from Telegram, not from a user · asked for by the owner 2026-12-13 · planned 2026-12-13
+
+On 2026-12-13 `leaf-ams` had been unreachable from Russia as a whole IP — TCP 443,
+TCP 22 and ICMP all dead, from the owner's home ISP and from the entry's own data
+centre alike — and nothing said so. It was found by hand, while debugging something
+else. Worse, the one thing still reaching it was a single AmneziaWG UDP flow, the
+entry→leaf hop on 51840, opened before the block and let through only because
+it already existed. Every user on entry-ru exits through that flow. If it drops
+(a container restart, a conntrack reset on the path), a new one cannot be
+opened, and every entry user loses their exit at once, with no alert.
+
+This milestone makes the control plane check every node in the fleet on a
+schedule and message the owner in Telegram when a node goes down and when it
+comes back. It probes from the panel host, which sits next to entry-ru. That is
+the vantage point that matters: entry's view of the leaves is the path users'
+traffic actually takes.
+
+**What a node's health is.** Three checks, all read from the node records, none
+hardcoded:
+- **Its user-facing transports answer.** TCP connect to each enabled port, plus a
+  real handshake where the transport has one (for Reality: the decoy handshake
+  completes). An open port in front of a dead daemon is not healthy, as M22
+  learned.
+- **Its hop is alive.** For an entry with a hop: the latest handshake is recent and
+  bytes are moving. Both ends can answer on their ports while the hop between
+  them is dead, and that is exactly the failure that hurts most users at once.
+- **It can be reached for `apply`.** If SSH fails, the operator cannot rotate this
+  node away, and needs to know before an emergency, not during one.
+
+**Hard constraints, from the charter and CLAUDE.md:**
+- **The control plane dials the node, never the reverse.** No agent on a node
+  reports anything in.
+- **The checks are about nodes, never about people.** Nothing is recorded about
+  who is connected or what they reach, and handshake counters are read as
+  aggregates only.
+- **Flapping must not page.** One lost probe is noise. A node is called down only
+  after several consecutive failures, and up again only after several successes.
+  The thresholds and the interval are configuration, not constants. Each change
+  of state produces exactly one message, never a repeat every interval.
+- **The alert must not depend on the thing it alerts about.** The bot's egress to
+  Telegram goes through a leaf over AmneziaWG (M40). It died with the UDP block
+  of 2026-11-19, and a down leaf could be the very leaf carrying it. Step M43.3
+  decides the delivery path. When no path works, the panel says the alert could
+  not be sent, so the failure is never silent.
+
+### M43.1 — A node's health, as data: the checks, run once, against the node records
+### M43.2 — The checks run on a schedule; each node's state changes only past the down/up thresholds and is persisted
+### M43.3 — Each state change sends the owner exactly one Telegram message (down: which node, which check; recovered), over a path that survives the failing node
+### M43.4 — The panel shows each node's health: status, last check time, the failing check, and any alert that could not be delivered
+### M43.5 — Stand scenarios: a stopped transport, a cut hop and a single dropped probe
+
+**E2E:** new scenarios under `tests/e2e/control/` (names fixed when M43.5 is
+written): a stopped node pages once, a restarted node says it recovered, a cut hop
+pages while both ends still answer, and a single dropped probe pages nothing.
+They run against the e2e stand's fake Telegram.
+
+**Done when**
+- When a node's transport is stopped on the stand, the owner gets exactly one Telegram message within the configured window, naming the node and the check that failed.
+- Starting it again produces exactly one "recovered" message.
+- A single dropped probe produces no message.
+- With the entry→leaf hop cut while both nodes' ports still answer, the owner is still alerted, about the hop.
+- With SSH to a node refused while its transports serve, the owner is alerted that the node cannot be applied.
+- The panel shows every node's status, last check time and failing check, and says when an alert could not be delivered.
+- Every address, port and threshold comes from node records or configuration, and a grep of the change finds none hardcoded.
+- No log, table or message produced by this milestone names a user, a credential or a destination.
+
+acceptance: yes
+The owner's scenario: on a stand with an entry and a leaf, the owner stops the
+leaf's transport container. Within a few minutes their Telegram shows one message
+saying which node is down and why. In the panel, the leaf is marked down with
+the failing check. They start the container again, and one "recovered" message
+arrives. Then they cut the hop between entry and leaf without touching either
+node's ports and get a hop alert. Nothing arrives while everything is healthy.
+
 ## ✅ M42 — Approved Telegram users manage their own links · merged and deployed 2026-12-06
 
 Owner-requested on 2026-12-06. `/adduser @username`, `/users` and `/removeuser`
