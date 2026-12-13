@@ -6,7 +6,8 @@ nodes and protocols are data, replaceable in minutes without a user touching
 their device.
 
 The full statement of what this is and is not: `docs/product/charter.md`.
-How the agent fleet coordinates: `.claude/workflow.md`.
+How work is planned, built, reviewed and accepted: aikit, configured in `aikit.yml`
+(`/aikit:plan`, `/aikit:autopilot`). Git rules: `.claude/git-workflow.md`.
 
 ## Architecture (who talks to whom)
 

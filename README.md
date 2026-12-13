@@ -84,8 +84,9 @@ still closes through an independent second reviewer (`reviewer-strict`, via the
 review-loop skill), never self-review.
 
 Each zone has an `AGENTS.md` next to its code and a rulebook in
-`.claude/projects/`. The fleet and how it coordinates are described in
-[`.claude/workflow.md`](.claude/workflow.md).
+`.claude/projects/`. Work is planned, built, reviewed and accepted by aikit,
+configured in [`aikit.yml`](aikit.yml); the git rules are in
+[`.claude/git-workflow.md`](.claude/git-workflow.md).
 
 ## Working on it
 

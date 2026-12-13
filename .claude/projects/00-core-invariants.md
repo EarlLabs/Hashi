@@ -43,7 +43,7 @@ HOW:  every developer and reviewer pre-reads this file. Keep it short — a
 
 ## 2. Ownership
 
-- Zones are defined in `.claude/workflow.md`. A developer edits only their zone.
+- Zones are defined in `CLAUDE.md` (and mirrored in `aikit.yml`). A developer edits only their zone.
 - Cross-zone work is split into separate tasks — never shared files.
 - **A transport lives entirely in `edge/transports/<name>/`.** Adding one must
   not touch another transport, the registry, the subscription renderer, or the
