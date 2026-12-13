@@ -90,7 +90,7 @@ HOW:  each ``edge/transports/<name>/`` package exposes ``META`` in ``meta.py``
       port (a TLS-shaped transport answers it with its decoy's name), and how to read a
       hop interface's latest handshake and byte counters without reading anyone's
       connection. Both optional, both defaulting to ``None``, so no existing ``META``
-      changes and a transport that declares neither is simply reported as unasked.
+      changes; a transport that declares neither has no such question to be asked.
       Recorded in ``docs/decisions.md`` (M43.1): a declaration was the only way for the
       handshake and the hop reading to live in a transport's own package, and the
       alternative, a name compared in `control`, is what this contract exists to prevent.
@@ -551,11 +551,10 @@ class TlsHandshake:
 
     ``server_name`` is pure and is handed the row's whole parameter mapping, as
     ``render_server`` is. It returns the name to present, or ``None`` when these
-    parameters give none, which the watch reports as "could not ask" rather than
-    guessing a name. A yes establishes that something speaks TLS for that name and
-    nothing about whose certificate it is: a Reality node hands an unauthenticated client
-    its decoy's certificate on purpose, so a transport declaring this must not expect the
-    certificate to verify.
+    parameters give none; a name is never guessed. A yes establishes that something
+    speaks TLS for that name and nothing about whose certificate it is: a Reality node
+    hands an unauthenticated client its decoy's certificate on purpose, so a transport
+    declaring this must not expect the certificate to verify.
     """
 
     server_name: Callable[[Mapping[str, object]], str | None]
@@ -742,7 +741,7 @@ class TransportMeta:
 
     # What a completed handshake on this transport's user-facing port means — M43.1. See
     # ``TlsHandshake``. Optional for ``serving_question``'s reason: a transport that
-    # declares nothing is checked by its port alone and the watch says so.
+    # declares nothing has no handshake to be asked about.
     handshake: TlsHandshake | None = None
 
     # How to read this transport's hop interface — M43.1. See ``HopQuestion``. Only a

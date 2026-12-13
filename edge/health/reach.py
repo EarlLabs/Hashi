@@ -1,13 +1,11 @@
 """Reaching a node from outside, and reading a hop interface — M43.1.
 
-WHAT: three small I/O questions the health watch puts to a node: does a TCP port accept,
-      does a TLS handshake complete under a given name, and what is this hop interface's
-      latest handshake and byte count.
-WHY:  the watch measures from the panel host, the way users' traffic reaches the fleet, so
-      its questions are asked over the network by the control plane and never by an agent
-      on the node. They live in ``edge`` beside the other probes because they recognise no
-      protocol: the name to present and the argv to run are handed in, declared by the
-      transport's own package.
+WHAT: three small I/O questions put to a node: does a TCP port accept, does a TLS
+      handshake complete under a given name, and what is this hop interface's latest
+      handshake and byte count.
+WHY:  they are asked from outside, over the network or over the SSH session the caller
+      holds, and never by an agent on the node. They recognise no protocol: the name to
+      present and the argv to run are handed in, declared by the transport's own package.
 HOW:  each question has two outcomes of its own and a third that is not an answer. Every
       failure to connect is a plain ``False``; the hop reading returns ``None`` when the
       question could not be put (SSH down, a tool missing from the image). The caller
@@ -73,8 +71,9 @@ async def tls_handshake_completes(
 def _command(name: str, argv: tuple[str, ...]) -> str:
     """The shell line that runs one declared argv inside one placed config's container.
 
-    The same ``docker compose exec -T`` shape ``edge.health.serving`` uses, for the same
-    reasons; each part is quoted because the line runs in a root shell on the node.
+    ``docker compose exec -T`` because the service name is the config's name and there is
+    no terminal on an SSH command channel. Each part is quoted because the line runs in a
+    root shell on the node.
     """
     quoted = " ".join(shlex.quote(part.format(name=name)) for part in argv)
     return f"cd {NODE_ROOT} && docker compose exec -T {shlex.quote(name)} {quoted}"
@@ -85,9 +84,8 @@ async def read_hop(
 ) -> HopReading | None:
     """One hop interface's aggregate reading, or ``None`` when it could not be taken.
 
-    Two commands, one per reading. Only standard output is collected, as in
-    ``edge.health.serving.ask``: standard error is where a daemon writes text that can
-    name a host.
+    Two commands, one per reading. Only standard output is collected: standard
+    error is where a daemon writes text that can name a host.
     """
     answers: list[ServingAnswer] = []
     for argv in (question.handshakes, question.transfer):

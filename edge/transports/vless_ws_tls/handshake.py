@@ -5,7 +5,7 @@ WHAT: the one name a TLS handshake against this transport's port presents, and w
 WHY:  an open port in front of a dead daemon is not healthy (M22).
       This node terminates TLS under its own domain, so a completed handshake under
       that name shows its proxy is alive.
-HOW:  pure; the watch performs the handshake, this package only says under which name.
+HOW:  pure; it says under which name a handshake is presented and performs none.
       Deliberately its own copy rather than shared with the other TLS-shaped packages:
       they agree on the shape today and nothing says they will tomorrow.
 """

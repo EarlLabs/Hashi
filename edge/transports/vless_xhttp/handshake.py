@@ -4,7 +4,7 @@ WHAT: the one name a TLS handshake against this transport's port presents, and w
       yes and a no on it establish.
 WHY:  an open port in front of a dead daemon is not healthy (M22).
       An XHTTP node fronts its decoy the same way a Reality one does.
-HOW:  pure; the watch performs the handshake, this package only says under which name.
+HOW:  pure; it says under which name a handshake is presented and performs none.
       Deliberately its own copy rather than shared with the other TLS-shaped packages:
       they agree on the shape today and nothing says they will tomorrow.
 """
