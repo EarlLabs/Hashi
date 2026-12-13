@@ -6,8 +6,8 @@
 Spawn each agent using the Agent tool. `subagent_type` = filename in `.claude/agents/` without `.md`.
 
 All inter-agent communication happens via files only:
-- `docs/tracker/{task-id}/status/`
-- `docs/tracker/{task-id}/tasks/`
+- `spec/tracker/{task-id}/status/`
+- `spec/tracker/{task-id}/tasks/`
 
 ---
 
@@ -16,12 +16,12 @@ All inter-agent communication happens via files only:
 1. Derive a short `task-id` slug from the epic (e.g., `epic-admin-panel`, `epic-feature-b-stats`).
 2. Create tracker directories:
 ```bash
-mkdir -p docs/tracker/{task-id}/status docs/tracker/{task-id}/tasks
+mkdir -p spec/tracker/{task-id}/status spec/tracker/{task-id}/tasks
 ```
 
 3. Create a brief `README.md` at the task root:
 ```bash
-cat > docs/tracker/{task-id}/README.md <<'EOF'
+cat > spec/tracker/{task-id}/README.md <<'EOF'
 # {task-id}
 
 **Type:** epic
@@ -67,8 +67,8 @@ Think like a senior architect:
 Form 3-6 targeted clarifying questions. Focus on things that would change the decomposition.
 Send questions via: scripts/notify.sh "Xavier — Epic Questions: <title>\n\n<numbered questions>\n\nReply when ready."
 
-Write questions to: docs/tracker/<task-id>/tasks/xavier-epic-questions-<task-id>.md
-Update: docs/tracker/<task-id>/status/architect-xavier.yml
+Write questions to: spec/tracker/<task-id>/tasks/xavier-epic-questions-<task-id>.md
+Update: spec/tracker/<task-id>/status/architect-xavier.yml
 ```
 
 **After Xavier returns: STOP the pipeline.**
@@ -101,9 +101,9 @@ For each task define:
 - Type — feature, bugfix, or refactor
 - Notes — scope hints, key files to touch, dependencies on previous tasks
 
-Write the full decomposition to: docs/tracker/<task-id>/tasks/xavier-epic-decomposition-<task-id>.md
+Write the full decomposition to: spec/tracker/<task-id>/tasks/xavier-epic-decomposition-<task-id>.md
 Send summary to the project owner via: scripts/notify.sh "Epic decomposition: <title>\n\n<numbered task list>\n\nDoes this look right? Should I adjust anything?"
-Update: docs/tracker/<task-id>/status/architect-xavier.yml
+Update: spec/tracker/<task-id>/status/architect-xavier.yml
 ```
 
 **After Xavier returns:** Show the decomposition in chat.

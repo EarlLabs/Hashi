@@ -32,7 +32,7 @@
  * --color-accent-700, which is the same slate blue as the primary "add user" button
  * and as the accent on the ordinary NOTE banner, so nothing about the colour said
  * "wrong" and the only signal a request had been refused was the wording. That was
- * an acceptance finding (docs/tracker/M8/acceptance-verdict.md), carried into M9
+ * an acceptance finding (spec/tracker/M8/acceptance-verdict.md), carried into M9
  * because M9 extends this palette across four more screens.
  *
  * Settled once, here, so every screen inherits it and no screen gets an error colour

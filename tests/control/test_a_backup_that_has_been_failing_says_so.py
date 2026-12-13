@@ -28,7 +28,7 @@ HOW:  the reader is driven against real files under ``tmp_path``; the wording is
       asserted in the infra zone, and that ``test_the_closed_key_set_is_what_this_reads``
       below pins the same fifteen names from this end. Nothing here reads
       ``scripts/``: the contract is the one written down in
-      ``docs/tracker/M28/step-notes.md``, not the other zone's source.
+      ``spec/tracker/M28/step-notes.md``, not the other zone's source.
 """
 
 import ast

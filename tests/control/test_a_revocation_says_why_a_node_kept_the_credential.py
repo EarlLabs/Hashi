@@ -12,7 +12,7 @@ WHY:  M16's review. A node that dials a hop and has no resolver cannot be render
 
       A node's own reason cannot simply be printed instead. A refusal's message can carry
       the upstream checker's output, and that output is known to quote the node's private
-      key (docs/tracker/M9/carry-over.md) — off the screen today only because a
+      key (spec/tracker/M9/carry-over.md) — off the screen today only because a
       300-character cut happens to fall short of it. So the banner is composed from each
       node's NAME and one fixed sentence per kind of failure, and nothing else; the tests
       below plant the node's real key where a message would carry it, and hunt for it.

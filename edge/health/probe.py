@@ -339,7 +339,7 @@ async def probe(
         # ``.json`` path. Latent only while the one live transport was an Xray one —
         # a WireGuard-family config is written ``.conf``, would never be found here,
         # and the node would be reported as permanently drifted. Carried over from M1
-        # (docs/tracker/M1/carry-over.md) and fixed here because M2 is what makes it
+        # (spec/tracker/M1/carry-over.md) and fixed here because M2 is what makes it
         # bite.
         remote = await connection.read_file(
             config_path_of(config_name, (transports or {}).get(config_name, config_name))

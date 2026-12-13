@@ -131,7 +131,7 @@ deliberate, single, architect-authorised act:
 Adding both to `edge/registry.py` is authorised **inside M1 item 1
 (`edge-transport-contract-vless-reality`) and only there** — architect decision,
 recorded in §7.2–§7.3 of
-`docs/tracker/product-owner-ohno-4/tasks/xavier-review-ohno-product-owner-ohno-4.md`.
+`spec/tracker/product-owner-ohno-4/tasks/xavier-review-ohno-product-owner-ohno-4.md`.
 This is the contract being completed for the first time, not widened to fit a
 special case, which is why it is not the failure the rule above describes.
 

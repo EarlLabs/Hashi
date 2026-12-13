@@ -179,7 +179,7 @@ TRANSPORT_ADDRESS_PER_USER = (
 # that completes and traffic that never moves. A table that states what a protocol IS
 # only has to be right about the protocol; the moment it tells the operator what to DO
 # it has to be right about the whole stack, and here it is not. The gap was background
-# in ``docs/tracker/M9/carry-over.md`` — no field of ``TransportMeta`` expressed it, so
+# in ``spec/tracker/M9/carry-over.md`` — no field of ``TransportMeta`` expressed it, so
 # the only way to show it was for `control` to recognise a protocol by name — AND M20
 # CLOSED IT the way that note said it had to be: an ``edge``-side declaration,
 # ``TransportMeta.retired``, measured twice on a live node. This sentence is unchanged by
@@ -1518,7 +1518,7 @@ async def drift_of(session: AsyncSession, node: Node) -> str:
     this node serving what I told it to", which M1 proved is the question that matters.
 
     NOT the same thing as the health probe's ``drifted``/``stale``, and the difference
-    is worth keeping straight (see ``docs/tracker/M1/step-notes.md``):
+    is worth keeping straight (see ``spec/tracker/M1/step-notes.md``):
 
     * this compares a fresh render against ``applied_digest`` — what WE last pushed.
       It needs no network, which is why it can sit on a screen that must paint

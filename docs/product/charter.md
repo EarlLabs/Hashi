@@ -344,7 +344,7 @@ this project has tracker files only, so there is no queue to pop).
 ## Defaults assumed
 
 - Branches `main` + `develop`
-- Tracker root `docs/tracker`, product root `docs/product`, specs `docs/specs`
+- Tracker root `spec/tracker`, product root `docs/product`, specs `docs/specs`
 - One e2e scenario per acceptance criterion; unit tests only for pure branchy logic
 - Agent reports, task files and commit messages in **English**; code and comments
   in English

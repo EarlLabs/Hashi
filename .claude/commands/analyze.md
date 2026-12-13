@@ -6,8 +6,8 @@
 Spawn each agent using the Agent tool. `subagent_type` = filename in `.claude/agents/` without `.md`.
 
 All inter-agent communication happens via files only:
-- `docs/tracker/{task-id}/status/`
-- `docs/tracker/{task-id}/tasks/`
+- `spec/tracker/{task-id}/status/`
+- `spec/tracker/{task-id}/tasks/`
 
 The output of this pipeline is one or more living specifications under `docs/specs/`,
 written by **Ada Lovelace** (`analyst-lovelace`) and reviewed by **Charles Xavier** (`architect-xavier`).
@@ -19,13 +19,13 @@ written by **Ada Lovelace** (`analyst-lovelace`) and reviewed by **Charles Xavie
 1. Derive a short `task-id` slug from the topic (e.g., `analyze-auth-otp`, `analyze-feature-b-logging`, `analyze-feature-a-setup`).
 2. Create tracker and analytics output directories:
 ```bash
-mkdir -p docs/tracker/{task-id}/status docs/tracker/{task-id}/tasks
+mkdir -p spec/tracker/{task-id}/status spec/tracker/{task-id}/tasks
 mkdir -p docs/specs/cross-cutting   # plus one directory per zone: `control`, `edge`, `infra`
 ```
 
 3. Create a brief `README.md` at the task root:
 ```bash
-cat > docs/tracker/{task-id}/README.md <<'EOF'
+cat > spec/tracker/{task-id}/README.md <<'EOF'
 # {task-id}
 
 **Type:** analysis
@@ -70,7 +70,7 @@ This is an /analyze pipeline. Determine:
 If the scope is clear — write the task file for Ada immediately.
 If the scope is ambiguous — form clarifying questions and send them via scripts/notify.sh.
 
-Your deliverable: docs/tracker/<task-id>/tasks/xavier-to-lovelace-<task-id>.md
+Your deliverable: spec/tracker/<task-id>/tasks/xavier-to-lovelace-<task-id>.md
 The task file must include:
 - Mode (A or B)
 - Platform(s) and domain(s)
@@ -78,7 +78,7 @@ The task file must include:
 - For UI features: candidate screen list with canonical ID suggestions
 - Out-of-scope list
 
-Also update: docs/tracker/<task-id>/status/architect-xavier.yml
+Also update: spec/tracker/<task-id>/status/architect-xavier.yml
 ```
 
 **If Xavier asks clarifying questions:** STOP the pipeline.
@@ -96,10 +96,10 @@ Wait for the project owner's reply, then re-spawn Xavier with answers.
 Spawn sub-agent `analyst-lovelace` with:
 ```
 task-id: <task-id>
-Read your assignment: docs/tracker/<task-id>/tasks/xavier-to-lovelace-<task-id>.md
+Read your assignment: spec/tracker/<task-id>/tasks/xavier-to-lovelace-<task-id>.md
 Create/update specifications in docs/specs/{platform}/{domain}/.
 For UI specs: maintain docs/specs/screen-registry.md and use canonical screen IDs in every flow.
-Update: docs/tracker/<task-id>/status/analyst-lovelace.yml
+Update: spec/tracker/<task-id>/status/analyst-lovelace.yml
 ```
 
 **If Ada sets status to `waiting_for_input`:** STOP the pipeline.
@@ -111,7 +111,7 @@ Wait for the project owner's reply, then re-spawn Ada with:
 task-id: <task-id>
 the project owner's answers: <the project owner's reply>
 Continue your specification work. Your questions are at:
-docs/tracker/<task-id>/tasks/lovelace-questions-<task-id>.md
+spec/tracker/<task-id>/tasks/lovelace-questions-<task-id>.md
 ```
 
 Wait for Ada to complete.
@@ -125,7 +125,7 @@ Spawn sub-agent `architect-xavier` with:
 task-id: <task-id>
 This is the review phase of an /analyze pipeline.
 Read Ada's specifications. Check which files she created/updated by reading:
-docs/tracker/<task-id>/status/analyst-lovelace.yml
+spec/tracker/<task-id>/status/analyst-lovelace.yml
 
 Review for:
 1. Completeness — every business rule has at least one acceptance criterion; every error path has a flow.
@@ -139,8 +139,8 @@ Review for:
    - Canonical IDs in the spec match docs/specs/screen-registry.md.
    - User flow Mermaid diagrams use canonical IDs as participant aliases.
 
-If issues found — write feedback to docs/tracker/<task-id>/tasks/xavier-review-lovelace-<task-id>.md
-Update: docs/tracker/<task-id>/status/architect-xavier.yml with verdict (approved | needs_revision).
+If issues found — write feedback to spec/tracker/<task-id>/tasks/xavier-review-lovelace-<task-id>.md
+Update: spec/tracker/<task-id>/status/architect-xavier.yml with verdict (approved | needs_revision).
 ```
 
 If Xavier finds issues → re-spawn Ada with feedback, then re-run Phase 3. Max **2 review rounds**;

@@ -6,7 +6,7 @@ Use `/abort` to abandon the current task and return to a clean state.
 
 ## Step 1 — Identify current state
 
-Check if there's an in-progress task in `docs/tracker/` status files.
+Check if there's an in-progress task in `spec/tracker/` status files.
 
 If **git workflow instructions** were provided (remote mode):
 ```bash

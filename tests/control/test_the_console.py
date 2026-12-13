@@ -490,7 +490,7 @@ async def test_an_incomplete_revocation_stays_on_screen(client, reality_params) 
 # --- Nodes (M9.1) -------------------------------------------------------------
 
 # Every console screen, fragment and dialog M9.1 adds. THE LIST IS THE TEST
-# (docs/tracker/M8/step-notes.md): a surface that is not on a list is a surface nothing
+# (spec/tracker/M8/step-notes.md): a surface that is not on a list is a surface nothing
 # walks, and the runtime half of this rule lives in
 # tests/e2e/control/test_the_panel_fetches_nothing_from_a_third_party.py.
 NODE_SURFACES = ("/panel/nodes", "/panel/nodes/table", "/panel/nodes/new")
@@ -981,7 +981,7 @@ async def test_no_probe_answer_says_anything_about_who_connected(
 # * ``services/console.py`` — where this console's standing sentences live, by the
 #   stronger rule that a screen's prose belongs in the service (``health_summary``, the
 #   Transports capability cells, the Settings footnotes, M10.4's three audit-screen
-#   sentences). ``docs/tracker/M10/step-notes.md`` records it as a gap in this scan; it
+#   sentences). ``spec/tracker/M10/step-notes.md`` records it as a gap in this scan; it
 #   is not one any more, and that entry is stale.
 # * ``panel/wording.py`` — M10.4's audit sentences, which are panel vocabulary
 #   rather than service prose: ``user <nick> added`` is rendered from a machine key and
@@ -990,7 +990,7 @@ async def test_no_probe_answer_says_anything_about_who_connected(
 # NOT ``panel/routes.py``, and that stays deliberate: this list must remain a list of
 # files whose literals are things a PERSON READS. Routes' literals are mostly template
 # paths, event names and form field names, and a scan that flagged those would be turned
-# off within a week — the failure mode ``docs/tracker/M9/fix-notes.md`` records for an
+# off within a week — the failure mode ``spec/tracker/M9/fix-notes.md`` records for an
 # instrument that cries wolf. A route composing a sentence is the thing to move into one
 # of the two files above, not the reason to widen this tuple.
 PANEL_PROSE_MODULES = (
@@ -3724,7 +3724,7 @@ async def a_node_holding_material(client, reality_params) -> str:
 async def every_console_surface(client, reality_params) -> list[str]:
     """Every console URL that renders markup, and the fleet it takes to reach them.
 
-    THE LIST IS THE TEST (docs/tracker/M8/step-notes.md), in the one shape that keeps
+    THE LIST IS THE TEST (spec/tracker/M8/step-notes.md), in the one shape that keeps
     it honest: TWO sweeps walk this list — the one that reads every surface for the word
     this product stopped using, and M9.4's, which reads every surface for key material — so a
     screen, fragment or dialog that is not here is walked by neither. A new one joins
@@ -4816,7 +4816,7 @@ SETTINGS_SURFACES = ("/panel/settings",)
 # without extending this mapping, and an existing one cannot quietly stop being
 # treated as a secret. Without that pin the sweep would be a hand-written list that
 # goes stale the first time the screen grows, which is the defect class
-# ``docs/tracker/M9/fix-notes.md`` names: an instrument trusted past what it proves.
+# ``spec/tracker/M9/fix-notes.md`` names: an instrument trusted past what it proves.
 SECRET_SETTINGS = {
     "HASHI_SECRET_KEY": "secret_key",
     "HASHI_OPERATOR_PASSWORD_HASH": "operator_password_hash",
@@ -4835,7 +4835,7 @@ SECRET_FRAGMENT = 8
 # already greps a response for that literal elsewhere
 # (``test_api_is_closed_to_anyone_without_a_session``), and a database error surfaced in
 # a banner would contain it, so the sweep would eventually fail reporting a leak of a
-# scheme every reader already knows. ``docs/tracker/M9/fix-notes.md`` records what
+# scheme every reader already knows. ``spec/tracker/M9/fix-notes.md`` records what
 # happens to an instrument that cries wolf. The cost is stated rather than hidden: a
 # leak of the scheme plus fewer than SECRET_FRAGMENT characters of what follows it is
 # not caught, which is the same trade the floor itself makes.
@@ -6434,7 +6434,7 @@ async def test_no_console_surface_says_friend_where_a_person_can_read_it(
 ) -> None:
     """The audit that goes with the one message, in this milestone's own shape.
 
-    THE LIST IS THE TEST (docs/tracker/M8/step-notes.md): every console screen,
+    THE LIST IS THE TEST (spec/tracker/M8/step-notes.md): every console screen,
     fragment and dialog is walked, and none of them may put the word this product
     stopped using in front of the operator. A new one joins ``every_console_surface``
     in the change that adds it — one list, walked by this sweep and by M9.4's hunt for

@@ -338,7 +338,7 @@ class _FakeNode:
 async def test_a_healthy_node_is_not_reported_as_drifted(transport_name: str) -> None:
     """Drift is read from the path the transport DECLARED, not from a default.
 
-    Carried over from M1 (docs/tracker/M1/carry-over.md) and fixed here because M2 is
+    Carried over from M1 (spec/tracker/M1/carry-over.md) and fixed here because M2 is
     what makes it bite: ``probe`` resolved the config with ``config_path``, whose
     default format is Xray JSON, so it looked for every transport's config at a
     ``.json`` path. Harmless while the only live transport was an Xray one — and the

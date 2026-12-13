@@ -195,7 +195,7 @@ shutdown. That is a field observation on a real Russian network.
 
 - **M31 and M24's acceptance** — the real-host re-walk ran on 2026-10-02; its two lows are
   fixed, and closing either milestone is the orchestrator's verdict, not yet recorded here.
-  What it was to see: `docs/tracker/M31/carry-over.md`, `docs/tracker/M24/carry-over.md`.
+  What it was to see: `spec/tracker/M31/carry-over.md`, `spec/tracker/M24/carry-over.md`.
 - **M26** — its loop ends with a walk that finds nothing blocking. The 2026-10-02 walk
   found M31's defects, so the M31 re-walk (also 2026-10-02) is the next walk of that loop.
   It reported two lows and nothing blocking that this plan has been told of; whether it
@@ -207,7 +207,7 @@ shutdown. That is a field observation on a real Russian network.
 - **M30** — wildcard issuance by the control plane. The owner approved the dependency in
   principle (2026-10-02) and has not chosen a provider. Not needed for C+E | L — see M30.
 - **M16.3** — seven resolver acceptance findings, recorded as carry-over
-  (`docs/tracker/M16/carry-over.md`), never dispatched.
+  (`spec/tracker/M16/carry-over.md`), never dispatched.
 
 The lesson that opened this plan still holds:
 

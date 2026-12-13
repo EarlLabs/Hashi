@@ -49,13 +49,13 @@ Two corollaries that are easy to get wrong:
 
 | Path | Class | What a rename may do to it |
 |---|---|---|
-| `docs/tracker/**` | **record** | nothing. Walks, acceptances, field proofs, outcomes, carry-overs and step notes are what an agent or the owner saw at the time. |
+| `spec/tracker/**` | **record** | nothing. Walks, acceptances, field proofs, outcomes, carry-overs and step notes are what an agent or the owner saw at the time. |
 | `docs/decisions.md` — existing rows | **record** | nothing. The file is **append-only**; new rows at the bottom, existing ones untouched, exactly as its own header says. |
-| `docs/PLAN.md` — every `## ✅` milestone | **record** | nothing. A completed milestone states what was found and what was shipped, in the words used then. |
-| `docs/PLAN.md` — `## Decisions needed from you` | **record** | nothing. It is a question list with the owner's dated answers under it; rewording an answer falsifies what they were asked. Its decision 9 of 2026-09-08 is the one M29 reverses — see below. |
-| `docs/PLAN.md` — `## Where the field run left the plan, 2026-09-09` | **record** | nothing. A dated retrospective. |
-| `docs/PLAN.md` — every `## →` (open) milestone, and `## What this plan does not cover` | living | reword. Both are statements about work not yet done. |
-| `docs/PLAN.md` — `## Where things stand` | living | reword. Classified here by the test, 2026-09-22: it says what is open *now* and is rewritten whenever that changes. See below. |
+| `spec/PLAN.md` — every `## ✅` milestone | **record** | nothing. A completed milestone states what was found and what was shipped, in the words used then. |
+| `spec/PLAN.md` — `## Decisions needed from you` | **record** | nothing. It is a question list with the owner's dated answers under it; rewording an answer falsifies what they were asked. Its decision 9 of 2026-09-08 is the one M29 reverses — see below. |
+| `spec/PLAN.md` — `## Where the field run left the plan, 2026-09-09` | **record** | nothing. A dated retrospective. |
+| `spec/PLAN.md` — every `## →` (open) milestone, and `## What this plan does not cover` | living | reword. Both are statements about work not yet done. |
+| `spec/PLAN.md` — `## Where things stand` | living | reword. Classified here by the test, 2026-09-22: it says what is open *now* and is rewritten whenever that changes. See below. |
 | `docs/product/charter.md` | living | reword, including the one-liner's *"~30–50 friends"* (owner-settled, 2026-09-22). The same sentence is copied into `project.json` and `deploy/warden/warden.py`; all three move together. |
 | `docs/deploy/runbook.md` | living | reword. It is followed at 3am; it must match the panel the operator is looking at. |
 | `docs/product/backlog.md` — everything above `## Журнал решений` | living | reword, ids included — they are the file's own *«изменяемое состояние»*. The one exception is an id that is also a heading in the frozen `research.md` §3; see below. Not on the owner's enumerated list; classified here by the test. |
@@ -69,7 +69,7 @@ Two corollaries that are easy to get wrong:
 
 ### The plan is half record and half living document, and not only at the ✅
 
-The obvious half of `docs/PLAN.md` is the finished milestones. The half that gets
+The obvious half of `spec/PLAN.md` is the finished milestones. The half that gets
 missed is the three sections after the last milestone: two of them are dated and
 are record, one is not and moves. The clearest illustration of why is decision 9
 of *Decisions needed from you*, answered by the owner on **2026-09-08** with
@@ -137,13 +137,13 @@ is the owner's, and it is open.
 
 ### The one conflict, recorded rather than resolved
 
-`docs/tracker/field-checklist.md` is 56 occurrences of *friend* inside a
+`spec/tracker/field-checklist.md` is 56 occurrences of *friend* inside a
 never-touched path, and it is not really a record: it is an instrument the owner
 carries to the two hosts and works through. The owner drew the line by **path**
-(`docs/tracker/**`), so the path wins and the checklist keeps the old word. The
+(`spec/tracker/**`), so the path wins and the checklist keeps the old word. The
 cost is real and is accepted knowingly: a checklist that says *friend* in front
 of a panel that says *user*. Closing it means promoting the checklist out of
-`docs/tracker/` into a living home, which is a decision for the owner and is not
+`spec/tracker/` into a living home, which is a decision for the owner and is not
 M29's to take on the way past.
 
 ---
@@ -152,8 +152,8 @@ M29's to take on the way past.
 
 It forbids **rewording, rewriting, deleting or re-dating what is already
 written**. It does not forbid a milestone from **adding its own new files** under
-`docs/tracker/<milestone>/` — walks, step notes, acceptance — because those are
-new record, not altered record. So a verification that `docs/tracker/**` is
+`spec/tracker/<milestone>/` — walks, step notes, acceptance — because those are
+new record, not altered record. So a verification that `spec/tracker/**` is
 untouched must look for *removed and changed lines*, not for a changed directory.
 The commands below do exactly that, which is why they are written out rather than
 left to whoever runs the check.
@@ -188,14 +188,14 @@ these from the repository root before opening a bulk-rename step for review.
 
 ```sh
 # 1. No line removed or changed in any record file. Both must print nothing.
-git diff <baseline> -- docs/tracker/ | grep -E '^-[^-]'
+git diff <baseline> -- spec/tracker/ | grep -E '^-[^-]'
 git diff <baseline> -- docs/decisions.md | grep -E '^-[^-]'
 
 # 2. The plan's record half is byte-identical. Must print nothing. The awk
 #    turns the accumulator ON at a record heading and OFF at the next `## ` of
 #    any kind, which is what lets one file be half record and half living.
 SLICE='/^## /{k = /^## ✅|^## Decisions needed from you|^## Where the field run left the plan/} k'
-diff <(git show <baseline>:docs/PLAN.md | awk "$SLICE") <(awk "$SLICE" docs/PLAN.md)
+diff <(git show <baseline>:spec/PLAN.md | awk "$SLICE") <(awk "$SLICE" spec/PLAN.md)
 
 # 3. The backlog's decision journal is byte-identical. Must print nothing. Same
 #    awk idiom, one heading, because the same file is half record and half not.
@@ -209,7 +209,7 @@ where the plan is a single file and only half of it may move: a diff of the file
 would be noise, since the open milestones are *supposed* to change, so the record
 half is sliced out of both revisions and compared on its own. Measured at M29's
 baseline, that half is 26 sections and 151 of the file's 212 occurrences of the
-old word — nearly three quarters of what a careless `sed` over `docs/PLAN.md`
+old word — nearly three quarters of what a careless `sed` over `spec/PLAN.md`
 would have changed.
 
 Check 3 is check 2 again on a second file that turned out to have the same shape,

@@ -36,7 +36,7 @@ never shared.
 ---
 ## Task ID and tracker directory
 Each request gets a short `task-id`. Everything about it lives under
-`docs/tracker/{task-id}/`:
+`spec/tracker/{task-id}/`:
 
 - `tasks/*.md` — specs, findings, handoffs between agents
 - `status/*.yml` — structured progress, one file per agent
@@ -65,7 +65,7 @@ This project has no Product Owner — the owner drives every task.
 
 ### Phase 1: Architecture & requirements (Xavier)
 1. The project owner submits a request.
-2. Xavier assigns a `task-id` and creates `docs/tracker/{task-id}/{status,tasks}/`.
+2. Xavier assigns a `task-id` and creates `spec/tracker/{task-id}/{status,tasks}/`.
 3. Xavier reads the context (`README.md`, `CLAUDE.md`, `control/AGENTS.md`, `edge/AGENTS.md`, `deploy/AGENTS.md`) and the rulebooks for the affected
    zones, and decides which zones are involved.
 4. Xavier asks clarifying questions — once, in one batch — and waits.
@@ -75,7 +75,7 @@ This project has no Product Owner — the owner drives every task.
 6. Xavier opens a security review of the design for Sherlock Holmes.
 
 ### Phase 2: Security review of the design (Sherlock Holmes)
-Findings written to `docs/tracker/{task-id}/tasks/holmes-to-xavier-{task-id}-findings.md`.
+Findings written to `spec/tracker/{task-id}/tasks/holmes-to-xavier-{task-id}-findings.md`.
 Critical findings go back to Phase 1 before decomposition starts.
 
 ### Phase 3: Decomposition (leads)
@@ -160,12 +160,12 @@ Durable: they outlive any `task-id` and are never deleted. A cancelled task stay
 with its reason — that is the record of a decision.
 
 ### Task files
-`docs/tracker/{task-id}/tasks/{from}-to-{to}-{task-id}.md`, with `-fix-`,
+`spec/tracker/{task-id}/tasks/{from}-to-{to}-{task-id}.md`, with `-fix-`,
 `-refactor-`, `-review`, `-findings` variants. They describe **what** and the
 acceptance criteria — never implementation code.
 
 ### Status files
-`docs/tracker/{task-id}/status/{agent-slug}.yml`:
+`spec/tracker/{task-id}/status/{agent-slug}.yml`:
 ```yaml
 agent: dev-anderson      # the FULL persona slug — same as the filename
 role: dev

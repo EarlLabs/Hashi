@@ -3,7 +3,7 @@
 WHAT: ``POST /api/nodes/{id}/apply`` against a node whose containers behave the way
       Compose really behaves, and ``GET /api/nodes/{id}/health`` against the state the
       field measurement found.
-WHY:  docs/tracker/M1/field-measurement.md. On a real node, a config was written 8m25s
+WHY:  spec/tracker/M1/field-measurement.md. On a real node, a config was written 8m25s
       AFTER the container meant to serve it started; the apply returned 200, the node
       was ``active``, and the health probe said ``reachable: true, healthy: true,
       drifted: []``. Every one of those was a true answer to a question that does not

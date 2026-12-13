@@ -19,7 +19,7 @@ HOW:  the operator's own surfaces. The panel where the claim is about the panel 
 
 Boundary: real control + postgres + caddy. NO NODE AND NO TUNNEL. That two addresses are
 configured is proven here; that both CARRY TRAFFIC is a field observation on real
-hardware (``docs/tracker/field-checklist.md``) and nothing in this file may be reported
+hardware (``spec/tracker/field-checklist.md``) and nothing in this file may be reported
 as covering it. Every push therefore fails and marks its node degraded, which is why each
 mutation below is followed by putting the node back into service.
 """

@@ -23,13 +23,13 @@ Find the most recent task with `status = review`:
  task:list
 ```
 
-Note the `task-id` and `pr_url`. Check `docs/tracker/{task-id}/status/` to identify which developers worked on this task (look for status files with `status: review` or `status: done`).
+Note the `task-id` and `pr_url`. Check `spec/tracker/{task-id}/status/` to identify which developers worked on this task (look for status files with `status: review` or `status: done`).
 
 ---
 
 ## Step 2 — Spawn developers to fix feedback
 
-Based on which developers have status files in `docs/tracker/{task-id}/status/`, determine who needs to apply fixes.
+Based on which developers have status files in `spec/tracker/{task-id}/status/`, determine who needs to apply fixes.
 
 Spawn each responsible developer using the Agent tool.
 

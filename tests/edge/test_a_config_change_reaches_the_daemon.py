@@ -3,7 +3,7 @@
 WHAT: that a transport's rendered config is part of its compose SERVICE DEFINITION,
       that ``loaded_digests`` reads back what a running container was created with,
       and that a probe calls a stale daemon stale instead of healthy.
-WHY:  measured on real hardware on 2026-09-09 (docs/tracker/M1/field-measurement.md):
+WHY:  measured on real hardware on 2026-09-09 (spec/tracker/M1/field-measurement.md):
       a config written 8m25s AFTER the container meant to serve it started, an apply
       that returned 200, a node reported ``active`` and a health probe reporting
       ``reachable: true, healthy: true, drifted: []``. Every one of those answers was

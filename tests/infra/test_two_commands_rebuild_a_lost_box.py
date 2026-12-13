@@ -10,7 +10,7 @@ WHY:  each assertion here is one of the hand steps of the 2026-10-13 rebuild, or
       a ufw that logs turned off, no second restore on a re-run, no account named after a
       dead box, no tunnel keys minted for a dead endpoint.
 HOW:  read, and where a piece can run without a host, run. The commands themselves were
-      walked end to end against a disposable Ubuntu container (docs/tracker/M36); a real
+      walked end to end against a disposable Ubuntu container (spec/tracker/M36); a real
       host, a real DNS change and a real CA are the owner's run and are not claimed here.
 """
 

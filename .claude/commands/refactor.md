@@ -12,10 +12,10 @@ the software does, it is not a refactor — run `/develop`. Say so and stop.
 
 ## Before you start
 
-1. Assign a `task-id` and create `docs/tracker/{task-id}/{status,tasks}/`.
+1. Assign a `task-id` and create `spec/tracker/{task-id}/{status,tasks}/`.
 2. Record the goal — refactors without a stated goal expand without limit:
 ```bash
-cat > docs/tracker/{task-id}/README.md <<'EOF'
+cat > spec/tracker/{task-id}/README.md <<'EOF'
 # {task-id}
 
 **Type:** refactor
@@ -40,7 +40,7 @@ Refactor request: <description>
 Define the boundary: which zone(s), which paths, what stays untouched.
 State how behaviour preservation will be proven.
 Write one spec per involved target:
-docs/tracker/<task-id>/tasks/xavier-to-<target>-refactor-<task-id>.md
+spec/tracker/<task-id>/tasks/xavier-to-<target>-refactor-<task-id>.md
 ```
 
 Prefer one zone at a time. A refactor touching every zone at once cannot be
@@ -52,7 +52,7 @@ reviewed, cannot be bisected, and cannot be safely reverted.
 
 ```
 task-id: <task-id>
-Refactor your task: docs/tracker/<task-id>/tasks/<from>-to-<dev>-refactor-<task-id>.md
+Refactor your task: spec/tracker/<task-id>/tasks/<from>-to-<dev>-refactor-<task-id>.md
 
 Behaviour must not change. Do not add features, do not fix unrelated bugs
 (report them instead), do not rename what the task did not ask you to rename.

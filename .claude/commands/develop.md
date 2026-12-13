@@ -7,8 +7,8 @@ Spawn each agent with the Agent tool; `subagent_type` = the filename in
 `.claude/agents/` without `.md`.
 
 All inter-agent communication happens through files:
-- `docs/tracker/{task-id}/tasks/`
-- `docs/tracker/{task-id}/status/`
+- `spec/tracker/{task-id}/tasks/`
+- `spec/tracker/{task-id}/status/`
 
 **Zone-driven.** This project's zones and their owners are in
 `.claude/workflow.md`. Spawn an agent only when its zone is actually involved —
@@ -22,11 +22,11 @@ a zone the feature does not touch gets no agent, no task file, no status file.
    `auth-refresh`).
 2. Create the tracker directories:
 ```bash
-mkdir -p docs/tracker/{task-id}/status docs/tracker/{task-id}/tasks
+mkdir -p spec/tracker/{task-id}/status spec/tracker/{task-id}/tasks
 ```
 3. Write the goal at the task root:
 ```bash
-cat > docs/tracker/{task-id}/README.md <<'EOF'
+cat > spec/tracker/{task-id}/README.md <<'EOF'
 # {task-id}
 
 **Type:** feature
@@ -77,13 +77,13 @@ Owner's answers: <reply>
 
 Write one spec per involved lead or direct-report developer, and the security
 review task for Sherlock Holmes. Name the zone in every spec.
-Tracker directory: docs/tracker/<task-id>/
+Tracker directory: spec/tracker/<task-id>/
 ```
 
 Xavier produces, for the involved zones only:
-- `docs/tracker/{task-id}/tasks/xavier-to-<target>-{task-id}.md`
-- `docs/tracker/{task-id}/tasks/xavier-to-holmes-{task-id}-review.md`
-- `docs/tracker/{task-id}/status/architect-xavier.yml`
+- `spec/tracker/{task-id}/tasks/xavier-to-<target>-{task-id}.md`
+- `spec/tracker/{task-id}/tasks/xavier-to-holmes-{task-id}-review.md`
+- `spec/tracker/{task-id}/status/architect-xavier.yml`
 
 ---
 
@@ -92,8 +92,8 @@ Xavier produces, for the involved zones only:
 Spawn `security-holmes`:
 ```
 task-id: <task-id>
-Review every spec in docs/tracker/<task-id>/tasks/.
-Write findings and update docs/tracker/<task-id>/status/security-holmes.yml.
+Review every spec in spec/tracker/<task-id>/tasks/.
+Write findings and update spec/tracker/<task-id>/status/security-holmes.yml.
 ```
 
 Critical findings → re-spawn `architect-xavier` with them, then re-run Phase 2.
@@ -105,8 +105,8 @@ Critical findings → re-spawn `architect-xavier` with them, then re-run Phase 2
 For **each** spec file addressed to a lead, spawn that lead simultaneously:
 ```
 task-id: <task-id>
-Read and decompose: docs/tracker/<task-id>/tasks/xavier-to-<lead>-<task-id>.md
-Create developer task files in docs/tracker/<task-id>/tasks/.
+Read and decompose: spec/tracker/<task-id>/tasks/xavier-to-<lead>-<task-id>.md
+Create developer task files in spec/tracker/<task-id>/tasks/.
 Developer scopes must not overlap in files.
 ```
 
@@ -117,11 +117,11 @@ developer. Wait for all leads before Phase 4.
 
 ## Phase 4 — Implementation (developers, in parallel)
 
-List the task files that now exist in `docs/tracker/{task-id}/tasks/` and
+List the task files that now exist in `spec/tracker/{task-id}/tasks/` and
 spawn **exactly** the developers addressed by them, simultaneously:
 ```
 task-id: <task-id>
-Implement your task: docs/tracker/<task-id>/tasks/<from>-to-<dev>-<task-id>.md
+Implement your task: spec/tracker/<task-id>/tasks/<from>-to-<dev>-<task-id>.md
 ```
 
 Wait until every spawned developer reports `status: review`. A developer at
@@ -147,7 +147,7 @@ rule:
   patch a developer's zone yourself (the skill's orchestrator) — that is how
   ownership, and the next agent's diff, get destroyed.
 - Findings and the round's `VERDICT:` line go to
-  `docs/tracker/<task-id>/tasks/<reviewer>-findings-<task-id>.md`, so a
+  `spec/tracker/<task-id>/tasks/<reviewer>-findings-<task-id>.md`, so a
   round ≥ 2 review can point at the exact file instead of re-deriving it.
 - The pipeline already has a lead and a Phase 6 security review — a stalled
   code-review round is reviewers arguing, not defects being found; the
@@ -161,9 +161,9 @@ Spawn `security-holmes`:
 ```
 task-id: <task-id>
 Review the implemented code against the design and your Phase 2 findings.
-Read: docs/tracker/<task-id>/tasks/holmes-to-xavier-<task-id>-findings.md
+Read: spec/tracker/<task-id>/tasks/holmes-to-xavier-<task-id>-findings.md
 Check each developer's surface audit against the diff.
-Update: docs/tracker/<task-id>/status/security-holmes.yml
+Update: spec/tracker/<task-id>/status/security-holmes.yml
 ```
 
 ---

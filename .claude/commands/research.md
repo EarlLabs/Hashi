@@ -6,8 +6,8 @@
 Spawn each agent using the Agent tool. `subagent_type` = filename in `.claude/agents/` without `.md`.
 
 All inter-agent communication happens via files only:
-- `docs/tracker/{task-id}/status/`
-- `docs/tracker/{task-id}/tasks/`
+- `spec/tracker/{task-id}/status/`
+- `spec/tracker/{task-id}/tasks/`
 
 ---
 
@@ -16,13 +16,13 @@ All inter-agent communication happens via files only:
 1. Derive a short `task-id` slug from the topic (e.g., `research-monetization`, `research-competitor-analysis`).
 2. Create tracker and research output directories:
 ```bash
-mkdir -p docs/tracker/{task-id}/status docs/tracker/{task-id}/tasks
+mkdir -p spec/tracker/{task-id}/status spec/tracker/{task-id}/tasks
 mkdir -p docs/research/{task-id}
 ```
 
 3. Create a brief `README.md` at the task root:
 ```bash
-cat > docs/tracker/{task-id}/README.md <<'EOF'
+cat > spec/tracker/{task-id}/README.md <<'EOF'
 # {task-id}
 
 **Type:** research
@@ -81,8 +81,8 @@ This is a /research pipeline. Analyze the topic.
 If the topic is clear — skip questions, write the research task for Curie immediately.
 If the topic is ambiguous — form clarifying questions and send them via scripts/notify.sh.
 
-Your deliverable: docs/tracker/<task-id>/tasks/xavier-to-curie-<task-id>.md
-Also update: docs/tracker/<task-id>/status/architect-xavier.yml
+Your deliverable: spec/tracker/<task-id>/tasks/xavier-to-curie-<task-id>.md
+Also update: spec/tracker/<task-id>/status/architect-xavier.yml
 ```
 
 **If Xavier asks clarifying questions:** STOP the pipeline.
@@ -100,10 +100,10 @@ Wait for the project owner's reply, then re-spawn Xavier with answers to finaliz
 Spawn sub-agent `researcher-curie` with:
 ```
 task-id: <task-id>
-Read your assignment: docs/tracker/<task-id>/tasks/xavier-to-curie-<task-id>.md
+Read your assignment: spec/tracker/<task-id>/tasks/xavier-to-curie-<task-id>.md
 Conduct research and write the report to: docs/research/<task-id>/research.md
 Any supplementary materials (tables, diagrams, appendices) also go into docs/research/<task-id>/
-Update: docs/tracker/<task-id>/status/researcher-curie.yml
+Update: spec/tracker/<task-id>/status/researcher-curie.yml
 ```
 
 Wait for Curie to complete.
@@ -118,8 +118,8 @@ task-id: <task-id>
 This is the review phase of a /research pipeline.
 Read Curie's research report at docs/research/<task-id>/research.md
 Review quality: sources, depth, actionability, completeness.
-If issues found — write feedback to docs/tracker/<task-id>/tasks/xavier-review-curie-<task-id>.md
-Update: docs/tracker/<task-id>/status/architect-xavier.yml with status and verdict.
+If issues found — write feedback to spec/tracker/<task-id>/tasks/xavier-review-curie-<task-id>.md
+Update: spec/tracker/<task-id>/status/architect-xavier.yml with status and verdict.
 ```
 
 If Xavier finds quality issues → re-spawn Curie with feedback, then re-run Phase 3.

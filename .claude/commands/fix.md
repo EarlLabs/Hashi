@@ -15,13 +15,13 @@ spanning zones is a feature wearing a disguise.
 
 `/fix <task-id> <bug description>`
 
-- **Existing `task-id`** → reuse `docs/tracker/{task-id}/`, so the fix sits
+- **Existing `task-id`** → reuse `spec/tracker/{task-id}/`, so the fix sits
   next to the work that introduced it.
 - **New bug** → assign a slug, create
-  `docs/tracker/{task-id}/{status,tasks}/`, and write the reproduction at the
+  `spec/tracker/{task-id}/{status,tasks}/`, and write the reproduction at the
   task root:
 ```bash
-cat > docs/tracker/{task-id}/README.md <<'EOF'
+cat > spec/tracker/{task-id}/README.md <<'EOF'
 # {task-id}
 
 **Type:** fix
@@ -43,10 +43,10 @@ Spawn `architect-xavier`:
 task-id: <task-id>
 Bug: <description + reproduction>
 
-Read docs/tracker/<task-id>/ for existing context.
+Read spec/tracker/<task-id>/ for existing context.
 Assign this bug to exactly ONE zone. Do not propose the fix — assign ownership
 and state the expected behaviour.
-Write: docs/tracker/<task-id>/tasks/xavier-to-<target>-fix-<task-id>.md
+Write: spec/tracker/<task-id>/tasks/xavier-to-<target>-fix-<task-id>.md
 ```
 
 If Xavier reports the defect spans zones → stop, tell the owner, suggest
@@ -60,7 +60,7 @@ Zone with a lead: spawn the lead to write the single developer task, then the
 developer. Zone without: spawn the developer directly.
 ```
 task-id: <task-id>
-Fix your task: docs/tracker/<task-id>/tasks/<from>-to-<dev>-fix-<task-id>.md
+Fix your task: spec/tracker/<task-id>/tasks/<from>-to-<dev>-fix-<task-id>.md
 
 Reproduce the bug first, then fix it. A fix you cannot show failing before and
 passing after is not a verified fix.
