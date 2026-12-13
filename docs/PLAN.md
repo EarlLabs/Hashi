@@ -4658,7 +4658,27 @@ panel, one for the first hop, a sensible node account, "only two commands and DN
 **Not covered, and never claimed:** that a tunnel carries traffic from Russia (a field
 observation), and a public CA issuing for the real name (the stand uses `localhost`).
 
-## → M35 — Russian destinations bypass the tunnel on the user's device, by rules the subscription delivers · asked for by the owner 2026-10-03 · PROPOSED · **DEFERRED by the owner 2026-10-03** (not now; the owner's phone uses a hand-added V2Box rule meanwhile)
+## → M35 — Russian destinations bypass the tunnel on the user's device, by rules the subscription delivers · asked for by the owner 2026-10-03 · PROPOSED · **DEFERRED by the owner 2026-10-03** (not now; the owner's phone uses a hand-added V2Box rule meanwhile) · **UNFROZEN by the owner 2026-12-13**, delivery shape decided the same day
+
+**Decided by the owner on 2026-12-13: how the link reaches each app.** This replaces
+the open question "find out per app what each accepts" with a shape. The research
+still decides which apps and formats make the list.
+- **One link per user, as now.** An app that fetches it directly gets exactly what it
+  gets today, the plain list, so no existing user sees a change. A **browser** that
+  opens the same link gets a page.
+- **The page has a button per supported app, and each app comes in two versions:**
+  **plain**, today's content with no rules, and **with routing rules**, Russian
+  destinations direct on the device. A button imports through the app's own scheme
+  (`happ://…`, `sing-box://import-remote-profile?url=…`, `v2rayng://install-config?url=…`)
+  or downloads the file in that app's format. Candidate formats: the plain `vless://`
+  list, Happ's routing profile, sing-box JSON, Xray JSON, Clash/mihomo YAML.
+- **No new public surface.** The page is served by the existing delivery endpoint,
+  under the same token, already reachable from Russia.
+- **Security, as settled by the owner.** The link is a bearer credential, and the
+  protection is keeping it private, as today. **Nothing records when, how often or
+  from where a link or its page was opened**: no "last seen", no address. The page
+  loads nothing from any other host and sends `Referrer-Policy: no-referrer` and
+  `Cache-Control: no-store`. Access logging stays off on the whole delivery path.
 
 **Found on 2026-10-03, on the owner's phone, right after the fresh install.** With M34 on,
 the Ozon, hh and Gosuslugi apps still said "you are using a VPN". The cause is the
@@ -4699,7 +4719,23 @@ M34's rows.
   is exactly what these services demand. It is visible to the user's ISP **without the
   tunnel**, so the switch says so. Nothing is logged, as in M34.
 
+### M35.1 — Research: which apps the users actually run, and for each its import scheme and the rule format it accepts, measured on a real device
+### M35.2 — (edge) One renderer per chosen format, each in a plain and a with-rules version; the rules come from the M34 lists and configuration, never a country in code
+### M35.3 — (control) The delivery endpoint serves the page to a browser and today's plain list to everything else; the page is hardened (no external assets, no referrer, no store)
+### M35.4 — (control) Each button's URL: one per format and variant, under the same token, with no new public route
+### M35.5 — AmneziaWG files: `AllowedIPs` without Russian networks at a measured size, or the app's own split tunnelling documented
+### M35.6 — Stand scenarios: browser gets the page, an app gets the old list, every button imports, the failure the owner hit stays fixed
+
+**E2E:** new scenarios under `tests/e2e/control/` (names fixed when M35.6 is
+written): a browser user agent gets the page, an app user agent gets today's list
+byte for byte, every format and variant parses, and the page references no other
+host.
+
 **Done when**
+- [ ] Opening the link in a browser shows the page. An app fetching the same link gets the same content it got before this milestone.
+- [ ] Every app on the page offers a plain and a with-rules version, and both import in that app.
+- [ ] The page loads nothing from any other host, sends no referrer and is not cached.
+- [ ] Nothing in any log, table or panel records when or from where a link or its page was opened.
 - [ ] A fresh user imports only the subscription link into each supported app. Ozon, hh
       and Gosuslugi open without a VPN warning, and `ifconfig.me` shows the leaf.
 - [ ] An app that cannot take rules still works as before, through M34.
