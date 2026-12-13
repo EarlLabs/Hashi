@@ -356,6 +356,15 @@ def test_the_operator_is_told_the_pair_must_be_readable_by_the_container() -> No
     )
 
 
+# Caddy's TLS listener on a deployed host — M45. The one published mapping in the panel
+# overlays whose host half carries a DEFAULT rather than a ``:?`` guard. The guard rule
+# exists so that an unset bind address cannot publish the CONSOLE on every interface; this
+# is the delivery endpoint, which faces the world by design, and its default is the
+# ``"443:443"`` it replaced — so a ``.env`` that predates the variable keeps the shape it
+# had. Set, it moves the listener to loopback for a host whose entry node holds 443.
+TLS_LISTENER = "${HASHI_PUBLIC_TLS_PUBLISH:-443}:443"
+
+
 def split_mapping(mapping: str) -> list[str]:
     """Split ``bind:host:container`` on colons that are not inside a ``${…}``.
 
@@ -414,6 +423,10 @@ def test_the_console_is_published_on_an_address_and_never_on_everything(
         fields = split_mapping(str(mapping))
         if len(fields) == 2 and fields[0] in delivery:
             continue
+        # Caddy's TLS listener since M45: its host half is a variable defaulting to 443.
+        # Held to its exact shape by ``test_the_tls_listener_defaults_to_the_line_it_replaced``.
+        if str(mapping) == TLS_LISTENER:
+            continue
         assert len(fields) == 3, (
             f"the mapping {mapping!r} names no bind address, so it publishes on every "
             "interface this host has — including the public one"
@@ -438,7 +451,43 @@ def test_the_deployed_overlay_fails_loudly_on_a_missing_value(overlay: pathlib.P
     for line in overlay.read_text().splitlines():
         if line.lstrip().startswith("#"):
             continue
+        # The one mapping allowed a default, and only in exactly this spelling — see
+        # ``TLS_LISTENER``. A second defaulted variable on this line, or anywhere else
+        # in these files, is still caught.
+        if line.strip() == f'- "{TLS_LISTENER}"':
+            continue
         without_escapes = line.replace("$$", "")
         if "${" in without_escapes and ":?" not in without_escapes:
             bad.append(line.strip())
     assert bad == [], f"interpolations without a :? guard: {bad}"
+
+
+def test_the_tls_listener_defaults_to_the_line_it_replaced() -> None:
+    """M45: Caddy's 443 can move to loopback, and does nothing of the kind unless told.
+
+    Unset, the mapping is ``443:443`` — every deployed host and every restored ``.env``
+    keeps the publication it had. Set to ``127.0.0.1:<port>``, Caddy's TLS listener is on
+    loopback and an entry node on the same host can hold 443 with this as its decoy. The
+    container side is 443 either way, which is what keeps the Caddyfile untouched.
+    """
+    ports = [str(mapping) for mapping in load(PUBLIC)["services"]["caddy"]["ports"]]
+    assert TLS_LISTENER in ports, f"Caddy's TLS listener is not published as expected: {ports}"
+    assert "443:443" not in ports, "the old literal mapping is back beside the variable one"
+    assert not any(
+        TLS_LISTENER in str(mapping)
+        for name in (TUNNEL, BASE)
+        for mapping in (load(name)["services"].get("caddy") or {}).get("ports", [])
+    ), "the TLS listener is published by a second file"
+
+    host_half, container = split_mapping(TLS_LISTENER)
+    default = host_half.removeprefix("${HASHI_PUBLIC_TLS_PUBLISH:-").removesuffix("}")
+    assert (default, container) == ("443", "443")
+
+
+def test_the_operator_is_told_to_put_the_tls_listener_on_loopback() -> None:
+    """A bare port there publishes Caddy on every interface on a second TLS port."""
+    guidance = (DEPLOY.parent / ".env.example").read_text()
+    assert re.search(r"^# HASHI_PUBLIC_TLS_PUBLISH=127\.0\.0\.1:\d+$", guidance, re.M), (
+        ".env.example no longer shows the loopback form of HASHI_PUBLIC_TLS_PUBLISH"
+    )
+    assert "Always with\n# `127.0.0.1:` in front" in guidance

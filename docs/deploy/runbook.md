@@ -189,7 +189,7 @@ step.
 | Machines | Arrangement | Who answers a user's refresh | Where `HASHI_SECRET_KEY` lives | Who holds TCP 443 |
 |---|---|---|---|---|
 | 1 | **C+E+L** — one box, no hop | the control plane, on `HASHI_PUBLIC_HOST` | on that box | the control plane's Caddy, so a user-facing transport goes on another port |
-| 2 | **C+E \| L** — control plane on the entry | the control plane, on `HASHI_PUBLIC_HOST` — which is the entry's own box | on the entry | the control plane's Caddy, on the entry |
+| 2 | **C+E \| L** — control plane on the entry | the control plane, on `HASHI_PUBLIC_HOST` — which is the entry's own box | on the entry | the control plane's Caddy, on the entry — or the entry's XHTTP route, with that Caddy behind it (*The entry holds 443*, below) |
 | 2 | **C+L \| E** — control plane on the leaf | the control plane; **and** the entry, for its own users, once it is a delivery host (*Which host answers a refresh*, below) | abroad, with the leaf | the control plane's Caddy on C+L; on E, the delivery listener once it is one |
 | 3 | **C \| E \| L** | as for C+L \| E | on C | as for C+L \| E |
 
@@ -1652,6 +1652,42 @@ never dials a hop leaves it empty: its lookups and its exit already leave from t
 place, and its configuration does not change.
 
 ---
+
+## The entry holds 443
+
+For the arrangements where the control plane runs on the entry's own box — **C+E | L**
+and **C+E+L** in the table under *Where the three roles go*. The entry's one user-facing way in becomes a
+`vless-xhttp` route on **443**, and Caddy — the delivery endpoint and its redirect — moves
+behind it. The route is Reality outside: every connection it does not authenticate (a
+browser, a prober, a client with an old key) is relayed, unterminated, to the decoy its
+row names, and here the decoy is Caddy itself on loopback. So `https://<HASHI_PUBLIC_HOST>`
+still answers on 443 from outside, with the same certificate, and the decoy is a site
+whose name and address really belong together.
+
+The console is not on 443 in this shape and nothing here moves it: it stays on
+`HASHI_PRIVATE_PORT`, published on the tunnel address and on loopback exactly as before.
+
+**The switch, in this order.** Between steps 2 and 3 nothing answers on 443 — the
+delivery endpoint is unreachable for that minute, and the console is not affected.
+
+1. Pick a loopback port from this project's block that nothing on the box uses, and put it
+   in `.env`: `HASHI_PUBLIC_TLS_PUBLISH=127.0.0.1:<port>`. Always with `127.0.0.1:` in
+   front — a bare port publishes Caddy on every address, on a second TLS port.
+2. `make up-panel` (or `make up-panel-over-ssh`, whichever this box was brought up with).
+   Caddy now listens on `127.0.0.1:<port>` and 443 is free.
+3. In the panel, on the entry: enable **vless-xhttp** with port `443`, decoy host
+   `127.0.0.1`, decoy port `<port>`, and as server names `HASHI_PUBLIC_HOST` (any other
+   name Caddy serves on that listener may follow it). **Apply.** The keys, the short id
+   and the path are minted by the panel.
+4. Check from outside: the delivery address opens in a browser; a user's link, refreshed,
+   carries the new route; an Xray-based client connects through it.
+
+**Undoing it** is the same three moves backwards: remove the `vless-xhttp` row (or move
+its port) and apply, comment `HASHI_PUBLIC_TLS_PUBLISH` out, `make up-panel`.
+
+**Which clients can use it.** XHTTP needs an Xray-based client — Happ, V2Box, Streisand,
+v2rayNG, and the Mac's `vpnon`. sing-box does not speak it, so neither does any app built
+on it (v2RAGE among them); keep a Reality route in the links until those users have moved.
 
 ## Sites that only open from Russia (direct sites)
 
