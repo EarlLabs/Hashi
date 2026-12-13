@@ -193,6 +193,17 @@ class Node(Base, TimestampMixin):
     # same address as ``resolver`` (``edge.direct.direct_resolver_problem``).
     direct_resolver: Mapped[str | None] = mapped_column(String(255), nullable=True)
 
+    # A PRIVATE node: when set, the one user who is granted anything on this node's rows.
+    # NULL is the fleet's ordinary node, granted to everyone. Enforced where credentials
+    # are minted (``users.grant_link_on``) rather than where subscriptions are rendered,
+    # because a subscription renders from credentials: a user who holds nothing on a node
+    # can neither see it in their list nor be accepted by it, so one check covers both.
+    # RESTRICT rather than SET NULL: users are revoked, never deleted, and if one ever were,
+    # silently turning their private node public would hand it to everybody.
+    owner_user_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="RESTRICT"), nullable=True, index=True
+    )
+
     # Indexed: every subscription render filters nodes by state, and that is the one
     # query that must stay fast when a node has just been blocked and every user is
     # refreshing at once.

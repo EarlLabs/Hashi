@@ -381,6 +381,20 @@ class NodeRow:
     # M34: the direct-sites switch, as a sentence, and ``None`` while it is off — which is
     # every node until its owner turns it on, so an untouched fleet's screen is unchanged.
     direct: str | None = None
+    # The one user a private node is granted to, as a sentence; ``None`` for everyone's.
+    owner: str | None = None
+
+
+async def owner_note(session: AsyncSession, node: Node) -> str | None:
+    """The Nodes screen's line for a private node, or ``None`` for everyone's."""
+    if node.owner_user_id is None:
+        return None
+    owner = await session.get(User, node.owner_user_id)
+    nickname = owner.nickname if owner is not None else "an unknown user"
+    return (
+        f"private: only {nickname} receives this node — it is in nobody else's link "
+        f"and accepts nobody else once applied."
+    )
 
 
 def direct_note(node: Node) -> str | None:
@@ -1928,6 +1942,7 @@ async def node_rows(session: AsyncSession, settings: Settings) -> list[NodeRow]:
             probe=probe_note(node),
             delivery=delivery_note(node, settings),
             direct=direct_note(node),
+            owner=await owner_note(session, node),
             transports=tuple(
                 TransportChip(
                     name=placed_as(row.transport_name, row.config_name),

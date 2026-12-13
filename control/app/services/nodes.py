@@ -450,6 +450,79 @@ async def create_node(
     return node
 
 
+# Said where a private node would become a hop's far end — from either side.
+PRIVATE_NODE_IS_NO_EXIT = (
+    "{name} belongs to one user, so it cannot be a hop's far end: everyone on the entry "
+    "would leave through it. Make it everyone's first, or keep it private and direct."
+)
+OWNER_INACTIVE = "that user is revoked or does not exist, so a node cannot be given to them"
+
+
+async def set_owner(session: AsyncSession, *, node_id: str, owner_user_id: str | None) -> Node:
+    """Give a node to one user (``owner_user_id``) or back to everyone (``None``).
+
+    The record and the credentials change here, in one transaction; the HOST changes at
+    the operator's next apply, exactly as with every other node setting. Concretely:
+
+    * everyone else's credentials on this node's rows are deleted, so the node leaves
+      their subscription now and leaves the node's own config at the next apply;
+    * if the node is serving, whoever may now hold it (the owner, or every active user)
+      is granted on its user-facing rows, so the change needs no unrelated event to show.
+
+    Refused while the node is a hop's far end, for ``PRIVATE_NODE_IS_NO_EXIT``'s reason.
+    Setting the value the node already holds changes nothing and records nothing.
+    """
+    # Deferred for the cycle ``apply`` names: ``users`` imports this module.
+    from control.app.models import Credential, User  # noqa: PLC0415
+    from control.app.services import users  # noqa: PLC0415
+
+    owner_user_id = owner_user_id or None
+    node = await _node_to_write(session, node_id, "owner_user_id")
+    if node.owner_user_id == owner_user_id:
+        return node
+
+    owner = None
+    if owner_user_id is not None:
+        owner = await session.get(User, owner_user_id)
+        if owner is None or not owner.is_active:
+            raise DomainError(OWNER_INACTIVE)
+        leaf_end = await session.scalar(
+            select(NodeTransport.id)
+            .where(NodeTransport.node_id == node.id)
+            .where(NodeTransport.purpose == TransportPurpose.RELAY_LEAF)
+            .limit(1)
+        )
+        if leaf_end is not None:
+            raise DomainError(PRIVATE_NODE_IS_NO_EXIT.format(name=node.name))
+
+        others = await session.execute(
+            select(Credential)
+            .join(NodeTransport, Credential.node_transport_id == NodeTransport.id)
+            .where(NodeTransport.node_id == node.id)
+            .where(Credential.user_id != owner_user_id)
+        )
+        for credential in others.scalars().unique():
+            await session.delete(credential)
+
+    node.owner_user_id = owner_user_id
+    await session.flush()
+
+    rows = [row for row in await serving_transports(session) if row.node_id == node.id]
+    if rows:
+        for user in [owner] if owner is not None else await users.list_users(session):
+            if user.is_active:
+                await users.grant_on(session, user, rows)
+
+    audit.record(
+        session,
+        AuditAction.NODE_OWNER_SET,
+        first_label=node.name,
+        second_label=owner.nickname if owner is not None else "everyone",
+    )
+    await session.commit()
+    return node
+
+
 async def set_resolver(session: AsyncSession, *, node_id: str, resolver: str) -> Node:
     """Name the resolver a node's lookups are sent to through its hop — after registration.
 
