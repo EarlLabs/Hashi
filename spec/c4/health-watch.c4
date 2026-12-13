@@ -7,7 +7,9 @@
 //       said so; every entry user was exiting through one surviving UDP flow. These
 //       views are what M43 promises to change, drawn before any of it is built.
 // HOW:  steps carry HW-<n> rule IDs (each one a test that will exist); a red
-//       `❓ Q-<n>` step is a case nobody has decided yet. ADR: spec/decisions/0001.
+//       `❓ Q-<n>` step is a case nobody has decided yet. The owner answered Q-1..Q-10
+//       on 2026-12-14; each answer is drawn where its question was. ADRs:
+//       spec/decisions/0001 (the vantage point), 0002 (the prober), 0003 (alert egress).
 
 views {
 
@@ -20,13 +22,13 @@ views {
       notes 'HW-1: every address, port, interval and threshold comes from a node record or configuration; nothing is hardcoded.'
     }
     alt {
-      when 'the node is retired' {
-        hashi.controlPlane.services.healthWatch -> hashi.controlPlane.services.healthWatch 'skips it: a retired node is never dialled · HW-10'
-      }
-      when 'the node is a draft, or degraded' {
-        hashi.controlPlane.services.healthWatch -> hashi.controlPlane.services.healthWatch '❓ Q-1. Is a draft or degraded node watched and paged about? And when a node leaves the watched states while it is down, does the owner hear anything?' {
-          color red
+      when 'the node is a draft, or retired' {
+        hashi.controlPlane.services.healthWatch -> hashi.controlPlane.services.healthWatch 'skips it: only active and degraded nodes are watched; a draft or retired node is never dialled · HW-10' {
+          notes 'HW-10 (the owner, 2026-12-14, Q-1): the watch dials active and degraded nodes only.'
         }
+      }
+      when 'the node left the watched states while it was down (made a draft, or retired)' {
+        hashi.controlPlane.services.healthWatch -> hashi.controlPlane.services.healthWatch 'stops watching it and sends nothing · HW-25'
       }
     }
 
@@ -41,25 +43,23 @@ views {
       }
     }
 
-    hashi.controlPlane.services.healthWatch -> hashi.controlPlane.services.healthWatch '❓ Q-2. Where does the in-protocol client run: Xray and AmneziaWG added to the control image, or a separate client container on the panel host? Either adds a dependency.' {
-      color red
+    hashi.controlPlane.services.healthWatch -> hashi.prober 'inside level: asks the prober, over the local docker network, for a tunnel through each enabled transport · HW-26' {
+      notes 'HW-26 (the owner, 2026-12-14, Q-2; ADR 0002): the in-tunnel client runs in the separate prober container, with Xray and amneziawg-go. The control container gets no NET_ADMIN and no client binaries.'
     }
-    hashi.controlPlane.services.healthWatch -> hashi.entryNode 'inside level: opens a tunnel through each enabled transport with the probe\'s own credential · HW-4'
+    hashi.prober -> hashi.entryNode 'opens the tunnel with the probe\'s own credential, fetches the configured URL · HW-4'
     hashi.entryNode -> hashi.leafNode 'the probe\'s traffic crosses the hop'
-    hashi.leafNode -> hashi.controlPlane.services.healthWatch 'the known URL answers; the exit address is checked · HW-4' {
-      notes 'HW-4: an in-protocol fetch that fails while the plain level passed is reported as a failure INSIDE the protocol, not at the address.'
-    }
-    hashi.controlPlane.services.healthWatch -> hashi.controlPlane.services.healthWatch '❓ Q-3. Which URL is fetched, and which exit address counts as right: the exit node\'s record address, or a separately configured one?' {
-      color red
+    hashi.leafNode -> hashi.prober 'the URL answers, from the exit address'
+    hashi.prober -> hashi.controlPlane.services.healthWatch 'the fetch result and the exit address it saw · HW-4' {
+      notes 'HW-4: an in-protocol fetch that fails while the plain level passed is reported as a failure INSIDE the protocol, not at the address. The URL is configuration (Q-3).'
     }
     alt {
-      when 'the fetch works but the traffic left from the wrong address' {
-        hashi.controlPlane.services.healthWatch -> hashi.controlPlane.services.healthWatch 'inside-level failure: the tunnel carries traffic, but not out of the node it should · HW-5'
+      when 'the fetch works but the exit address is not the exit node\'s record address' {
+        hashi.controlPlane.services.healthWatch -> hashi.controlPlane.services.healthWatch 'inside-level failure: the tunnel carries traffic, but not out of the node it should · HW-5' {
+          notes 'HW-5 (the owner, 2026-12-14, Q-3): the expected exit address is the exit node\'s record address: for an entry, its hop\'s leaf; for a leaf, itself.'
+        }
       }
       when 'the node has not yet been applied with the probe\'s credential (the first pass after M43 ships)' {
-        hashi.controlPlane.services.healthWatch -> hashi.controlPlane.services.healthWatch '❓ Q-4. Every inside check fails until each node is applied once. Page the owner about every node, or say "apply this node to start the inside check"?' {
-          color red
-        }
+        hashi.controlPlane.services.healthWatch -> hashi.controlPlane.services.healthWatch 'the inside check counts as could not ask (HW-9) and sends no alert; the panel says "apply this node to start the in-tunnel check" · HW-27'
       }
     }
 
@@ -129,14 +129,10 @@ views {
         hashi.controlPlane.services.healthWatch -> hashi.database 'starts as not yet known; becoming up from there is silent, becoming down alerts · HW-18'
       }
       when 'a down node starts failing a second check' {
-        hashi.controlPlane.services.healthWatch -> hashi.database '❓ Q-5. Is the state per node (one down message, later failures on a down node say nothing) or per check (one message per check)?' {
-          color red
-        }
+        hashi.controlPlane.services.healthWatch -> hashi.database 'state is per node: it stays down, no new message; the current failing checks are updated for the panel · HW-28'
       }
-      when 'every node in the fleet fails in the same pass' {
-        hashi.controlPlane.services.healthWatch -> hashi.controlPlane.services.healthWatch '❓ Q-6. The panel host may have lost its own network, or the fetched URL is down. One message per node, or one message saying the watch cannot see out?' {
-          color red
-        }
+      when 'every node in the fleet fails in the same pass (the panel host lost its own network, or the URL is down)' {
+        hashi.controlPlane.services.healthWatch -> hashi.database 'no special case: each node goes down on its own, one message per node · HW-29'
       }
     }
     alt {
@@ -144,43 +140,47 @@ views {
         hashi.controlPlane.services.healthWatch -> hashi.database 'reads the persisted state back; nothing already announced is announced again · HW-17'
       }
       when 'the watch itself stops (the control plane is down, or the loop died)' {
-        hashi.controlPlane.services.healthWatch -> owner '❓ Q-7. Nothing alerts at all. Accept that for this milestone, or should something outside the panel host notice the silence?' {
-          color red
-        }
+        hashi.controlPlane.services.healthWatch -> owner 'nothing alerts: the watch going silent is not alerted on, accepted by the owner for this milestone (2026-12-14, Q-7)'
       }
     }
   }
 
   dynamic view hw4 {
     title 'W-4. The owner hears about it in Telegram'
-    description 'M43.3. Each change of state is exactly one message, over a path that must not depend on the node that failed.'
+    description 'M43.3. Each change of state is exactly one message. The bot sends it, through its own egress first and a second egress through a different leaf second, so the alert does not depend on the node that failed (ADR 0003).'
     variant sequence
 
-    hashi.controlPlane.services.healthWatch -> hashi.database 'a node changed state (W-3) · HW-19' {
+    hashi.controlPlane.services.healthWatch -> hashi.database 'a node changed state (W-3): records an alert for it, carrying the node\'s latest state · HW-19' {
       notes 'HW-19: each change of state produces exactly one message, never a repeat every interval.'
     }
-    hashi.controlPlane.services.healthWatch -> telegram '❓ Q-8. Which path carries the alert? Today the bot\'s only way out is its egress tunnel through one leaf (M40), which may be the leaf that is down. Options: the bot\'s egress as is; a second egress through another leaf and fail over; send directly from the panel host only when the egress is down; send through the entry\'s own tunnel to a healthy leaf.' {
-      color red
+    hashi.bot -> hashi.database 'picks up the node\'s undelivered alert'
+    hashi.bot -> hashi.botEgress 'sends it through its own egress first · HW-30' {
+      notes 'HW-30 (the owner, 2026-12-14, Q-8; ADR 0003): the bot tries its own egress, then the second alert egress; the alert is "not delivered" only when both fail. The bot sends because it alone holds the bot token and the first egress.'
+    }
+    hashi.botEgress -> telegram 'sendMessage, through the bot egress\'s leaf'
+    alt {
+      when 'the bot egress fails (its leaf may be the node that is down)' {
+        hashi.bot -> hashi.alertEgress 'sends it again through the second egress, via a different leaf or the entry\'s XHTTP route · HW-30'
+        hashi.alertEgress -> telegram 'sendMessage'
+      }
     }
     alt {
       when 'the node went down' {
-        telegram -> owner 'one message: which node, which check, and whether it failed at the address or inside the protocol · HW-20'
+        telegram -> owner 'one message: the node\'s name, which check, and whether it failed at the address or inside the protocol · HW-20'
       }
       when 'the node came back' {
-        telegram -> owner 'one message: which node recovered · HW-21'
+        telegram -> owner 'one message: the node\'s name, recovered · HW-21'
       }
     }
-    hashi.controlPlane.services.healthWatch -> hashi.controlPlane.services.healthWatch 'the message, like every row and log line of the watch, names no user, no credential and no destination · HW-22'
-    hashi.controlPlane.services.healthWatch -> owner '❓ Q-9. May the message carry the node\'s address and port, given Telegram\'s servers would then hold the fleet\'s addresses, or only its name?' {
-      color red
+    hashi.bot -> hashi.bot 'the message carries the node\'s name only, never its address or port · HW-31' {
+      notes 'HW-31 (the owner, 2026-12-14, Q-9). HW-22: like every row and log line of the watch, it names no user, no credential and no destination.'
     }
+    hashi.bot -> hashi.database 'marks the alert delivered; the panel stops saying "not delivered" · HW-23'
     alt {
-      when 'no path works: no bot is configured, Telegram is unreachable, or it refuses the message' {
-        hashi.controlPlane.services.healthWatch -> hashi.database 'records the alert as not delivered, to be shown in the panel (W-5) · HW-23'
-      }
-      when 'Telegram times out, answers 429 or 5xx, or the node recovers before its down message got through' {
-        hashi.controlPlane.services.healthWatch -> telegram '❓ Q-10. Retry, for how long, and at what risk of a duplicate when a timed-out send had in fact landed? Send both messages, or only the latest state? How long does the panel keep saying "not delivered"?' {
-          color red
+      when 'both egresses fail, or no bot is configured' {
+        hashi.bot -> hashi.database 'records the alert as not delivered, shown in the panel (W-5) until a send for that node succeeds · HW-23'
+        hashi.controlPlane.services.healthWatch -> hashi.database 'on each later pass the alert stays pending, carrying only the node\'s latest state · HW-32' {
+          notes 'HW-32 (the owner, 2026-12-14, Q-10): a failed send is retried on later passes with the node\'s latest state only. A node that recovered before its down message landed gets no stale down message: the retry says it is up. A send that timed out but had in fact landed can reach the owner twice; the retry accepts that.'
         }
       }
     }
@@ -194,10 +194,13 @@ views {
     owner -> hashi.controlPlane.panel.nodesScreen 'GET /panel/nodes'
     owner -> hashi.controlPlane.panel.nodesScreen 'the rows refresh: GET /panel/nodes/table'
     hashi.controlPlane.panel.nodesScreen -> hashi.database 'reads each node\'s health state'
-    hashi.controlPlane.panel.nodesScreen -> owner 'each node: up, down or not yet known; the last check time; the failing check and its level · HW-24'
+    hashi.controlPlane.panel.nodesScreen -> owner 'each node: up, down or not yet known; the last check time; the checks failing now, and their level · HW-24'
     alt {
       when 'an alert about this node could not be delivered' {
-        hashi.controlPlane.panel.nodesScreen -> owner 'says so beside the node, with the state it was about · HW-23'
+        hashi.controlPlane.panel.nodesScreen -> owner 'says "not delivered" beside the node, until a send for that node succeeds · HW-23'
+      }
+      when 'the node has not yet been applied with the probe\'s credential' {
+        hashi.controlPlane.panel.nodesScreen -> owner '"apply this node to start the in-tunnel check" · HW-27'
       }
     }
   }

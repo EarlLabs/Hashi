@@ -1,5 +1,5 @@
 # 0001 — Node health is probed by the control plane, from the panel host, at two levels
-Status: proposed with the M43 draft · 2026-12-14
+Status: accepted · 2026-12-14 (the M43 draft, with the owner's answers)
 
 Context: on 2026-12-13 `leaf-ams` was unreachable from Russia as a whole IP, and nobody
 knew until the owner found it by hand. Every entry user was exiting through one
@@ -24,9 +24,10 @@ were rejected because on 2026-12-13 the ports answered while the tunnels died se
 after connecting.
 
 Consequence: the watch only sees what the panel host can reach. When the panel host
-loses its own network, the whole fleet looks down from there (scenario W-3, Q-6), and
-when the control plane stops, nothing alerts at all (Q-7). The inside check needs
-protocol clients next to the control plane (Q-2), and it needs a credential on every
-node that no user holds and no subscription carries (rules HW-11 to HW-13). How the
-alert gets out when the down leaf is the one carrying the bot's traffic is still open
-(Q-8, step M43.3).
+loses its own network, the whole fleet looks down from there, and the owner chose no
+special case for that: one message per node (rule HW-29). When the control plane stops,
+nothing alerts at all; the owner accepted that for this milestone (2026-12-14). The
+inside check needs protocol clients next to the control plane (ADR 0002), and it needs
+a credential on every node that no user holds and no subscription carries (rules HW-11
+to HW-13). The alert leaves through two egresses so that a down leaf cannot silence it
+(ADR 0003).

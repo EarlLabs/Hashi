@@ -66,6 +66,20 @@ model {
       metadata { path 'control/app/botmain.py' }
     }
 
+    botEgress = container 'Bot egress' {
+      description 'The bot\'s own way out (M40): an AmneziaWG client to one leaf, whose network namespace the bot shares'
+      metadata { path 'deploy/egress' }
+    }
+
+    alertEgress = container 'Second alert egress' {
+      description 'M43: a second way out for alerts only, through a different leaf than the bot egress, or through the entry\'s XHTTP route'
+    }
+
+    prober = container 'Prober' {
+      description 'M43: the in-tunnel client (Xray, amneziawg-go) on the panel host, driven by the control plane over the local docker network. The control container holds no client binaries and no NET_ADMIN'
+      metadata { path 'deploy/prober' }
+    }
+
     edge = container 'edge' {
       description 'Pure config-rendering library: no I/O, no clock, no randomness'
       metadata { path 'edge' }
@@ -102,7 +116,13 @@ model {
   hashi.controlPlane -> hashi.entryNode 'applies configs over SSH'
   hashi.controlPlane -> hashi.leafNode 'applies configs over SSH'
   hashi.bot -> hashi.database 'reads and writes'
-  hashi.bot -> telegram 'polls'
+  hashi.bot -> hashi.botEgress 'sends everything through'
+  hashi.botEgress -> telegram 'polls, through a leaf'
+  hashi.bot -> hashi.alertEgress 'sends an alert through, when the bot egress fails'
+  hashi.alertEgress -> telegram 'delivers alerts'
+  hashi.controlPlane -> hashi.prober 'drives the in-tunnel checks'
+  hashi.prober -> hashi.entryNode 'opens tunnels as the probe'
+  hashi.prober -> hashi.leafNode 'opens tunnels as the probe'
   owner -> telegram 'talks to the bot'
   user -> hashi.entryNode 'connects through'
   hashi.entryNode -> hashi.leafNode 'obfuscated hop'
