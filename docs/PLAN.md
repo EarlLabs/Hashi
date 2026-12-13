@@ -3929,6 +3929,7 @@ entry.
 - The hop's credential is in no user's subscription and in no user count.
 - On the real fleet, the entry exits through a TCP hop to a leaf reachable from Russia, and the old AmneziaWG flow is gone. This is the owner-gated cut-over, reported from the real hosts.
 - No port, address or decoy is hardcoded, and nothing logs who went through the hop.
+- Before the cut-over, the TCP hop and the AmneziaWG hop are measured side by side on the real hosts: throughput, connection setup time, and the leaf's CPU under load. The numbers are reported to the owner, who decides with them. (The owner asked on 2026-12-13 whether speed drops. Expected: a small loss, with the leaf's CPU as the real limit, since `leaf-ams2` has 1 CPU, and UDP apps such as calls doing worse over TCP. That is an estimate until measured.)
 
 acceptance: yes
 The owner's scenario: on a stand with an entry and a leaf, the owner creates a hop
