@@ -1,8 +1,7 @@
 # WHAT: the prober image — the in-tunnel client of the node health watch (M43.1, ADR 0002).
-# WHY:  the control plane must hold no client binary and no NET_ADMIN, so the Xray and
-#       AmneziaWG clients run here, in a container of their own, driven over the local docker
-#       network. A bug in either client reaches this container and nothing it holds: no
-#       secret key, no SSH key, no token.
+# WHY:  ADR 0002. The Xray and AmneziaWG clients run in a container of their own, so a bug
+#       in either reaches this container and what it holds, which is no secret key, no SSH
+#       key and no token.
 # HOW:  the base IS the fleet's pinned AmneziaWG image (edge/bootstrap/node_stack.py
 #       AMNEZIAWG_IMAGE), so ``awg-quick``, ``ip`` and the userspace daemon are the ones the
 #       nodes run. The Xray binary is copied out of the fleet's pinned Xray image

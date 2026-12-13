@@ -2,12 +2,11 @@
 
 WHAT: a small HTTP service that answers ``POST /tunnel`` with ``{"fetched", "exit_address"}``
       for one tunnel at a time, and ``GET /healthz``. It is the in-tunnel half of the node
-      health watch; the control plane's side of the same contract is
+      health watch; the other side of the same contract is
       ``control/app/services/prober.py``.
 WHY:  ADR 0002. The protocol clients (Xray, amneziawg-go) and the NET_ADMIN they need run in
-      this container so that a bug in one of them cannot reach the control plane's secret
-      key, the nodes' SSH keys or the users' tokens. The control plane holds no client
-      binary; it sends this service a client entry and reads back two facts.
+      this container, so a bug in one of them reaches only what this container holds. It
+      takes a client entry in and gives two facts back.
 HOW:  two formats, named by the value of ``edge.registry.SubscriptionFormat``:
 
       * ``v1-uri-list`` — one ``vless://`` URI. Turned into an Xray client config with a
@@ -22,11 +21,11 @@ HOW:  two formats, named by the value of ``edge.registry.SubscriptionFormat``:
       THREE ANSWERS. ``fetched: true`` and ``fetched: false`` are only given once the tunnel
       was up and a fetch went through it, or failed through it. Anything this container
       itself could not do first (resolve the fetch name, bring an interface up, install the
-      route, start Xray) is a 503 and says nothing about the node.
+      route, start Xray) is a 503, which says only that this container could not try.
 
       The exit address is the body of the fetched URL, which is expected to be a plain
-      address. A body that is not one leaves ``exit_address`` null, and the control plane
-      reads that as "could not tell", not as a failure.
+      address. A body that is not one leaves ``exit_address`` null while ``fetched`` stays
+      true: the fetch worked and nothing can be said about the address.
 
       NOTHING IS LOGGED. The request carries a credential and a destination, the child
       processes are started with their output discarded, Xray's own log is off in the
@@ -73,8 +72,8 @@ class NotAsked(Exception):
 
     The third answer. A local DNS lookup, an interface that would not come up, a route
     that would not install, an Xray that never listened: each says nothing about the node,
-    and answering ``fetched: false`` for it would page the owner about a healthy one. It is
-    answered with a 503, which the control plane reads as "could not ask".
+    and ``fetched: false`` would claim the tunnel was tried and failed. It is answered with
+    a 503.
     """
 
 
@@ -325,7 +324,9 @@ def through_awg(config_text: str, url: str, *, timeout: float) -> tuple[bool, st
         )
         return body is not None, exit_address_of(body)
     finally:
-        _quiet("awg-quick", "down", path, timeout=30)
+        # A teardown that hangs must not replace the answer already worked out above.
+        with contextlib.suppress(subprocess.TimeoutExpired):
+            _quiet("awg-quick", "down", path, timeout=30)
         shutil.rmtree(workdir, ignore_errors=True)
 
 
@@ -345,7 +346,7 @@ def open_tunnel(request: dict, *, timeout: float) -> dict:
 
 # --- the service ---------------------------------------------------------------------------
 
-# One tunnel at a time: they share a routing table and a CPU, and the watch is not in a hurry.
+# One tunnel at a time: they share a routing table and a CPU.
 _ONE_AT_A_TIME = threading.Lock()
 
 
