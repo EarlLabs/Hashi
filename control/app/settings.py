@@ -189,9 +189,9 @@ class Settings(BaseSettings):
     # port may take before it counts as no answer.
     health_connect_timeout: float = Field(default=5.0, gt=0)
     # ``health_hop_max_handshake_age``: how old the newest handshake on an entry's hop
-    # interface may be before the hop is called dead. The hop keeps a 25-second keepalive,
-    # so a live one handshakes about every two minutes; the default allows two missed
-    # rounds on top.
+    # interface may be before the hop is called dead. A tunnel renews its session about
+    # every two minutes while it carries anything, so five minutes tolerates two missed
+    # renewals before one idle gap reads as a dead hop.
     health_hop_max_handshake_age: float = Field(default=300.0, gt=0)
     # ``prober_url``: where the prober container answers on the local docker network (ADR
     # 0002). Unset means no prober is configured, and every inside-level check then says it
@@ -200,8 +200,10 @@ class Settings(BaseSettings):
     # a default, because a default would be an address this project chose for the fleet.
     prober_url: str | None = None
     probe_fetch_url: str | None = None
-    # ``prober_timeout``: seconds the prober gets for one tunnel (connect, fetch, answer).
-    prober_timeout: float = Field(default=30.0, gt=0)
+    # ``prober_timeout``: seconds the prober gets for one tunnel. Longer than the prober's
+    # worst chain of steps (start the client, then fetch through it, at 15 seconds each by
+    # default), so a slow dead tunnel is answered and not cut off here.
+    prober_timeout: float = Field(default=60.0, gt=0)
 
     # How long the audit trail keeps an entry, in days. Thirty rather than ninety or
     # forever: what the trail answers — did I do this, what did I change before it

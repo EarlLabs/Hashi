@@ -27,15 +27,11 @@ HOW:  everything is read from the node records: the address, the enabled user-fa
       logged or sent. The ``transport`` on a result is the row's own config name, a label
       the operator chose for a node's configuration, not a destination.
 
-      HOW THIS RELATES TO ``services/health.py``, decided here because the spec left it to
-      this step: that module answers "does this node's data plane match what an apply would
-      push" over one SSH session, and re-measures a standing FINDING on a node. This one
-      answers "can the panel host reach the node and does a tunnel through it carry
-      traffic", from outside. Different questions with different vantage points, so the
-      watch does NOT call ``check_node`` and does not write ``last_probe_*`` (the finding
-      column is the operator's reading of the apply-side probe and a watch result written
-      there would make the Nodes screen say two things in one place). The remeasure loop
-      stays as it is; whether the schedule step retires it is that step's call.
+      RELATION TO ``services/health.py``, decided here because the spec left it to this step:
+      the watch does NOT call ``check_node`` and writes none of ``last_probe_*``. That
+      column holds the operator's reading of the apply-side probe, and a watch result
+      written there would make the Nodes screen say two things in one place. The remeasure
+      loop is left as it is; whether the schedule step retires it is that step's call.
 """
 
 import asyncio
@@ -43,7 +39,6 @@ import dataclasses
 import datetime
 import enum
 import ipaddress
-import logging
 from collections.abc import Sequence
 
 from sqlalchemy import select
@@ -57,8 +52,6 @@ from control.app.settings import Settings
 from edge.bootstrap import NodeConnection, NodeUnreachable
 from edge.health import reach
 from edge.registry import HopReading, Layer4, SubscriptionFormat, TransportMeta, discover, profile
-
-logger = logging.getLogger(__name__)
 
 # HW-10: the watch dials these and no others. A draft was never put in service and a
 # retired node's host is usually gone; dialling either would page about a node nobody
@@ -181,6 +174,7 @@ async def _expected_exit(session: AsyncSession, node: Node) -> str | None:
     result = await session.execute(
         select(NodeTransport)
         .where(NodeTransport.node_id == node.id)
+        .where(NodeTransport.enabled.is_(True))
         .where(NodeTransport.purpose == TransportPurpose.RELAY_ENTRY)
         .order_by(NodeTransport.config_name)
     )
@@ -297,6 +291,7 @@ async def _same_host(exit_address: str, record_address: str) -> bool | None:
 async def _plain_and_inside(
     node: Node,
     row: _Row,
+    tunnel_lock: asyncio.Lock,
     *,
     settings: Settings,
     prober: Prober | None,
@@ -343,7 +338,10 @@ async def _plain_and_inside(
         add(Check.TUNNEL, Level.INSIDE, Outcome.UNKNOWN, row.tunnel)
         return results
     assert prober is not None and expected_exit is not None  # a request implies both
-    answer = await prober.tunnel(row.tunnel)
+    # One tunnel at a time: the prober serves them one at a time, and the wait in its queue
+    # would otherwise count against this request's timeout and read as "could not ask".
+    async with tunnel_lock:
+        answer = await prober.tunnel(row.tunnel)
     if answer is None:
         add(Check.TUNNEL, Level.INSIDE, Outcome.UNKNOWN, Reason.PROBER_UNAVAILABLE)
     elif not answer.fetched:
@@ -486,6 +484,7 @@ async def run_node_checks(
     hop_name = end.config_name if end is not None else None
     hop_meta = discover().get(end.transport_name) if end is not None else None
 
+    tunnel_lock = asyncio.Lock()
     gathered = await asyncio.gather(
         _ssh_and_hop(
             node,
@@ -497,7 +496,12 @@ async def run_node_checks(
         ),
         *(
             _plain_and_inside(
-                node, row, settings=settings, prober=prober, expected_exit=expected_exit
+                node,
+                row,
+                tunnel_lock,
+                settings=settings,
+                prober=prober,
+                expected_exit=expected_exit,
             )
             for row in rows
         ),
