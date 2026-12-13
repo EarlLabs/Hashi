@@ -6,7 +6,7 @@ WHAT: everything `control` does with the lists that decide which destinations an
       own two lists, each node's switch, ``direct_routes_for`` (what ``apply`` hands a
       splitting transport), the lookup ("where would this go?") and what the Routing screen
       shows.
-WHY:  the owner's shape, settled 2026-10-03 (docs/PLAN.md, M34): the control plane fetches
+WHY:  the owner's shape, settled 2026-10-03 (spec/PLAN.md, M34): the control plane fetches
       and the node never does; a list that cannot be fetched leaves the last good version in
       force; a change that trips a bound waits for the owner with its diff; *never direct*
       beats everything. Each of those is a rule about DATA the control database holds, so

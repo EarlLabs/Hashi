@@ -13,6 +13,13 @@
 # three. A change touching only unzoned files runs `verify_all`.
 version: 1
 
+# The installed plugin, pinned. ADDED 2026-12-13, at the move to aikit 0.8.0. The skills
+# find aikit's binaries through a cache glob over ~/.claude/plugins/cache, and on this
+# machine that directory holds only 0.6.0 and 0.7.0 — the session's 0.8.0 is installed
+# under ~/.claude-veripack — so the glob resolved to the wrong release and every binary
+# call would have run 0.7.0's code. Update this path on the next plugin upgrade.
+plugin_root: /Users/earl/.claude-veripack/plugins/cache/aikit/aikit/0.8.0
+
 # Every document in this repository — the charter, the plan, the runbook, the
 # research — is written in English, so aikit's owner-facing output is too. This
 # key controls ONLY what is written for a human; model-facing instructions are
@@ -20,7 +27,13 @@ version: 1
 language: en
 
 plan:
-  path: docs/PLAN.md
+  # Moved and split 2026-12-13, on the owner's instruction: spec/PLAN.md is an index
+  # (preamble, general rules, one line per milestone) and each milestone is its own
+  # file under `milestones`, closed and dropped ones under `milestones/done/`. The
+  # markers below match INSIDE each milestone file exactly as they matched inside the
+  # single 6,600-line docs/PLAN.md, whose text the split did not change.
+  path: spec/PLAN.md
+  milestones: spec/milestones
   # The plan is prose a person reads, so aikit matches its words rather than
   # imposing a schema. These are aikit's own shape, chosen deliberately on
   # 2026-09-08: the plan that existed at init time used `## M1 —` headings with
@@ -42,10 +55,12 @@ plan:
     "yes": "yes"
     "no": "no"
 
-# Per-milestone artefacts. Same root the fleet's own workflow already uses
-# (`.claude/workflow.md`, "Task ID and tracker directory") — committed, never
-# deleted, not after completion and not after a cancellation.
-tracker: docs/tracker
+# Per-milestone artefacts — step notes, review rounds, verdicts, spec drafts —
+# committed, never deleted, not after completion and not after a cancellation. Moved
+# from docs/tracker on 2026-12-13. The Hub tracker service and the warden agent it
+# pinged are retired (the owner, 2026-12-13): these files ARE the project's record of
+# what happened now, not a mirror of one kept elsewhere.
+tracker: spec/tracker
 # Screenshots and tree dumps. Gitignored: they swell the repository and leave
 # nothing readable in the history.
 evidence: .acceptance
@@ -102,10 +117,14 @@ review:
   # CLAUDE.md, the zone rulebooks and docs/decisions.md, which aikit's cannot know
   # about.
   reviewer: reviewer-strict
-  # No `model:` block. Every agent inherits the model the run is already using.
-  # The reviewer is the gate and the whole claim of this pipeline is that nothing
-  # passes on the author's own word — so if spend ever needs trimming, move the
-  # implementer first and treat lowering the reviewer as a decision to revisit.
+  # No `model:` block here and no `models:` block below: every role runs on aikit's
+  # shipped tier (its docs/models.md) — reviewer, spec-writer and security-hunter on
+  # top, implementer, acceptance and security-refuter on middle. (Corrected
+  # 2026-12-13: this said every agent inherits the session's model, which stopped
+  # being true with aikit 0.8.0.) The reviewer is the gate and the whole claim of
+  # this pipeline is that nothing passes on the author's own word — so if spend ever
+  # needs trimming, move the implementer first and treat lowering the reviewer as a
+  # decision to revisit.
   rounds:
     develop: 3
     fix: 2
@@ -229,9 +248,10 @@ security:
   # that are written down in one page; white would let it read its way to a
   # conclusion instead of proving one, and the proof is the whole product here.
   box: gray
-  # Required for gray, and DRAFT until the owner approves it — its own STATUS line
-  # says so. The rule the plugin enforces: a finding that leans on an unapproved
-  # premise is a ranked line for the owner, not something that gets to block.
+  # Required for gray. APPROVED by the owner on 2026-10-03 — its own STATUS line says
+  # so. (Corrected 2026-12-13: this said DRAFT.) The rule the plugin enforces still
+  # matters for any premise added later: a finding that leans on an unapproved premise
+  # is a ranked line for the owner, not something that gets to block.
   threat_model: docs/security/threat-model.md
   # NO `scan:` KEY, deliberately. gitleaks, osv-scanner and semgrep are none of
   # them installed here, and adding one is an architect decision (CLAUDE.md), not
@@ -324,12 +344,57 @@ security:
   # on a file nobody edited, `verdict tree --show` names it before anything is added.
   tripwire_ignore: []
 
+# The spec — `/aikit:spec`. ADDED 2026-12-13, with the move to aikit 0.8.0. Each
+# milestone's scenarios are drawn as LikeC4 dynamic views BEFORE it is built, frozen
+# while it is built, and reconciled with the code once after its last step. The owner
+# reads diagrams instead of code; `bin/spec check` keeps them honest mechanically.
+#
+# NOT in any verify command, deliberately: mid-milestone the code and the approved
+# scenarios disagree by design, and a verify that failed on that would block every step.
+spec:
+  c4: spec/c4
+  # Pinned and fetched by npx: this project has no package.json, and adding one for a
+  # dev tool would put a node toolchain in a Python repository. Pinned because the
+  # check reads `likec4 export json`, and an unpinned CLI changes that shape under it.
+  likec4: "npx -y likec4@1.61.1"
+  contract:
+    # Generated from the code by `make spec-contract`, committed. The running app keeps
+    # openapi_url OFF (a public schema is reconnaissance); the generator builds the
+    # same schema in-process and writes it to the file. Without a contract the check
+    # cannot tell a scenario that names a route nobody built.
+    source: generated
+    file: spec/contract/openapi.json
+    cmd: "make spec-contract"
+  decisions: spec/decisions
+  # Rule-ID prefixes, one per feature of the open milestones, in the owner's execution
+  # order: XE = XHTTP entry (M45), HW = node health watch (M43), PN = private nodes
+  # (M44), MT = panel behind mTLS (M48), PM = panel map redesign (M49), HT = entry hop
+  # over TCP (M47), RR = routing rules in the link (M35), LL = link limits (M46).
+  # A rule whose prefix is NOT listed here is invisible to the check — a new feature
+  # adds its prefix to this list in the same commit as its first scenario. None of
+  # these collide with an ID already in the tests (NET- is taken, which is why the
+  # health watch is HW).
+  prefixes: ["XE", "HW", "PN", "MT", "PM", "HT", "RR", "LL"]
+  # Python test names cannot hold a hyphen, so a rule's ID goes first in the test's
+  # docstring: `"""HW-3: a node down for two probes alerts once."""`. The check reads
+  # every line of these files, so the docstring is enough.
+  tests: ["tests/**/test_*.py"]
+  strict: false
+  # BOTH auto, the owner's choice on 2026-12-13: the run stays as autonomous as it
+  # was before diagrams existed. The orchestrator approves each draft itself and
+  # records it in spec/tracker/<milestone>/spec-draft.md; the owner reads draft
+  # against final afterwards, in spec-review.md, when they choose to.
+  gates:
+    draft: auto
+    final: auto
+
 git:
-  # `develop`, not `main`. The fleet's iron rule (.claude/workflow.md): all PRs
-  # target develop, and agents never push, merge or open a PR against main.
-  main: develop
+  # `main`, the only long-lived branch since 2026-12-13 — `develop` was retired on
+  # the owner's instruction. PRs target main; no agent pushes to it or merges into
+  # it (.claude/git-workflow.md): the owner merges.
+  main: main
   branch_prefix: "task/"
-  # The credential lives in deploy/warden/.env as GH_TOKEN and is wired into git
-  # and `gh` at boot — no agent ever reads it. An empty GH_TOKEN is a supported
-  # mode: the project stays local-only and reports changed files instead.
+  # Git and `gh` use the machine's own configured credential — no agent ever reads
+  # a token. When pushing does not work, the run stays local-only and reports the
+  # changed files instead of a PR.
   pr: true

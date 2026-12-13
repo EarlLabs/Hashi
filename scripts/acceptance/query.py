@@ -7,7 +7,7 @@ WHAT: one ``SELECT`` against the disposable e2e stack, printed as rows an agent
 WHY:  without this, the finding class **works, but lies** cannot be told apart
       from **works**. The panel said the user was revoked and the row still
       carries the credential; the button said "applied" and the node's digest
-      never moved — that last one is exactly M1 in ``docs/PLAN.md``, a bug whose
+      never moved — that last one is exactly M1 in ``spec/PLAN.md``, a bug whose
       whole failure mode was "the screen looked right". An acceptance agent with
       no database access can only believe the screen, which is the one thing that
       did not need checking.

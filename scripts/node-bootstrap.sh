@@ -93,7 +93,7 @@
 #      system log, into kern.log and into the kernel journal. Nothing done here reaches any
 #      of those. Switching logging off BEFORE the firewall comes up is the real protection,
 #      and it only protects a host that had not yet logged; a host that already did needs
-#      an operator, not a script (docs/tracker/M11/field-inventory.md).
+#      an operator, not a script (spec/tracker/M11/field-inventory.md).
 #   D. IT NEVER CLOSES ANYTHING. Runs are additive by design: a port opened by an earlier
 #      run stays open when a later run omits it, and a management port detected once keeps
 #      its rule. A script that withdrew rules could withdraw the one carrying the session
@@ -688,7 +688,7 @@ fi
 # journal each hold a copy, and no cleanup here reaches all four. That is why the ordering
 # above is the real protection and this is only the obvious sweep: a host that never logs
 # has nothing to purge from anywhere. A host that already did needs the operator, not a
-# script (docs/tracker/M11/field-inventory.md).
+# script (spec/tracker/M11/field-inventory.md).
 as_root sh -c 'rm -f /var/log/ufw.log /var/log/ufw.log.*'
 
 # READ BACK BEFORE THE CLAIM, AND BEFORE THE FIREWALL COMES UP — M26's first acceptance

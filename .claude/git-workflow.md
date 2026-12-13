@@ -12,9 +12,11 @@ HOW:  read by the orchestrator before Phase 9 of any pipeline, and by any agent
 
 ## Iron rules (no exceptions)
 
-1. **Never push, merge or open a PR targeting `main`.**
+1. **Never push to `main` and never merge into it.** Every change reaches `main`
+   through a PR, and the owner merges it. (`main` is the only long-lived branch
+   since 2026-12-13: `develop` was retired on the owner's instruction.)
 2. **Never run `git revert`**, in any branch.
-3. **All PRs target `develop`.**
+3. **All PRs target `main`.**
 4. **Merge conflicts are never auto-resolved and never reverted.** Report through
    `scripts/notify.sh` and stop.
 5. **Never `git push --force`**, and never rewrite published history.
@@ -26,11 +28,10 @@ PR can be wrong all night and cost you one deleted branch.
 
 ## Branch flow
 
-Before starting a task, sync the integration branch:
+Before starting a task, sync `main`:
 ```bash
-git checkout develop
-git pull origin develop
-git merge origin/main --no-edit
+git checkout main
+git pull origin main
 ```
 
 Then work on a task branch:
@@ -51,7 +52,7 @@ git checkout -b task/{task-id}
 
 ```bash
 git push -u origin task/{task-id}
-gh pr create --base develop --head task/{task-id} \
+gh pr create --base main --head task/{task-id} \
   --title "{task-id}: {one line}" \
   --body  "{what changed, which criteria it satisfies, what is NOT covered}"
 ```
@@ -67,12 +68,11 @@ This project runs at: **L0 — review each PR: a PR per task, the owner merges**
 |---|---|---|
 | **L0 — review each PR** | opens a PR and stops | after every task |
 | **L1 — batch** | opens PRs, keeps working the queue, merges **nothing** | once, at the end of the milestone, with every PR link |
-| **L2 — autonomous merge** | merges its own PRs into `develop` when every gate below is green, then continues | once, at the end of the milestone |
+| ~~L2 — autonomous merge~~ | **retired 2026-12-13** with `develop`: the only branch left to merge into is `main`, which no agent merges | — |
 
-**`main` is never agent-merged at any level.** Releasing
-`develop` into `main` is a human action, always. That
-single rule is what makes an unattended night recoverable: the worst case is a
-`develop` you reset.
+**`main` is never agent-merged at any level.** Merging a PR into `main` is a
+human action, always. That single rule is what makes an unattended night
+recoverable: the worst case is a set of open PRs and branches you close.
 
 ### The gates for L2 — all of them, no exceptions
 A PR may be merged by an agent only when **every** one is green:
@@ -107,7 +107,7 @@ An autonomy level lowers the noise, not the escalation.
 
 ## Credentials
 
-`GH_TOKEN` comes from the owner's `deploy/warden/.env` through compose. The container's entrypoint writes it into `~/.git-credentials` and into `gh`'s own config, then **drops it from the environment** — so `printenv GH_TOKEN` returns nothing and you never need the value. `git push` and `gh` both just work. If they do not, the fleet is local-only: report a file list, not a PR.
+Git and `gh` use the credential already configured on the machine the session runs on — you never need its value. If `git push` or `gh` does not work, the run is local-only: report a file list, not a PR.
 
 Rules that hold however the token is supplied:
 

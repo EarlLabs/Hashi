@@ -84,8 +84,9 @@ still closes through an independent second reviewer (`reviewer-strict`, via the
 review-loop skill), never self-review.
 
 Each zone has an `AGENTS.md` next to its code and a rulebook in
-`.claude/projects/`. The fleet and how it coordinates are described in
-[`.claude/workflow.md`](.claude/workflow.md).
+`.claude/projects/`. Work is planned, built, reviewed and accepted by aikit,
+configured in [`aikit.yml`](aikit.yml); the git rules are in
+[`.claude/git-workflow.md`](.claude/git-workflow.md).
 
 ## Working on it
 
@@ -99,11 +100,6 @@ Open a session in this directory — the agent fleet lives in *this* repo's
   full installed/not-installed list
 - No `/product` or `/design` — both need two personas checking each other,
   structurally impossible in solo.
-
-Or drive it remotely: `deploy/warden/` registers hashi with Kaizen's tracker, so
-Кая and the panel can dispatch work to this fleet. See
-[`deploy/warden/README.md`](deploy/warden/README.md). Work arrives by dispatch,
-which is why there is no `/next` here — nothing polls a queue.
 
 ## Legal note
 

@@ -4,10 +4,10 @@
 #       Hub, so "notify" means "print it and keep a record". Keeping the record
 #       matters more than the delivery: an unattended run's reports are the only
 #       trace of what the fleet decided.
-# HOW:  scripts/notify.sh "message". Appends to docs/tracker/notifications.log.
+# HOW:  scripts/notify.sh "message". Appends to spec/tracker/notifications.log.
 set -euo pipefail
 
 msg="${*:?usage: notify.sh <message>}"
-mkdir -p docs/tracker
+mkdir -p spec/tracker
 printf '[%s] %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$msg" \
-  | tee -a docs/tracker/notifications.log
+  | tee -a spec/tracker/notifications.log

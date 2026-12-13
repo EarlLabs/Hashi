@@ -329,14 +329,15 @@ second reviewer, `analyst-lovelace`, `designer-davinci`/`ui-reviewer-rams`,
 solo doesn't have per-zone developers or a lead layer to begin with, and the
 rationale for each is now moot rather than "omitted".
 
-**Reasoning effort defaults `low`** (`REASONING_EFFORT` in
-`deploy/warden/.env`) while the fleet writes plans, decisions and research; a
+**Reasoning effort defaults `low`** (`REASONING_EFFORT` in the warden's env
+file — the warden was removed on 2026-12-13) while the fleet writes plans, decisions and research; a
 separate `CODE_REASONING_EFFORT` (default `medium`) applies to the
 code-producing kinds. **Raise both before M1 starts producing real code:**
 effort not spent writing is effort a reviewer pays back with interest.
 
-**Commands installed:** `/develop`, `/fix`, `/refactor`, `/epic`,
-`/brainstorm`, `/review`, `/abort`, `/doc`, `/research`, `/analyze`, `/e2e`.
+**Commands installed:** `/brainstorm`, `/doc`, `/e2e`. The kit's Hub-era pipeline
+(`/develop`, `/fix`, `/refactor`, `/epic`, `/review`, `/abort`, `/research`, `/analyze`)
+was removed on 2026-12-13; aikit (`/aikit:plan`, `/aikit:autopilot`) does that work now.
 **Not installed:** `/product`, `/design` (both need two personas checking each
 other — structurally impossible in solo), `/next` (needs a tracker *service*;
 this project has tracker files only, so there is no queue to pop).
@@ -344,7 +345,7 @@ this project has tracker files only, so there is no queue to pop).
 ## Defaults assumed
 
 - Branches `main` + `develop`
-- Tracker root `docs/tracker`, product root `docs/product`, specs `docs/specs`
+- Tracker root `spec/tracker`, product root `docs/product`, specs `docs/specs`
 - One e2e scenario per acceptance criterion; unit tests only for pure branchy logic
 - Agent reports, task files and commit messages in **English**; code and comments
   in English

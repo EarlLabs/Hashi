@@ -70,8 +70,8 @@ it is easy to over-read:
     containers on a bridge do not.
   * **The node's own kernel settings are given, not proven.** ``ip_forward`` and
     ``rp_filter`` are set on the containers here (see ``SYSCTLS``) because nothing in
-    this project renders them — ``docs/tracker/M14/carry-over.md`` and
-    ``docs/tracker/M3/carry-over.md`` say so. On a real node they are the host's own
+    this project renders them — ``spec/tracker/M14/carry-over.md`` and
+    ``spec/tracker/M3/carry-over.md`` say so. On a real node they are the host's own
     state, and this scenario cannot tell you they are right there.
   * **The resolver here is one container away, not one country away.** The lookup half
     proves the query left by the leaf and not by the entry. It cannot prove the resolver
@@ -256,10 +256,10 @@ ECHO_CONFIG = textwrap.dedent(
 # Kernel settings the two containers are given, because nothing in this project renders
 # them and both are documented carry-overs rather than product behaviour:
 #   * ``ip_forward`` — the leaf forwards what arrives over the hop. On a node this is
-#     dockerd's side effect (docs/tracker/M14/carry-over.md).
+#     dockerd's side effect (spec/tracker/M14/carry-over.md).
 #   * ``rp_filter`` — replies arrive on the hop interface from addresses the main table
 #     would not route back that way, so strict reverse-path filtering drops them. Both
-#     field hosts ship ``2`` (docs/tracker/M3/carry-over.md).
+#     field hosts ship ``2`` (spec/tracker/M3/carry-over.md).
 # Set here so this scenario measures the RENDERED CONFIG rather than the host it happens
 # to run on. It follows that a green run says nothing about either being right on a node.
 SYSCTLS = {

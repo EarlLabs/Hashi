@@ -272,7 +272,7 @@ class Settings(BaseSettings):
     # ``repr`` either, but the bot's token travels through more code than they do.
     #
     # The owner is a NUMERIC ID, not a username: a username can be changed and reassigned,
-    # the id cannot (docs/PLAN.md, M37). Positive because that is what a Telegram user's
+    # the id cannot (spec/PLAN.md, M37). Positive because that is what a Telegram user's
     # id is — a negative id names a group or a channel, which the bot must never take
     # commands from, and zero names nobody.
     telegram_bot_token: SecretStr | None = None

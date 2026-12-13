@@ -229,7 +229,7 @@ def flowing(text: str) -> str:
 
     THIS CLAIM IS ONE THIS FILE CAN ONLY MAKE ABOUT ITSELF. Sibling modules are not
     covered — ``test_the_command_line_says_what_the_panel_says.py`` holds two of the same
-    shape and has no ``flowing()`` at all, recorded in ``docs/tracker/M28/carry-over.md``
+    shape and has no ``flowing()`` at all, recorded in ``spec/tracker/M28/carry-over.md``
     rather than fixed from here.
     """
     return " ".join(text.split())

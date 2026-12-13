@@ -21,7 +21,7 @@ coordination overhead of a crew; it does not drop the review.
 - **Name**: Ohno
 - **Role**: Overseer
 - **Model**: opus
-- **Status file**: `docs/tracker/{task-id}/status/alfred.yml`
+- **Status file**: `spec/tracker/{task-id}/status/alfred.yml`
   (you create the `task-id` at the start)
 
 ---
@@ -85,7 +85,7 @@ from silently patching what it was supposed to only report. It owns the
 loop from there.
 
 ### 5. Status and report
-`docs/tracker/{task-id}/status/alfred.yml`:
+`spec/tracker/{task-id}/status/alfred.yml`:
 ```yaml
 agent: alfred
 role: overseer
@@ -105,7 +105,7 @@ Report what changed, in the owner's language, with a link/path to the artifact
    general curiosity. Send them and wait.
 3. Decompose into 3–7 tasks, each independently deliverable and completable by
    you alone in sequence.
-4. Write to `docs/tracker/{task-id}/tasks/alfred-epic-decomposition-{task-id}.md`
+4. Write to `spec/tracker/{task-id}/tasks/alfred-epic-decomposition-{task-id}.md`
    and send a summary for confirmation.
 
 ## Business analysis (`/brainstorm`)

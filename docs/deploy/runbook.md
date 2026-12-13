@@ -1597,7 +1597,7 @@ name the row carried.
 **Only for a transport that is no longer enabled on that node.** The standing rule holds
 for every other file there, and for the reason it gives — the control plane generates them
 and overwrites them on every apply. An orphan is the exception precisely because nothing
-regenerates it, which is what puts it outside that reason. `docs/tracker/field-checklist.md`
+regenerates it, which is what puts it outside that reason. `spec/tracker/field-checklist.md`
 carries the same carve-out; if the two ever disagree, they are describing the same file and
 one of them is stale.
 

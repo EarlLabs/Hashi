@@ -2153,7 +2153,7 @@ class NotUpdated(enum.StrEnum):
     A caller that has to tell the operator what to DO about a node needs to know which of
     these it was, and it must not find out by reading the message: a refusal's message can
     carry an upstream checker's output, which is known to quote the node's private key
-    (``validate_before_push``; docs/tracker/M9/carry-over.md). So the kind travels beside
+    (``validate_before_push``; spec/tracker/M9/carry-over.md). So the kind travels beside
     the message as a value, and a surface with nowhere safe for the message — the
     revocation banner — is composed from this and the node's name alone.
     """

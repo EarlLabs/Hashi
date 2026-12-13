@@ -45,7 +45,7 @@ HOW:  the file is a bind mount, read-only, so there is no writer here and there 
       backups, and must not be able to raise inside the request that draws a screen.
       Nothing in here raises — the return value carries the bad news.
 
-      The record's shape is M28.5's and is settled (docs/tracker/M28/step-notes.md): one
+      The record's shape is M28.5's and is settled (spec/tracker/M28/step-notes.md): one
       key per line so a shell with no JSON parser can read it, which is still ordinary
       JSON to this reader. It is written atomically — a temporary file and a rename — so
       a half-written record should not be observable at all; it is handled anyway,

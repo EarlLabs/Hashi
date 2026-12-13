@@ -15,7 +15,7 @@ HOW:  ``docker exec`` into the e2e project's control container (``exec_in``), ne
       a script.
 
 Boundary: real control + postgres. No node host exists here, so a successful apply is
-not claimed; the walk in docs/tracker/M36 is where one was observed.
+not claimed; the walk in spec/tracker/M36 is where one was observed.
 """
 
 import uuid

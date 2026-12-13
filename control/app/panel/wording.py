@@ -4,7 +4,7 @@ WHAT: puts a refusal's directions into the console's own words, where a service 
       them for any caller; composes the one sentence per recorded change that the audit
       screen puts in front of the operator; and still filters the word this codebase
       used to call a user by — ``friend`` — out of anything a page renders.
-WHY:  the original reason was decision 9 of ``docs/PLAN.md``'s *Decisions needed from
+WHY:  the original reason was decision 9 of ``spec/PLAN.md``'s *Decisions needed from
       you* (2026-09-08): the code said ``friend``, the page said ``user``, and the
       panel had held the first half and leaked the second — a duplicate nickname was
       refused with *"a friend called 'dima' already exists"* on a screen where every

@@ -8,9 +8,9 @@
 set -euo pipefail
 
 question="${*:?usage: ask_owner.sh <question>}"
-mkdir -p docs/tracker
+mkdir -p spec/tracker
 printf '[%s] QUESTION: %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$question" \
-  >> docs/tracker/questions.log
+  >> spec/tracker/questions.log
 
 cat <<EOF
 --- OWNER INPUT REQUIRED ---
