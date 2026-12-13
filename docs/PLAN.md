@@ -3875,6 +3875,76 @@ command to get there.
 
 ---
 
+## → M49 — The panel, redesigned: the fleet as a map, everyday tasks in a few clicks · asked for by the owner 2026-12-13 · planned 2026-12-13
+
+**Why.** In the owner's words: everything is complicated and there is a lot of text. The
+panel grew screen by screen over 48 milestones. It explains a lot, but the owner cannot
+**see** the fleet. When changing a hop or a transport, the owner cannot tell which leg
+of the path they are changing. On 2026-12-13 it took a long conversation to establish
+that a user's traffic goes user → entry over one transport and entry → leaf over
+another. A picture would have shown it at a glance.
+
+**What the owner asked for:**
+- **The topology as an interactive map**, in the spirit of Cisco Packet Tracer or a
+  LikeC4 view. Every node is a box: entry, leaves, private nodes (M44). Every
+  connection is a line: the user-facing ways in to the entry, and the hops between
+  nodes, each labelled with its transport and port. IP addresses are visible on the map.
+- **Click into anything.** A node opens its details: addresses, transports,
+  ports, health once M43 exists, and actions such as apply or enable a transport.
+  A line opens that leg: its transport, both ends, its state.
+- **Change a connection on the map.** Choosing a hop and changing its target or
+  transport (M47) happens on the line itself, so the owner always knows which leg
+  they are touching. Before anything is applied, the panel says in one sentence what
+  changes and for whom, for example "every entry user's exit moves to leaf-ams2".
+- **The everyday tasks are simple:** add a user, give them a link, set their limit
+  (M46), add a node, enable a protocol on it. Each is a short flow with little text.
+  The long explanations move to an optional "details" fold, so nothing is lost.
+- **Works on a phone**, because after M48 the owner will open it from one.
+
+**Constraints:**
+- **The stack stays Jinja2 + HTMX.** How the map is drawn (server-rendered SVG with
+  HTMX for interaction, or a small vendored graph library) is decided in M49.1. A
+  graph library is a new dependency, and that is an architect decision, recorded in
+  `docs/decisions.md`.
+- **The map shows the fleet, never people's activity.** It shows no live
+  connections, no per-user traffic and nothing about who uses which route. User
+  counts per route are allowed only if they come from configuration (who holds a
+  credential), not from observation.
+- **Every existing capability stays reachable.** The redesign removes clutter, not
+  features. Every panel action that exists today has a place in the new one.
+- **No feature work hides inside the redesign.** Hops with a choice of transport
+  belong to M47, health to M43, limits to M46. The map shows them once they exist and
+  has room for them before.
+
+### M49.1 — Design first: the owner's real tasks, the screen list, the map's look and the drawing approach, as wireframes the owner approves before any build
+### M49.2 — The topology map: nodes, ways in, hops, transports, ports and addresses, drawn from the live records; click a node or a line to open its details
+### M49.3 — Changing the fleet on the map: a hop's target and transport, a node's transports, each with a one-sentence "what changes for whom" before apply
+### M49.4 — Users in a few clicks: list, add, remove, links, limits, with the long text folded away
+### M49.5 — Adding a node as a short guided flow with its checks shown as they pass
+### M49.6 — Every old action found a place; the panel works on a phone; stand scenarios walk the main flows
+
+**E2E:** the existing panel scenarios under `tests/e2e/control/` stay green through
+the redesign. New ones (names fixed when M49.6 is written) cover the map rendering
+the stand's fleet, opening a node and a hop from it, and the add-user and add-node
+flows.
+
+**Done when**
+- The owner opens the panel and sees the whole fleet as a map: entry, leaves, ways in and hops, each line labelled with its transport and port, IP addresses visible.
+- Clicking a node shows its details and actions. Clicking a line shows that leg and lets the owner change it, with a one-sentence statement of the effect before apply.
+- Adding a user and giving them a link, adding a node, and enabling a protocol on a node each take a short flow with little text.
+- Every action the old panel had is still reachable.
+- The panel is usable on a phone screen.
+- The map and every screen show nothing about live connections or per-user activity.
+- The owner approved the wireframes before the build started, and the drawing approach and any new dependency are recorded in `docs/decisions.md`.
+
+acceptance: yes
+The owner's scenario: the owner opens the panel and, without reading anything, can
+point at the entry, the leaves and the line between them, and say which transport
+each user-facing way in and each hop uses. They click the hop line, pick another
+leaf, read the one-sentence effect and apply. Then they add a user, give them a link
+and send it, all in a minute or two. Finally they open the same panel on their phone
+and do it again.
+
 ## → M48 — The panel opens from anywhere, but only on the owner's own devices (mTLS) · asked for by the owner 2026-12-13 · planned 2026-12-13
 
 **Why.** Today the panel is reachable only through the management AmneziaWG tunnel or an
