@@ -154,6 +154,10 @@
                 <button class="btn btn-secondary" type="button"
                         hx-get="/panel/nodes/{{ node.id }}/direct"
                         hx-target="#dialog-slot" hx-swap="innerHTML">direct sites</button>
+                {# Who receives this node: everyone, or one user (a private node). #}
+                <button class="btn btn-secondary" type="button"
+                        hx-get="/panel/nodes/{{ node.id }}/owner"
+                        hx-target="#dialog-slot" hx-swap="innerHTML">who gets it</button>
               </span>
             </td>
           </tr>
@@ -203,6 +207,11 @@
           #}
           <tr class="row-detail">
             <td class="text-muted wraps" colspan="7">{{ node.probe }}</td>
+          </tr>
+          {% endif %}
+          {% if node.owner %}
+          <tr class="row-detail">
+            <td class="text-muted wraps" colspan="7">{{ node.owner }}</td>
           </tr>
           {% endif %}
           {% if node.direct %}

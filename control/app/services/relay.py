@@ -395,6 +395,12 @@ async def establish_hop(
     entry_node = await nodes.get_node(session, entry_node_id)
     leaf_node = await nodes.get_node(session, leaf_node_id)
 
+    # A private node is never a hop's far end: every user on the entry would exit through
+    # it, which hands one person's node to the whole fleet behind the entry. The reverse
+    # check lives in ``nodes.set_owner``.
+    if leaf_node.owner_user_id is not None:
+        raise DomainError(nodes.PRIVATE_NODE_IS_NO_EXIT.format(name=leaf_node.name))
+
     # THE SECOND DOOR — M25, and the same rule as ``nodes._enable``'s approached from the
     # other side. Giving a node a hop is giving its users ``Egress.HOP``, so every
     # transport it already offers them has to be one that can honour it; a kernel tunnel

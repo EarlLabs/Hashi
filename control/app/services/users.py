@@ -299,6 +299,14 @@ async def grant_link_on(
         if node_transport.id in held:
             continue
 
+        # A private node is granted to its one user and to nobody else. Skipped rather
+        # than refused: every fan-out (a new user, a new link, a node going into service)
+        # passes the whole fleet through here, and someone else's private node is simply
+        # not theirs to receive. This is the only place the rule is enforced — see
+        # ``Node.owner_user_id`` for why minting is the place.
+        if node_transport.node.owner_user_id not in (None, user.id):
+            continue
+
         meta = installed.get(node_transport.transport_name)
         if meta is None:
             # The node runs a transport this image does not ship. Skipped rather

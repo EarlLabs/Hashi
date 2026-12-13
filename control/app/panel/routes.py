@@ -3517,6 +3517,58 @@ async def routing_lookup(
     )
 
 
+async def _owner_dialog_context(session, node, *, error: str | None) -> dict:
+    return {
+        "node": node,
+        "users": [user for user in await users.list_users(session) if user.is_active],
+        "error": error,
+    }
+
+
+@router.get("/nodes/{node_id}/owner", response_class=HTMLResponse)
+async def node_owner_dialog(
+    node_id: str, request: Request, session: AsyncSession = Depends(session_dependency)
+):
+    """Who receives a node: everyone, or one user."""
+    node = await nodes.get_node(session, node_id)
+    return TEMPLATES.TemplateResponse(
+        request,
+        "panel/node_owner_dialog.html",
+        await _owner_dialog_context(session, node, error=None),
+    )
+
+
+@router.post("/nodes/{node_id}/owner", response_class=HTMLResponse)
+async def set_node_owner(
+    node_id: str,
+    request: Request,
+    owner: str = Form(""),
+    session: AsyncSession = Depends(session_dependency),
+):
+    """Give a node to one user or back to everyone; a refusal stays in the dialog."""
+    try:
+        node = await nodes.set_owner(session, node_id=node_id, owner_user_id=owner or None)
+    except DomainError as exc:
+        # The service may have deleted and granted before refusing; none of it stands.
+        await session.rollback()
+        node = await nodes.get_node(session, node_id)
+        return TEMPLATES.TemplateResponse(
+            request,
+            "panel/node_owner_dialog.html",
+            await _owner_dialog_context(
+                session, node, error=wording.for_the_page(exc.message)
+            ),
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+        )
+    return _mutation(
+        request,
+        toast=f"{node.name} is now {'private' if node.owner_user_id else 'for everyone'}"
+        " — apply it to carry the change to the host",
+        keeping=node.name,
+        events="nodes-changed",
+    )
+
+
 @router.get("/nodes/{node_id}/direct", response_class=HTMLResponse)
 async def node_direct_dialog(
     node_id: str, request: Request, session: AsyncSession = Depends(session_dependency)

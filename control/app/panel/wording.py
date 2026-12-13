@@ -212,6 +212,7 @@ _EVENTS: dict[AuditAction, str] = {
     # M34. A destination is never a label (free text, up to 253 characters): the list it
     # went on is, and the Routing screen shows the list itself.
     AuditAction.DIRECT_ROUTING_SET: "direct sites switched {second} on {first}",
+    AuditAction.NODE_OWNER_SET: "{first} given to {second}",
     AuditAction.ROUTING_SOURCE_ADDED: "routing source {first} added",
     AuditAction.ROUTING_SOURCE_SWITCHED: "routing source {first} switched {second}",
     AuditAction.ROUTING_SOURCE_REMOVED: "routing source {first} removed",
