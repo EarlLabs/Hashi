@@ -1685,9 +1685,24 @@ delivery endpoint is unreachable for that minute, and the console is not affecte
 **Undoing it** is the same three moves backwards: remove the `vless-xhttp` row (or move
 its port) and apply, comment `HASHI_PUBLIC_TLS_PUBLISH` out, `make up-panel`.
 
-**Which clients can use it.** XHTTP needs an Xray-based client — Happ, V2Box, Streisand,
-v2rayNG, and the Mac's `vpnon`. sing-box does not speak it, so neither does any app built
-on it (v2RAGE among them); keep a Reality route in the links until those users have moved.
+### Which apps can use an XHTTP route
+
+XHTTP is spoken by Xray and not by sing-box, so what decides it is the core an app is built
+on, not the app's name. As planned on 2026-12-13 (M45):
+
+| can use it — built on Xray | cannot — built on sing-box |
+|---|---|
+| Happ, V2Box, Streisand (iPhone, Mac) | v2RAGE (the owner's iPhone app) |
+| v2rayNG (Android) | any other app whose core is sing-box |
+| `vpnon` on a Mac, set up with `scripts/client-setup-macos.sh` | the same script run with `--sing-box` — it skips XHTTP routes and says so |
+
+An app missing from both columns has not been checked; look up its core before telling a
+person it works. A link carries the XHTTP route and the Reality routes side by side. Whether
+a sing-box app skips the entry it cannot read or refuses the whole link is the app's own
+behaviour and has not been measured here — check on that person's device after the first
+apply that their Reality routes still import. Either way such a person keeps a working link
+only while a Reality route is in it: move them to one of the left-hand apps before the
+Reality ports are closed.
 
 ## Sites that only open from Russia (direct sites)
 
