@@ -18,7 +18,7 @@ from edge.registry import (
     SubscriptionFormat,
     TransportMeta,
 )
-from edge.transports.amneziawg import serving
+from edge.transports.amneziawg import hop, serving
 
 META = TransportMeta(
     name="amneziawg",
@@ -154,4 +154,6 @@ META = TransportMeta(
     # sharper question than "is your port held" says so here and one that cannot says
     # nothing.
     serving_question=serving.QUESTION,
+    # How to read this transport's hop interface — M43.1, see ``hop.py``.
+    hop_question=hop.QUESTION,
 )

@@ -84,6 +84,16 @@ HOW:  each ``edge/transports/<name>/`` package exposes ``META`` in ``meta.py``
       protocol. Optional, defaulting to ``None``, so no existing ``META`` is made wrong
       and a transport with nothing better to offer than its port says so.
 
+      ``TlsHandshake`` and ``HopQuestion`` came with M43.1, the tenth and eleventh, and for
+      the same reason as the ninth: the node health watch has to ask two things that only
+      a protocol's own package can say. What a completed handshake means on a user-facing
+      port (a TLS-shaped transport answers it with its decoy's name), and how to read a
+      hop interface's latest handshake and byte counters without reading anyone's
+      connection. Both optional, both defaulting to ``None``, so no existing ``META``
+      changes and a transport that declares neither is simply reported as unasked.
+      **Architect: this edit to a frozen file was forced by HW-3 and HW-6 (the approved
+      scenarios); it is a widening of the declaration, not a branch on a name.**
+
       None of the nine was a branch on a protocol; each replaced one with a
       vocabulary or a property. None was free either, and a reader deserves to know
       the contract has moved and why rather than to discover it from a diff.
@@ -529,6 +539,71 @@ class ServingQuestion:
     refutes: str
 
 @dataclass(frozen=True)
+class TlsHandshake:
+    """What "the handshake completes" means for a transport whose port speaks TLS — M43.1.
+
+    An open port in front of a dead daemon is not healthy (M22), and for a TLS-shaped
+    transport the question that tells them apart is whether a TLS handshake completes
+    under the name this transport answers to. Which name is the transport's to say: a
+    Reality node answers for its decoy's name and a certificate-fronted one for its own
+    domain, and the health code that performs the handshake recognises neither.
+
+    ``server_name`` is pure and is handed the row's whole parameter mapping, as
+    ``render_server`` is. It returns the name to present, or ``None`` when these
+    parameters give none, which the watch reports as "could not ask" rather than
+    guessing a name. The certificate is deliberately not verified by the code that
+    performs the handshake: what is established is that something speaks TLS for that
+    name, not whose certificate it is, and a Reality node hands an unauthenticated
+    client its decoy's certificate on purpose.
+    """
+
+    server_name: Callable[[Mapping[str, object]], str | None]
+
+    # What a yes and a no establish, in this package's own voice — clauses, like
+    # ``ServingQuestion.confirms``.
+    confirms: str
+    refutes: str
+
+
+@dataclass(frozen=True)
+class HopReading:
+    """A hop interface's state, as three numbers and nothing else — M43.1.
+
+    ``latest_handshake`` is the newest handshake across the interface's peers, as the
+    daemon's own epoch seconds, or ``None`` when no peer has ever handshaked; the
+    counters are the interface's totals over every peer. Aggregates by construction:
+    there is no field that could carry a peer's key or endpoint.
+    """
+
+    latest_handshake: int | None
+    received_bytes: int
+    sent_bytes: int
+
+
+@dataclass(frozen=True)
+class HopQuestion:
+    """How to read the state of a hop interface of this transport — M43.1.
+
+    The eleventh widening. ``ServingQuestion`` answers "does the interface hold the peers
+    we gave it" and was written to refuse handshake times, because on a USER-FACING
+    interface a peer's handshake time is a connection record. A hop interface is a
+    different object: its only peer is the far node, so the same two subcommands read a
+    machine's liveness and nobody's use. This question is therefore asked of a hop end
+    only (the health code selects rows by their recorded purpose), never of a user-facing
+    interface, and ``reads`` reduces both answers to a ``HopReading`` inside this zone
+    so that no per-peer line ever leaves it.
+
+    ``handshakes`` and ``transfer`` are argvs run inside the config's own container, with
+    ``{name}`` substituted as in ``ServingQuestion``. ``reads`` is pure, is handed both
+    answers, and returns ``None`` when they establish nothing.
+    """
+
+    handshakes: tuple[str, ...]
+    transfer: tuple[str, ...]
+    reads: Callable[[ServingAnswer, ServingAnswer], HopReading | None]
+
+
+@dataclass(frozen=True)
 class TransportMeta:
     """What the control plane may know about a transport without knowing which."""
 
@@ -662,6 +737,15 @@ class TransportMeta:
     # declare it is not caught by anything here — there is no way to check that a
     # question exists — which is why the walk that found the hole is named in the type.
     serving_question: ServingQuestion | None = None
+
+    # What a completed handshake on this transport's user-facing port means — M43.1. See
+    # ``TlsHandshake``. Optional for ``serving_question``'s reason: a transport that
+    # declares nothing is checked by its port alone and the watch says so.
+    handshake: TlsHandshake | None = None
+
+    # How to read this transport's hop interface — M43.1. See ``HopQuestion``. Only a
+    # transport that can carry a hop declares it.
+    hop_question: HopQuestion | None = None
 
     # Whether this transport can send some destinations out by its node's OWN route while
     # everything else leaves through the hop — M34, and see ``edge/direct.py``. When True,
@@ -1118,6 +1202,30 @@ def _check_declaration(package: str, meta: object) -> TransportMeta:
                 "its yes and its no MEAN. Both are read by an operator on the probe's own "
                 "sentence, and a check whose result is a bare word is the shape of reading "
                 "this walk found the panel over-claiming from."
+            )
+
+    if meta.handshake is not None:
+        handshake = meta.handshake
+        if not callable(handshake.server_name):
+            raise ContractViolation(
+                f"transport {meta.name!r} declares a handshake whose server name nothing "
+                "computes, so the port would be asked and no name presented."
+            )
+        if not handshake.confirms.strip() or not handshake.refutes.strip():
+            raise ContractViolation(
+                f"transport {meta.name!r} declares a handshake and does not say what its "
+                "yes and its no MEAN."
+            )
+    if meta.hop_question is not None:
+        hop = meta.hop_question
+        if not hop.handshakes or not hop.transfer or not all(hop.handshakes + hop.transfer):
+            raise ContractViolation(
+                f"transport {meta.name!r} declares a hop question and gives no command for "
+                "one of its two readings."
+            )
+        if not callable(hop.reads):
+            raise ContractViolation(
+                f"transport {meta.name!r} declares a hop question whose answers nothing reads."
             )
 
     # The one implication between the two declarations item 28 added. A package with both
