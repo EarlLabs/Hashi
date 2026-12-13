@@ -11,14 +11,16 @@ HOW:  minted through ``keymaterial.mint`` at CLIENT scope, exactly as a user's c
       apply path's job and is not done here.
 """
 
+import itertools
 import json
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from control.app.errors import Conflict
-from control.app.models import NodeTransport, ProbeCredential
-from control.app.services import keymaterial
+from control.app.models import NodeTransport, ProbeCredential, TransportPurpose
+from control.app.services import addresses, keymaterial
+from edge.addressing import carriage_problem, pool
 from edge.node import Credential as EdgeCredential
 from edge.registry import KeyScope, discover
 
@@ -66,10 +68,75 @@ async def ensure(session: AsyncSession, node_transport: NodeTransport) -> ProbeC
     return row
 
 
-def edge_credential(row: ProbeCredential) -> EdgeCredential:
-    """The credential as the value object ``edge`` renders a client from.
+def probe_address(node_transport: NodeTransport) -> str | None:
+    """The tunnel address the watch holds on a transport that gives consumers one.
 
-    Contains decrypted material: it goes to a renderer and then to the prober, and never
-    to a log record or an error message.
+    THE ADDRESS JUST PAST THE POOL, and that is the decision. A user-facing wg-family row
+    hands each person the lowest free address of a pool of ``pool_size`` (M17), and the
+    link-limit and capacity arithmetic count pool slots against people. Taking a slot would
+    make every one of those numbers one short, silently. The first address after the pool
+    is outside all of them, derived from the row rather than stored, and moves with a
+    resize. Rejected: a second pool, which is a new operator-facing setting for a thing
+    nobody should have to size.
+
+    ``None`` when the transport hands out no addresses (nothing to choose), and also when
+    the address after the pool is not one the tunnel can carry (the pool fills its network):
+    ``rendered_for`` then reports the row as unplaceable instead of refusing the apply.
     """
-    return EdgeCredential(subject=row.subject, secrets=json.loads(row.secrets))
+    spec = addresses.spec_for(node_transport.transport_name)
+    if spec is None:
+        return None
+    first = str(node_transport.params[spec.name])
+    size = node_transport.pool_size or 1
+    after = next(itertools.islice(pool(first, size + 1), size, None), None)
+    within = str(node_transport.params.get(spec.within, ""))
+    if after is None or carriage_problem(after, within) is not None:
+        return None
+    return after
+
+
+def rendered_for(row: ProbeCredential, node_transport: NodeTransport) -> EdgeCredential | None:
+    """The probe credential as ``edge`` renders it into a server config, or ``None``.
+
+    ``None`` means this row cannot take the watch: the transport wants an address for each
+    consumer and none is free. It is then left out of the config and never marked placed.
+    Contains decrypted material; it goes to a renderer and never to a log.
+    """
+    secrets = json.loads(row.secrets)
+    spec = addresses.spec_for(node_transport.transport_name)
+    if spec is not None:
+        address = probe_address(node_transport)
+        if address is None:
+            return None
+        secrets[spec.name] = address
+    return EdgeCredential(subject=row.subject, secrets=secrets)
+
+
+async def ensure_for_node(session: AsyncSession, node_id: str) -> None:
+    """Mint the watch's credential on every enabled user-facing row of one node.
+
+    Called by apply before it renders, so the render that is pushed already carries it.
+    A transport this image does not ship is skipped, as ``users`` skips it.
+    """
+    installed = discover()
+    listed = await session.execute(
+        select(NodeTransport)
+        .where(NodeTransport.node_id == node_id)
+        .where(NodeTransport.enabled.is_(True))
+        .where(NodeTransport.purpose == TransportPurpose.USERS)
+    )
+    for row in listed.scalars().unique():
+        if row.transport_name in installed:
+            await ensure(session, row)
+
+
+async def discard(session: AsyncSession, node_transport_id: str) -> None:
+    """Forget the watch's credential on one transport, so the next apply mints a new one.
+
+    Used by key rotation: a node that may have been compromised may have leaked the
+    watch's identity along with the users'.
+    """
+    row = await find(session, node_transport_id)
+    if row is not None:
+        await session.delete(row)
+        await session.flush()

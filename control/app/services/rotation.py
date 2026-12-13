@@ -48,6 +48,7 @@ from control.app.services import (
     keymaterial,
     nodes,
     placement,
+    probe_credentials,
     relay,
 )
 from control.app.settings import bound_settings
@@ -310,6 +311,9 @@ async def rotate_keys(
                     credential.subject = subject
                 credential.secrets = json.dumps({**fresh.secrets, **fresh.params})
             outcome.rotated.append("per-user credentials")
+        # The watch's identity is client material too (HW-11): forgotten here, minted
+        # afresh by the apply that pushes this rotation.
+        await probe_credentials.discard(session, node_transport.id)
 
     # Which node and which transport, and nothing about WHAT was rotated: ``outcome``
     # names the fields for the operator who is standing there, and a list of field

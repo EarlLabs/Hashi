@@ -43,7 +43,7 @@ from control.app.models import (
     NodeState,
     NodeTransport,
 )
-from control.app.services import apply, console, nodes
+from control.app.services import apply, console, nodes, probe_credentials
 from control.app.services import transports as transports_service
 from edge.addressing import host_of
 from edge.bootstrap import node_stack
@@ -236,7 +236,11 @@ async def test_the_first_apply_pushes_a_config_that_holds_the_users_it_granted(
     session.expire_all()
     addresses_held = await held_addresses(session, node_id)
     assert addresses_held, "the user was granted nothing at all on a node now serving"
-    assert set(routes_in(pushed)) == {
+    # The watch's own credential rides every apply (M43.1, HW-11), on the address just past
+    # the pool, so the file authorises the people granted AND that one address.
+    row = (await session.execute(select(NodeTransport))).scalars().unique().one()
+    watch = f"{host_of(probe_credentials.probe_address(row))}/32"
+    assert set(routes_in(pushed)) - {watch} == {
         f"{host_of(address)}/32" for address in addresses_held
     }, (
         "the configuration pushed to the host does not authorise the people this apply "

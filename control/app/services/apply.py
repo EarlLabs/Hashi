@@ -60,6 +60,7 @@ from control.app.services import (
     delivery,
     nodes,
     placement,
+    probe_credentials,
     relay,
     routing,
     serving,
@@ -632,6 +633,15 @@ async def render_for_node(session: AsyncSession, node: Node) -> dict[str, str]:
         ]
         # Sorted so the rendered config is byte-stable regardless of row order,
         # which is what makes the applied digest a drift signal rather than noise.
+        # The watch's own identity on this transport, if one was minted — M43.1 (HW-11).
+        # It rides in every render so a re-apply or a rotation never locks the probe out.
+        # Appended before the sort, so the file stays byte-stable. A row that cannot take
+        # it (no free address past the pool) simply carries none.
+        probe = await probe_credentials.find(session, node_transport.id)
+        if probe is not None:
+            probe_client = probe_credentials.rendered_for(probe, node_transport)
+            if probe_client is not None:
+                credentials.append(probe_client)
         credentials.sort(key=lambda credential: credential.subject)
 
         transport = profile(node_transport.transport_name)
@@ -1468,6 +1478,9 @@ async def apply_node(
     # ``_take_into_service``, which is where the whole of that reasoning lives.
     granted = await _take_into_service(session, node, enabled) if becoming_serving else []
 
+    # The watch's own credential goes on every user-facing row in the same push (HW-11).
+    await probe_credentials.ensure_for_node(session, node.id)
+
     configs = await render_for_node(session, node)
 
     # Which transport is behind each placed config. Needed from here down wherever the
@@ -2018,6 +2031,11 @@ async def apply_node(
         node_transport.applied_digest = node_stack.digest_of(
             configs[node_transport.config_name]
         )
+        # The watch's credential is on the host exactly when this render carried it.
+        probe = await probe_credentials.find(session, node_transport.id)
+        if probe is not None:
+            carried = probe_credentials.rendered_for(probe, node_transport) is not None
+            probe.placed_at = now if carried else None
 
     # AND WHAT THIS APPLY PUT ON THE HOST TO SERVE REFRESHES — M27.7. The same write as
     # the digests above, for the same reason and in the same transaction: a listener was

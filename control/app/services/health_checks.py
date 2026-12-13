@@ -258,7 +258,9 @@ async def _tunnel_for(
         transport = profile(row.transport_name).profile
         view = nodes.node_view(node)
         params = nodes.render_params(row)
-        edge_credential = probe_credentials.edge_credential(credential)
+        edge_credential = probe_credentials.rendered_for(credential, row)
+        if edge_credential is None:
+            return Reason.NOT_PLACED
         if SubscriptionFormat.V1_URI_LIST in meta.subscription_formats:
             shape = SubscriptionFormat.V1_URI_LIST
             content = transport.render_client(view, params, edge_credential).entry
