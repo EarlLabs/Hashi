@@ -1409,9 +1409,35 @@ DECOY_CONFIG = textwrap.dedent(
     """
 )
 
-# Caddy mints its CA and both certificates at start, which is slower than an Xray binding a
-# port; given longer than ``PROXY_SECONDS`` for that reason alone.
-DECOY_SECONDS = 6
+# How long the decoy is given to answer for every name before the route is started — a
+# poll, not a sleep. Reality dials its decoy for EVERY connection, a credentialed user's
+# included (see ``NO_USER_HERE``), so a decoy that cannot yet serve a name is a route that
+# carries nothing under that name. On the first CI run (PR #22) the user and the probe for
+# the client's own SNI both got nothing, while the probe for the other name, made last,
+# was answered: Caddy was still minting its certificates when the measurement began.
+DECOY_WITHIN = 60
+
+
+def wait_for_the_decoy(decoy: str) -> None:
+    """Return once the decoy serves every name in ``XHTTP_NAMES`` from its own seat.
+
+    Asked inside the decoy, whose hosts file points both names at itself, so the request
+    carries each name as its SNI exactly as the route will relay it.
+    """
+    deadline = time.monotonic() + DECOY_WITHIN
+    pending = list(XHTTP_NAMES)
+    while pending and time.monotonic() < deadline:
+        name = pending[0]
+        answer = run(
+            ["docker", "exec", decoy, "wget", "-q", "-O-", "--no-check-certificate",
+             "--tries=1", "--timeout=3", f"https://{name}/"],
+            timeout=30,
+        )
+        if answer.stdout.strip() == f"decoy {name}":
+            pending.pop(0)
+        else:
+            time.sleep(1)
+    assert not pending, f"the decoy never answered for {pending} within {DECOY_WITHIN}s"
 
 
 def reality_keypair() -> tuple[str, str]:
@@ -1556,8 +1582,8 @@ def xhttp_measured(measured, tmp_path_factory) -> dict:
         own = directory / purpose
         own.mkdir()
         (own / config_name).write_text(config)
-        # The data plane's own account (root for Xray since 25.x — ``DATA_PLANES``): the
-        # image's default user cannot read a config in a directory pytest made 0700.
+        # The account the node runs this data plane as (``DATA_PLANES``: root for Xray since
+        # 25.x), so the daemon here reads its config the way it does on a node.
         user = ["--user", service["user"]] if service["user"] else []
         return fleet.start(
             f"xhttp-{purpose}",
@@ -1577,10 +1603,12 @@ def xhttp_measured(measured, tmp_path_factory) -> dict:
         [
             "--network", internet,
             "--ip", decoy_address,
+            *[f"--add-host={name}:127.0.0.1" for name in XHTTP_NAMES],
             "-v", f"{caddyfile}:/etc/caddy/Caddyfile:ro",
             ECHO_IMAGE,
         ],
     )
+    wait_for_the_decoy(decoy)
     device = fleet.start(
         "xhttp-device",
         [
@@ -1602,7 +1630,7 @@ def xhttp_measured(measured, tmp_path_factory) -> dict:
         ["--network", f"container:{device}"],
     )
     started = [client, proxy, device, decoy]
-    time.sleep(DECOY_SECONDS)
+    time.sleep(PROXY_SECONDS)
     for container in (decoy, proxy, client):
         running = run(["docker", "inspect", "-f", "{{.State.Running}}", container])
         assert running.stdout.strip() == "true", (
@@ -1615,6 +1643,9 @@ def xhttp_measured(measured, tmp_path_factory) -> dict:
         "entry": entry,
         "through_the_entry": ask_for_the_name(device),
         "probes": {name: probe_without_credentials(device, name) for name in XHTTP_NAMES},
+        # Read after both measurements, for the failure message only. Warnings and
+        # errors: the config writes no access log, so nobody's connection is in it.
+        "proxy_log": fleet.logs(proxy)[-2000:],
     }
 
     # Given back, for ``looked_up``'s reason: this fixture borrows ``measured``'s fleet,
@@ -1636,7 +1667,8 @@ def test_an_xhttp_user_comes_out_at_the_leaf(xhttp_measured) -> None:
         f"an XHTTP user's request came out at {xhttp_measured['through_the_entry']!r}; it "
         f"should have come out at the leaf ({addresses['leaf_internet']}). The entry's own "
         f"address is {addresses['entry_internet']}, and an empty answer means the tunnel "
-        f"never carried it. Entry: {xhttp_measured['entry']}"
+        f"never carried it. Entry: {xhttp_measured['entry']}\n"
+        f"The route's own log:\n{xhttp_measured['proxy_log']}"
     )
 
 
@@ -1651,6 +1683,7 @@ def test_a_probe_without_credentials_gets_the_decoys_own_site(xhttp_measured) ->
     for name, body in xhttp_measured["probes"].items():
         assert body == f"decoy {name}", (
             f"a connection to {name} on the XHTTP port with no credential was answered "
-            f"with {body!r}, not by the decoy's own site"
+            f"with {body!r}, not by the decoy's own site. The route's own log:\n"
+            f"{xhttp_measured['proxy_log']}"
         )
 
