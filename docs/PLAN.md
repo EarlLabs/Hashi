@@ -3875,6 +3875,70 @@ command to get there.
 
 ---
 
+## → M47 — The entry leaves the country over TCP, not AmneziaWG · asked for by the owner 2026-12-13 · planned 2026-12-13
+
+**Why.** Every user on entry-ru reaches the internet through the hop entry → leaf. The
+hop is AmneziaWG, which is UDP, and on 2026-12-13 it hung by a thread:
+- Since 2026-11-19, new UDP flows from the Russian data centre to `leaf-ams` are
+  dropped in transit. By 2026-12-13 `leaf-ams`' whole address was dead from Russia
+  (TCP 443, TCP 22, ICMP).
+- The hop still works only because its one flow (51840 ↔ 51840) was opened before
+  the block and has never been interrupted. A container restart or a conntrack
+  reset on the path ends it, and no new one can be opened. Every entry user then
+  loses their exit at once.
+- UDP across the border is exactly what the TSPU handles worst for us, and
+  WireGuard-family traffic is recognisable however it is obfuscated.
+
+The owner's direction: both legs run over TCP transports that look like ordinary
+HTTPS. The user → entry leg is M45 (XHTTP). This milestone does the entry → leaf
+leg. Moving the hop to `leaf-ams2` or to a new leaf requires a new hop anyway, so
+the new hop is built on the new transport rather than as another AmneziaWG flow.
+
+**Shape.** The hop's transport becomes **data**, chosen per hop in the panel like a
+user-facing transport. The first TCP options are **VLESS + XHTTP + Reality** (preferred,
+for M45's reason) and **VLESS + Reality**. The entry's Xray dials the leaf as a client,
+and the leaf serves the hop on its own inbound, with its own per-node decoy.
+AmneziaWG stays available as a hop transport. It is no longer the only one, and it
+is not the default.
+
+**What does not change:** a user on the entry still exits from the leaf's address.
+The entry's direct routing (M34 lists) and refused ranges still apply before the hop.
+A hop that is down still never sends anyone out of the entry's own address. M44's
+per-route hops and M43's hop health check both work whatever the hop's transport is.
+
+**Hard constraints:** the hop's credential is minted for the hop, never for a person,
+and appears in no subscription. Ports are placed, not constants. Decoys are per node.
+`edge` renders the hop with no I/O. Nothing logs who went through it.
+
+### M47.1 — (edge) A hop rendered over a TCP transport: the entry's outbound and the leaf's inbound, for XHTTP+Reality and Reality, pure
+### M47.2 — (control) A hop's transport is chosen in the panel; the hop's service credential is minted and kept out of every subscription
+### M47.3 — (control) Direct routing, refused ranges and fail-closed behaviour hold over a TCP hop exactly as over AmneziaWG
+### M47.4 — (ops, owner-gated) Cut-over: a TCP hop to `leaf-ams2` or a new leaf; the old AmneziaWG hop dissolved when the owner says so, at a time the owner picks
+### M47.5 — Stand scenarios: users exit through a TCP hop; a cut hop fails closed; direct routing still leaves from the entry
+
+**E2E:** new scenarios under `tests/e2e/edge/` and `tests/e2e/control/` (names fixed
+when M47.5 is written): a user on the stand's entry exits from the leaf's address
+over a TCP hop; stopping the leaf's hop inbound cuts the user's traffic rather than
+sending it out of the entry; a listed direct destination still leaves from the
+entry.
+
+**Done when**
+- In the panel, the owner creates a hop and picks its transport: XHTTP+Reality, Reality or AmneziaWG.
+- Over a TCP hop, every entry user exits from the leaf's address, and listed direct destinations still leave from the entry.
+- With the leaf's hop inbound stopped, entry users lose their traffic. Nobody is sent out of the entry's own address.
+- The hop's credential is in no user's subscription and in no user count.
+- On the real fleet, the entry exits through a TCP hop to a leaf reachable from Russia, and the old AmneziaWG flow is gone. This is the owner-gated cut-over, reported from the real hosts.
+- No port, address or decoy is hardcoded, and nothing logs who went through the hop.
+
+acceptance: yes
+The owner's scenario: on a stand with an entry and a leaf, the owner creates a hop
+over XHTTP+Reality and applies. A user connected to the entry sees the leaf's address
+at `ifconfig.me`, and a Russian site from the direct list still opens from the
+entry. The owner stops the leaf's hop inbound, and the user's internet stops rather
+than leaking out of the entry. On the real fleet, at a time the owner chooses, the
+entry's hop moves to a reachable leaf over TCP, and the owner's own devices exit
+from the new leaf.
+
 ## → M46 — The link limit is set in the panel, for everyone or for one user, and applies at once · asked for by the owner 2026-12-13 · planned 2026-12-13
 
 M41 made each user's link limit overridable in the panel, but the limit for everyone
