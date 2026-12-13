@@ -36,7 +36,7 @@ def reads(handshakes: ServingAnswer, transfer: ServingAnswer) -> HopReading | No
     Pure. A line that does not parse makes the whole reading ``None`` rather than being
     skipped: a counter summed over a partial table is a wrong number that reads as a
     right one. An interface with no peers reads as no handshake and zero bytes, which is
-    a dead hop and is reported as one by the caller.
+    what a dead hop looks like.
     """
     shaken = _columns(handshakes)
     moved = _columns(transfer)

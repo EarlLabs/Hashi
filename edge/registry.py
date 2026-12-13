@@ -590,9 +590,8 @@ class HopQuestion:
     different object: its only peer is the far node, so the same two subcommands read a
     machine's liveness and nobody's use. This question MUST only be asked of a hop
     interface, never of a user-facing one, where a handshake time is a connection record;
-    ``edge.health.reach.read_hop`` is the one function that asks it. ``reads`` reduces
-    both answers to a ``HopReading`` inside this zone so that no per-peer line ever
-    leaves it.
+    ``reads`` reduces both answers to a ``HopReading`` inside this zone so that no
+    per-peer line ever leaves it.
 
     ``handshakes`` and ``transfer`` are argvs run inside the config's own container, with
     ``{name}`` substituted as in ``ServingQuestion``. ``reads`` is pure, is handed both
