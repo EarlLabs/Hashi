@@ -9,11 +9,11 @@ HOW:  ``latest-handshakes`` and ``transfer`` each print one line per peer, led b
       public key. ``reads`` keeps the newest handshake and the sums and drops everything
       else, so what leaves this module is an aggregate and no key survives it.
 
-      ASKED OF A HOP END ONLY. ``serving.py`` beside this refuses these very subcommands
-      because on a user-facing interface a handshake time is a connection record. A hop
-      interface's one peer is the far node, and the health code picks the interface by the
-      row's recorded purpose; a caller that pointed this at a user-facing interface would
-      be breaking the charter in its own call site, which is where a reviewer can see it.
+      THIS MUST ONLY BE ASKED OF A HOP INTERFACE. On a user-facing interface these two
+      subcommands print a handshake time per person, which is a connection record. A hop
+      interface's one peer is the far node, so the same output states a machine's
+      liveness. Only the aggregate leaves ``reads``; choosing which interface to point it
+      at is the caller's, and ``edge.health.reach.read_hop`` is where it is run.
 """
 
 from edge.registry import HopQuestion, HopReading, ServingAnswer

@@ -25,7 +25,7 @@ HOW:  each ``edge/transports/<name>/`` package exposes ``META`` in ``meta.py``
       that needs an edit here is a contract failure to raise with the architect,
       not a special case to add.
 
-      **It has been widened nine times since, each deliberately, each recorded
+      **It has been widened eleven times since, each deliberately, each recorded
       where it happened.** ``ConfigFormat`` came with the WireGuard family (see its
       own docstring). ``SubscriptionFormat`` came with backlog item 26: a transport
       now declares the SET of subscription shapes it serialises into rather than a
@@ -91,10 +91,11 @@ HOW:  each ``edge/transports/<name>/`` package exposes ``META`` in ``meta.py``
       hop interface's latest handshake and byte counters without reading anyone's
       connection. Both optional, both defaulting to ``None``, so no existing ``META``
       changes and a transport that declares neither is simply reported as unasked.
-      **Architect: this edit to a frozen file was forced by HW-3 and HW-6 (the approved
-      scenarios); it is a widening of the declaration, not a branch on a name.**
+      Recorded in ``docs/decisions.md`` (M43.1): a declaration was the only way for the
+      handshake and the hop reading to live in a transport's own package, and the
+      alternative, a name compared in `control`, is what this contract exists to prevent.
 
-      None of the nine was a branch on a protocol; each replaced one with a
+      None of the eleven was a branch on a protocol; each replaced one with a
       vocabulary or a property. None was free either, and a reader deserves to know
       the contract has moved and why rather than to discover it from a diff.
 """
@@ -551,10 +552,10 @@ class TlsHandshake:
     ``server_name`` is pure and is handed the row's whole parameter mapping, as
     ``render_server`` is. It returns the name to present, or ``None`` when these
     parameters give none, which the watch reports as "could not ask" rather than
-    guessing a name. The certificate is deliberately not verified by the code that
-    performs the handshake: what is established is that something speaks TLS for that
-    name, not whose certificate it is, and a Reality node hands an unauthenticated
-    client its decoy's certificate on purpose.
+    guessing a name. A yes establishes that something speaks TLS for that name and
+    nothing about whose certificate it is: a Reality node hands an unauthenticated client
+    its decoy's certificate on purpose, so a transport declaring this must not expect the
+    certificate to verify.
     """
 
     server_name: Callable[[Mapping[str, object]], str | None]
@@ -588,10 +589,11 @@ class HopQuestion:
     we gave it" and was written to refuse handshake times, because on a USER-FACING
     interface a peer's handshake time is a connection record. A hop interface is a
     different object: its only peer is the far node, so the same two subcommands read a
-    machine's liveness and nobody's use. This question is therefore asked of a hop end
-    only (the health code selects rows by their recorded purpose), never of a user-facing
-    interface, and ``reads`` reduces both answers to a ``HopReading`` inside this zone
-    so that no per-peer line ever leaves it.
+    machine's liveness and nobody's use. This question MUST only be asked of a hop
+    interface, never of a user-facing one, where a handshake time is a connection record;
+    ``edge.health.reach.read_hop`` is the one function that asks it. ``reads`` reduces
+    both answers to a ``HopReading`` inside this zone so that no per-peer line ever
+    leaves it.
 
     ``handshakes`` and ``transfer`` are argvs run inside the config's own container, with
     ``{name}`` substituted as in ``ServingQuestion``. ``reads`` is pure, is handed both
