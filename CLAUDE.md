@@ -33,7 +33,8 @@ still stays in separate tasks, never mixed in one diff — the zone split exists
 for `CLAUDE.md`'s own table and for how acceptance scenarios are organized
 (`tests/e2e/<zone>/`), not to hand a zone to a second agent.
 
-`docs/**`, `.claude/**` and `pyproject.toml` belong to no zone. `pyproject.toml`
+`docs/**`, `spec/**` (the plan, the tracker and aikit's diagrams and contract),
+`.claude/**` and `pyproject.toml` belong to no zone. `pyproject.toml`
 is architect territory on purpose: adding a dependency is an architect decision,
 so a developer who needs one asks instead of editing.
 

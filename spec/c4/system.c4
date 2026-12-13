@@ -1,0 +1,109 @@
+// hashi — what the system is made of.
+//
+// WHAT: the actors, the containers and the main components every scenario diagram
+//       in this directory refers to. Scenarios live in their own files, one per
+//       feature (`<feature>.c4`), drawn by aikit's spec-writer when a milestone opens.
+// WHY:  the owner reads these diagrams instead of the code, so each element that IS
+//       code says where with `metadata { path }`, and `bin/spec check` fails when a
+//       path stops existing. Elements with no path are runtime things — a rented
+//       host, Telegram — that no file in this repository is.
+// HOW:  `npx -y likec4@1.61.1 start spec/c4` opens it.
+
+specification {
+  element actor
+  element system
+  element container
+  element component
+}
+
+model {
+  owner = actor 'Owner' {
+    description 'Runs the fleet: one operator, from the panel or from Telegram'
+  }
+  user = actor 'User' {
+    description 'A person with a subscription link, on their own device and client app'
+  }
+  telegram = system 'Telegram' {
+    description 'The Bot API the owner and approved users talk to the bot through'
+  }
+
+  hashi = system 'hashi' {
+    controlPlane = container 'Control plane' {
+      description 'FastAPI app: the panel, the API and the delivery endpoint'
+      metadata { path 'control/app' }
+
+      panel = component 'Panel' {
+        description 'Jinja2 + HTMX screens, behind the operator session'
+        metadata { path 'control/app/panel' }
+      }
+      api = component 'API' {
+        description 'JSON routes under /api, behind the operator session'
+        metadata { path 'control/app/api/routes.py' }
+      }
+      delivery = component 'Delivery endpoint' {
+        description '/sub/{token}: the token in the path is the whole credential'
+        metadata { path 'control/app/api/delivery.py' }
+      }
+      services = component 'Services' {
+        description 'Apply, health, routing, backups: the control plane dials nodes over SSH'
+        metadata { path 'control/app/services' }
+      }
+    }
+
+    bot = container 'Telegram bot' {
+      description 'Its own process and container, sharing the database with the control plane'
+      metadata { path 'control/app/botmain.py' }
+    }
+
+    edge = container 'edge' {
+      description 'Pure config-rendering library: no I/O, no clock, no randomness'
+      metadata { path 'edge' }
+
+      transports = component 'Transports' {
+        description 'One package per protocol; a new protocol is one new package'
+        metadata { path 'edge/transports' }
+      }
+    }
+
+    database = container 'Postgres' {
+      description 'Nodes, transports, users, links; node secrets encrypted at rest'
+      metadata { path 'control/app/models' }
+    }
+
+    caddy = container 'Caddy' {
+      description 'TLS in front of the control plane; access logging discarded'
+      metadata { path 'deploy/caddy' }
+    }
+
+    entryNode = container 'Entry node (RU)' {
+      description 'A rented host inside Russia that users connect to'
+    }
+    leafNode = container 'Leaf node (abroad)' {
+      description 'A rented host abroad where traffic leaves to the internet'
+    }
+  }
+
+  owner -> hashi.caddy 'opens the panel'
+  user -> hashi.caddy 'fetches the subscription'
+  hashi.caddy -> hashi.controlPlane 'proxies'
+  hashi.controlPlane -> hashi.database 'reads and writes'
+  hashi.controlPlane -> hashi.edge 'renders node configs with'
+  hashi.controlPlane -> hashi.entryNode 'applies configs over SSH'
+  hashi.controlPlane -> hashi.leafNode 'applies configs over SSH'
+  hashi.bot -> hashi.database 'reads and writes'
+  hashi.bot -> telegram 'polls'
+  owner -> telegram 'talks to the bot'
+  user -> hashi.entryNode 'connects through'
+  hashi.entryNode -> hashi.leafNode 'obfuscated hop'
+}
+
+views {
+  view index {
+    title 'hashi — who talks to whom'
+    include *
+  }
+  view hashiInside of hashi {
+    title 'hashi — inside'
+    include *
+  }
+}

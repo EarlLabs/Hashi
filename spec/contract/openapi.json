@@ -1,0 +1,5035 @@
+{
+  "components": {
+    "schemas": {
+      "ApplyResponse": {
+        "properties": {
+          "node_id": {
+            "title": "Node Id",
+            "type": "string"
+          },
+          "restarted_to_serve": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Restarted To Serve",
+            "type": "array"
+          },
+          "serving_port_only": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Serving Port Only",
+            "type": "array"
+          },
+          "serving_unmeasured": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Serving Unmeasured",
+            "type": "array"
+          },
+          "transports_applied": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Transports Applied",
+            "type": "array"
+          }
+        },
+        "required": [
+          "node_id",
+          "transports_applied"
+        ],
+        "title": "ApplyResponse",
+        "type": "object"
+      },
+      "Body_add_user_link_panel_users__user_id__links_post": {
+        "properties": {
+          "label": {
+            "default": "",
+            "title": "Label",
+            "type": "string"
+          }
+        },
+        "title": "Body_add_user_link_panel_users__user_id__links_post",
+        "type": "object"
+      },
+      "Body_create_node_panel_nodes_post": {
+        "properties": {
+          "address": {
+            "default": "",
+            "title": "Address",
+            "type": "string"
+          },
+          "location_label": {
+            "default": "",
+            "title": "Location Label",
+            "type": "string"
+          },
+          "name": {
+            "default": "",
+            "title": "Name",
+            "type": "string"
+          },
+          "resolver": {
+            "default": "",
+            "title": "Resolver",
+            "type": "string"
+          },
+          "ssh_host": {
+            "default": "",
+            "title": "Ssh Host",
+            "type": "string"
+          },
+          "ssh_port": {
+            "default": "",
+            "title": "Ssh Port",
+            "type": "string"
+          },
+          "ssh_private_key": {
+            "default": "",
+            "title": "Ssh Private Key",
+            "type": "string"
+          },
+          "ssh_user": {
+            "default": "",
+            "title": "Ssh User",
+            "type": "string"
+          }
+        },
+        "title": "Body_create_node_panel_nodes_post",
+        "type": "object"
+      },
+      "Body_create_user_panel_users_post": {
+        "properties": {
+          "nickname": {
+            "default": "",
+            "title": "Nickname",
+            "type": "string"
+          },
+          "nicknames": {
+            "default": "",
+            "title": "Nicknames",
+            "type": "string"
+          }
+        },
+        "title": "Body_create_user_panel_users_post",
+        "type": "object"
+      },
+      "Body_login_submit_panel_login_post": {
+        "properties": {
+          "password": {
+            "title": "Password",
+            "type": "string"
+          },
+          "username": {
+            "title": "Username",
+            "type": "string"
+          }
+        },
+        "required": [
+          "username",
+          "password"
+        ],
+        "title": "Body_login_submit_panel_login_post",
+        "type": "object"
+      },
+      "Body_reach_node_panel_reach_post": {
+        "properties": {
+          "node": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Node",
+            "type": "array"
+          },
+          "user": {
+            "items": {
+              "type": "string"
+            },
+            "title": "User",
+            "type": "array"
+          }
+        },
+        "title": "Body_reach_node_panel_reach_post",
+        "type": "object"
+      },
+      "Body_routing_add_entry_panel_routing_entries_post": {
+        "properties": {
+          "value": {
+            "default": "",
+            "title": "Value",
+            "type": "string"
+          },
+          "which": {
+            "default": "",
+            "title": "Which",
+            "type": "string"
+          }
+        },
+        "title": "Body_routing_add_entry_panel_routing_entries_post",
+        "type": "object"
+      },
+      "Body_routing_add_source_panel_routing_sources_post": {
+        "properties": {
+          "enabled": {
+            "default": "",
+            "title": "Enabled",
+            "type": "string"
+          },
+          "name": {
+            "default": "",
+            "title": "Name",
+            "type": "string"
+          },
+          "url": {
+            "default": "",
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "title": "Body_routing_add_source_panel_routing_sources_post",
+        "type": "object"
+      },
+      "Body_routing_add_suggestion_panel_routing_suggestions_post": {
+        "properties": {
+          "name": {
+            "default": "",
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "title": "Body_routing_add_suggestion_panel_routing_suggestions_post",
+        "type": "object"
+      },
+      "Body_routing_lookup_panel_routing_lookup_post": {
+        "properties": {
+          "destination": {
+            "default": "",
+            "title": "Destination",
+            "type": "string"
+          }
+        },
+        "title": "Body_routing_lookup_panel_routing_lookup_post",
+        "type": "object"
+      },
+      "Body_routing_switch_source_panel_routing_sources__source_id__switch_post": {
+        "properties": {
+          "enabled": {
+            "default": "",
+            "title": "Enabled",
+            "type": "string"
+          }
+        },
+        "title": "Body_routing_switch_source_panel_routing_sources__source_id__switch_post",
+        "type": "object"
+      },
+      "Body_set_node_direct_panel_nodes__node_id__direct_post": {
+        "properties": {
+          "on": {
+            "default": "",
+            "title": "On",
+            "type": "string"
+          },
+          "resolver": {
+            "default": "",
+            "title": "Resolver",
+            "type": "string"
+          }
+        },
+        "title": "Body_set_node_direct_panel_nodes__node_id__direct_post",
+        "type": "object"
+      },
+      "Body_set_node_resolver_panel_nodes__node_id__resolver_post": {
+        "properties": {
+          "resolver": {
+            "default": "",
+            "title": "Resolver",
+            "type": "string"
+          }
+        },
+        "title": "Body_set_node_resolver_panel_nodes__node_id__resolver_post",
+        "type": "object"
+      },
+      "Body_set_node_ssh_key_panel_nodes__node_id__ssh_key_post": {
+        "properties": {
+          "ssh_private_key": {
+            "default": "",
+            "title": "Ssh Private Key",
+            "type": "string"
+          }
+        },
+        "title": "Body_set_node_ssh_key_panel_nodes__node_id__ssh_key_post",
+        "type": "object"
+      },
+      "Body_set_node_state_panel_nodes__node_id__state_post": {
+        "properties": {
+          "detail": {
+            "default": "",
+            "title": "Detail",
+            "type": "string"
+          },
+          "state": {
+            "default": "",
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "title": "Body_set_node_state_panel_nodes__node_id__state_post",
+        "type": "object"
+      },
+      "Body_set_user_link_limit_panel_users__user_id__link_limit_post": {
+        "properties": {
+          "link_limit": {
+            "default": "",
+            "title": "Link Limit",
+            "type": "string"
+          }
+        },
+        "title": "Body_set_user_link_limit_panel_users__user_id__link_limit_post",
+        "type": "object"
+      },
+      "HTTPValidationError": {
+        "properties": {
+          "detail": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationError"
+            },
+            "title": "Detail",
+            "type": "array"
+          }
+        },
+        "title": "HTTPValidationError",
+        "type": "object"
+      },
+      "HealthResponse": {
+        "description": "A node's health. Says nothing about who connected to it, by construction.",
+        "properties": {
+          "detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Detail"
+          },
+          "drifted": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Drifted",
+            "type": "array"
+          },
+          "healthy": {
+            "title": "Healthy",
+            "type": "boolean"
+          },
+          "listening": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Listening",
+            "type": "array"
+          },
+          "missing": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Missing",
+            "type": "array"
+          },
+          "node_id": {
+            "title": "Node Id",
+            "type": "string"
+          },
+          "not_listening": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Not Listening",
+            "type": "array"
+          },
+          "not_serving": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Not Serving",
+            "type": "array"
+          },
+          "reachable": {
+            "title": "Reachable",
+            "type": "boolean"
+          },
+          "restarting": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Restarting",
+            "type": "array"
+          },
+          "running": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Running",
+            "type": "array"
+          },
+          "serving": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Serving",
+            "type": "array"
+          },
+          "serving_means": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Serving Means",
+            "type": "object"
+          },
+          "stale": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Stale",
+            "type": "array"
+          }
+        },
+        "required": [
+          "node_id",
+          "reachable",
+          "healthy",
+          "running",
+          "restarting",
+          "missing",
+          "drifted",
+          "stale",
+          "listening",
+          "not_listening",
+          "detail"
+        ],
+        "title": "HealthResponse",
+        "type": "object"
+      },
+      "HopCreate": {
+        "additionalProperties": false,
+        "description": "One entry\u2192leaf hop, both ends at once \u2014 backlog item 16.\n\nBoth ends in one request because a hop is only meaningful as a pair: half a hop is\na node holding a tunnel interface that leads nowhere, and an API that could produce\none would make that the operator's problem to notice.",
+        "properties": {
+          "entry_node_id": {
+            "title": "Entry Node Id",
+            "type": "string"
+          },
+          "entry_params": {
+            "additionalProperties": true,
+            "title": "Entry Params",
+            "type": "object"
+          },
+          "leaf_node_id": {
+            "title": "Leaf Node Id",
+            "type": "string"
+          },
+          "leaf_params": {
+            "additionalProperties": true,
+            "title": "Leaf Params",
+            "type": "object"
+          },
+          "transport_name": {
+            "title": "Transport Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "entry_node_id",
+          "leaf_node_id",
+          "transport_name",
+          "entry_params",
+          "leaf_params"
+        ],
+        "title": "HopCreate",
+        "type": "object"
+      },
+      "HopEndResponse": {
+        "properties": {
+          "config_name": {
+            "title": "Config Name",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "node_id": {
+            "title": "Node Id",
+            "type": "string"
+          },
+          "params": {
+            "additionalProperties": true,
+            "title": "Params",
+            "type": "object"
+          },
+          "purpose": {
+            "title": "Purpose",
+            "type": "string"
+          },
+          "transport_name": {
+            "title": "Transport Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "node_id",
+          "transport_name",
+          "config_name",
+          "purpose",
+          "params"
+        ],
+        "title": "HopEndResponse",
+        "type": "object"
+      },
+      "HopResponse": {
+        "description": "A hop, as the pair it is. ``leaf`` is null when one end has been deleted.",
+        "properties": {
+          "entry": {
+            "$ref": "#/components/schemas/HopEndResponse"
+          },
+          "leaf": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HopEndResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "entry",
+          "leaf"
+        ],
+        "title": "HopResponse",
+        "type": "object"
+      },
+      "LinkCreate": {
+        "additionalProperties": false,
+        "properties": {
+          "label": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "label"
+        ],
+        "title": "LinkCreate",
+        "type": "object"
+      },
+      "LinkCreated": {
+        "properties": {
+          "complete": {
+            "title": "Complete",
+            "type": "boolean"
+          },
+          "config_file_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Config File Url"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "nodes_failed": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Nodes Failed",
+            "type": "object"
+          },
+          "nodes_updated": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Nodes Updated",
+            "type": "array"
+          },
+          "revoked_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revoked At"
+          },
+          "summary": {
+            "title": "Summary",
+            "type": "string"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Url"
+          },
+          "user_id": {
+            "title": "User Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "complete",
+          "nodes_updated",
+          "nodes_failed",
+          "summary",
+          "id",
+          "user_id",
+          "label",
+          "created_at",
+          "revoked_at",
+          "url",
+          "config_file_url"
+        ],
+        "title": "LinkCreated",
+        "type": "object"
+      },
+      "LinkResponse": {
+        "properties": {
+          "config_file_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Config File Url"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "revoked_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revoked At"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Url"
+          },
+          "user_id": {
+            "title": "User Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "user_id",
+          "label",
+          "created_at",
+          "revoked_at",
+          "url",
+          "config_file_url"
+        ],
+        "title": "LinkResponse",
+        "type": "object"
+      },
+      "NodeCreate": {
+        "additionalProperties": false,
+        "description": "What the operator supplies to register a node.",
+        "properties": {
+          "address": {
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "Address",
+            "type": "string"
+          },
+          "location_label": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Location Label",
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "resolver": {
+            "anyOf": [
+              {
+                "maxLength": 255,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resolver"
+          },
+          "ssh_host": {
+            "anyOf": [
+              {
+                "maxLength": 255,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ssh Host"
+          },
+          "ssh_port": {
+            "default": 22,
+            "maximum": 65535.0,
+            "minimum": 1.0,
+            "title": "Ssh Port",
+            "type": "integer"
+          },
+          "ssh_private_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ssh Private Key"
+          },
+          "ssh_user": {
+            "default": "root",
+            "maxLength": 32,
+            "title": "Ssh User",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "address",
+          "location_label"
+        ],
+        "title": "NodeCreate",
+        "type": "object"
+      },
+      "NodeRelocation": {
+        "additionalProperties": false,
+        "description": "Pointing a node at the host that replaced its old one \u2014 M36.\n\nEvery coordinate is required rather than defaulted: a relocation that silently kept\nthe old account or port would be dialled at a value nobody chose for the new host.\n``address`` is optional because the usual case keeps it \u2014 users dial a name, and the\nname was moved in DNS. ``host_key`` is optional because an apply can learn it on first\ncontact; given, it is the pin. Whether it is a key is the service's check\n(``services/relocation.py``), so a refusal is a sentence rather than an echo.",
+        "properties": {
+          "address": {
+            "anyOf": [
+              {
+                "maxLength": 255,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Address"
+          },
+          "host_key": {
+            "anyOf": [
+              {
+                "maxLength": 1024,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Host Key"
+          },
+          "ssh_host": {
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "Ssh Host",
+            "type": "string"
+          },
+          "ssh_port": {
+            "maximum": 65535.0,
+            "minimum": 1.0,
+            "title": "Ssh Port",
+            "type": "integer"
+          },
+          "ssh_user": {
+            "maxLength": 32,
+            "minLength": 1,
+            "title": "Ssh User",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ssh_host",
+          "ssh_user",
+          "ssh_port"
+        ],
+        "title": "NodeRelocation",
+        "type": "object"
+      },
+      "NodeResponse": {
+        "description": "A node as the API describes it. Carries no credential of any kind.",
+        "properties": {
+          "address": {
+            "title": "Address",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "last_probe_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Probe At"
+          },
+          "last_probe_finding": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Probe Finding"
+          },
+          "location_label": {
+            "title": "Location Label",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "resolver": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resolver"
+          },
+          "state": {
+            "title": "State",
+            "type": "string"
+          },
+          "state_detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "State Detail"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "address",
+          "location_label",
+          "resolver",
+          "state",
+          "state_detail",
+          "created_at"
+        ],
+        "title": "NodeResponse",
+        "type": "object"
+      },
+      "NodeStateChange": {
+        "additionalProperties": false,
+        "description": "An operator moving a node between states.\n\n``state`` is a plain string validated against the enum in the service rather than\ntyped as the enum here, so an unknown value produces the service's 409 with its list\nof legal transitions rather than a bare 422 that says only \"not a valid enumeration\nmember\".",
+        "properties": {
+          "detail": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Detail"
+          },
+          "state": {
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state"
+        ],
+        "title": "NodeStateChange",
+        "type": "object"
+      },
+      "ParamsReplace": {
+        "additionalProperties": false,
+        "description": "New values for operator-supplied parameters on one node-transport.",
+        "properties": {
+          "params": {
+            "additionalProperties": true,
+            "title": "Params",
+            "type": "object"
+          },
+          "pool_size": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pool Size"
+          }
+        },
+        "title": "ParamsReplace",
+        "type": "object"
+      },
+      "RelocationResponse": {
+        "description": "What a relocation changed, and which nodes to apply now \u2014 this one first.",
+        "properties": {
+          "changed": {
+            "title": "Changed",
+            "type": "boolean"
+          },
+          "needs_apply": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Needs Apply",
+            "type": "array"
+          },
+          "node": {
+            "$ref": "#/components/schemas/NodeResponse"
+          }
+        },
+        "required": [
+          "node",
+          "changed",
+          "needs_apply"
+        ],
+        "title": "RelocationResponse",
+        "type": "object"
+      },
+      "ResolverChange": {
+        "additionalProperties": false,
+        "description": "Setting a node's resolver after it was registered \u2014 M16's one edit on a node record.\n\nRequired and non-empty: this is the path that gives a node the resolver it needs, not\none that takes it away. Whether the value can carry a lookup is the service's check,\nfor the reason ``NodeCreate.resolver`` gives.",
+        "properties": {
+          "resolver": {
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "Resolver",
+            "type": "string"
+          }
+        },
+        "required": [
+          "resolver"
+        ],
+        "title": "ResolverChange",
+        "type": "object"
+      },
+      "RevocationResponse": {
+        "description": "The outcome of a revocation, including the uncomfortable case.",
+        "properties": {
+          "complete": {
+            "title": "Complete",
+            "type": "boolean"
+          },
+          "nodes_failed": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Nodes Failed",
+            "type": "object"
+          },
+          "nodes_updated": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Nodes Updated",
+            "type": "array"
+          },
+          "summary": {
+            "title": "Summary",
+            "type": "string"
+          },
+          "user_id": {
+            "title": "User Id",
+            "type": "string"
+          },
+          "withdrew": {
+            "title": "Withdrew",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "user_id",
+          "complete",
+          "withdrew",
+          "nodes_updated",
+          "nodes_failed",
+          "summary"
+        ],
+        "title": "RevocationResponse",
+        "type": "object"
+      },
+      "RotationResponse": {
+        "description": "The outcome of a rotation, including the case where the push did not land.",
+        "properties": {
+          "complete": {
+            "title": "Complete",
+            "type": "boolean"
+          },
+          "node_transport_id": {
+            "title": "Node Transport Id",
+            "type": "string"
+          },
+          "rotated": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Rotated",
+            "type": "array"
+          },
+          "summary": {
+            "title": "Summary",
+            "type": "string"
+          }
+        },
+        "required": [
+          "node_transport_id",
+          "rotated",
+          "complete",
+          "summary"
+        ],
+        "title": "RotationResponse",
+        "type": "object"
+      },
+      "SubscriptionFormat": {
+        "description": "A shape a user's client can consume, declared by the transport that produces it.\n\nThis vocabulary replaces a boolean, and the replacement is the point. \"Can this\ntransport be expressed in the v1 subscription?\" had exactly one answer for every\ntransport that is not a URI \u2014 *no* \u2014 and that answer left AmneziaWG's\nuser-facing form unbuildable rather than merely undelivered (backlog item 25,\nblocked since 2026-08-01, and the charter's largest open question in phase 1).\n\nA closed vocabulary rather than free-form strings, for the same reason as\n``KeyKind`` and ``ConfigFormat``: delivery has to dispatch on something, and\ndispatching on the FORMAT means `control` gains one delivery arm per format, never\none per protocol. Two transports that both serialise to a config file share\ndelivery without either being named anywhere in `control`.",
+        "enum": [
+          "v1-uri-list",
+          "client-config-file"
+        ],
+        "title": "SubscriptionFormat",
+        "type": "string"
+      },
+      "SubscriptionIssued": {
+        "description": "The one response that contains a bearer credential.\n\nReturned when a subscription is created or re-displayed to the operator, because\nthe operator has to be able to send it to their user. It is never logged and\nnever included in any list endpoint.\n\nONE URL PER CONFIG SHAPE \u2014 M24, the owner's decision (``docs/decisions.md``,\n2026-10-02). ``url`` is the subscription link and is unchanged; a user holding a\ntransport whose configuration is a file gets that shape's URL beside it, the same\ntoken asking ``?format=`` for it. Two fields rather than one link that answers by\nwhat a node serves, which is the alternative the owner rejected.",
+        "properties": {
+          "config_file_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The config-file link \u2014 an archive of configuration files to unzip and import into each protocol's own app, never into a subscription app. Present when, and only when, this user holds a credential on an offered transport that declares the client-config-file shape; null otherwise.",
+            "title": "Config File Url"
+          },
+          "url": {
+            "description": "The subscription link, for an app that imports a subscription URL. Always present; empty as a document while this user holds nothing that rides in it.",
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "url"
+        ],
+        "title": "SubscriptionIssued",
+        "type": "object"
+      },
+      "TransportEnable": {
+        "additionalProperties": false,
+        "description": "Enabling one transport on one node.\n\n``params`` is an open mapping because its shape belongs to the transport, which\nvalidates it with its own model. Accepting a typed model here would mean this\nfile knowing every protocol's knobs \u2014 the surgery criterion 4 forbids.",
+        "properties": {
+          "params": {
+            "additionalProperties": true,
+            "title": "Params",
+            "type": "object"
+          },
+          "pool_size": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pool Size"
+          },
+          "transport_name": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Transport Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "transport_name"
+        ],
+        "title": "TransportEnable",
+        "type": "object"
+      },
+      "TransportEnabledChange": {
+        "additionalProperties": false,
+        "description": "Switching one node-transport in or out of what users are offered.\n\nA required boolean rather than a toggle verb: two operators looking at the same\nstale page must not be able to flip a transport back and forth by both clicking\n\"toggle\". Stating the wanted value makes the second request a no-op.",
+        "properties": {
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "enabled"
+        ],
+        "title": "TransportEnabledChange",
+        "type": "object"
+      },
+      "TransportMetaResponse": {
+        "description": "A transport the image ships, as the panel lists it.",
+        "properties": {
+          "blocked_by_inspection": {
+            "title": "Blocked By Inspection",
+            "type": "boolean"
+          },
+          "family": {
+            "title": "Family",
+            "type": "string"
+          },
+          "hop_capable": {
+            "title": "Hop Capable",
+            "type": "boolean"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "needs_tls": {
+            "title": "Needs Tls",
+            "type": "boolean"
+          },
+          "operator_params": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Operator Params",
+            "type": "array"
+          },
+          "port_range": {
+            "maxItems": 2,
+            "minItems": 2,
+            "prefixItems": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "integer"
+              }
+            ],
+            "title": "Port Range",
+            "type": "array"
+          },
+          "retired": {
+            "title": "Retired",
+            "type": "boolean"
+          },
+          "retired_because": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retired Because"
+          },
+          "subscription_expressible": {
+            "title": "Subscription Expressible",
+            "type": "boolean"
+          },
+          "subscription_formats": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Subscription Formats",
+            "type": "array"
+          }
+        },
+        "required": [
+          "name",
+          "family",
+          "needs_tls",
+          "port_range",
+          "subscription_expressible",
+          "subscription_formats",
+          "blocked_by_inspection",
+          "hop_capable",
+          "retired",
+          "retired_because",
+          "operator_params"
+        ],
+        "title": "TransportMetaResponse",
+        "type": "object"
+      },
+      "TransportResponse": {
+        "properties": {
+          "applied_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Applied At"
+          },
+          "config_name": {
+            "title": "Config Name",
+            "type": "string"
+          },
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "node_id": {
+            "title": "Node Id",
+            "type": "string"
+          },
+          "params": {
+            "additionalProperties": true,
+            "title": "Params",
+            "type": "object"
+          },
+          "pool_size": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pool Size"
+          },
+          "transport_name": {
+            "title": "Transport Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "node_id",
+          "transport_name",
+          "config_name",
+          "enabled",
+          "applied_at",
+          "params",
+          "pool_size"
+        ],
+        "title": "TransportResponse",
+        "type": "object"
+      },
+      "UserCreate": {
+        "additionalProperties": false,
+        "properties": {
+          "nickname": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Nickname",
+            "type": "string"
+          }
+        },
+        "required": [
+          "nickname"
+        ],
+        "title": "UserCreate",
+        "type": "object"
+      },
+      "UserCreated": {
+        "description": "``POST /api/users``: the user, and what reaching their nodes did (M32).",
+        "properties": {
+          "complete": {
+            "title": "Complete",
+            "type": "boolean"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "effective_link_limit": {
+            "title": "Effective Link Limit",
+            "type": "integer"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "link_limit": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Link Limit"
+          },
+          "nickname": {
+            "title": "Nickname",
+            "type": "string"
+          },
+          "nodes_failed": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Nodes Failed",
+            "type": "object"
+          },
+          "nodes_updated": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Nodes Updated",
+            "type": "array"
+          },
+          "revoked_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revoked At"
+          },
+          "summary": {
+            "title": "Summary",
+            "type": "string"
+          }
+        },
+        "required": [
+          "complete",
+          "nodes_updated",
+          "nodes_failed",
+          "summary",
+          "id",
+          "nickname",
+          "link_limit",
+          "effective_link_limit",
+          "revoked_at",
+          "created_at"
+        ],
+        "title": "UserCreated",
+        "type": "object"
+      },
+      "UserLinkLimit": {
+        "additionalProperties": false,
+        "description": "NULL resets this user to the configured default.",
+        "properties": {
+          "link_limit": {
+            "anyOf": [
+              {
+                "maximum": 2147483647.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Link Limit"
+          }
+        },
+        "required": [
+          "link_limit"
+        ],
+        "title": "UserLinkLimit",
+        "type": "object"
+      },
+      "UserResponse": {
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "effective_link_limit": {
+            "title": "Effective Link Limit",
+            "type": "integer"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "link_limit": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Link Limit"
+          },
+          "nickname": {
+            "title": "Nickname",
+            "type": "string"
+          },
+          "revoked_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revoked At"
+          }
+        },
+        "required": [
+          "id",
+          "nickname",
+          "link_limit",
+          "effective_link_limit",
+          "revoked_at",
+          "created_at"
+        ],
+        "title": "UserResponse",
+        "type": "object"
+      },
+      "UsersCreate": {
+        "additionalProperties": false,
+        "description": "Several people in one add \u2014 M32. Each node is applied once for all of them.\n\nA NEW ENDPOINT rather than ``UserCreate`` taking a list, so the single add keeps its\nrequest and its response exactly as every existing caller sends and reads them, and\ngains fields rather than changing shape. All or none: a nickname refused anywhere in\nthe list refuses the add, and nothing is written.",
+        "properties": {
+          "nicknames": {
+            "items": {
+              "type": "string"
+            },
+            "minItems": 1,
+            "title": "Nicknames",
+            "type": "array"
+          }
+        },
+        "required": [
+          "nicknames"
+        ],
+        "title": "UsersCreate",
+        "type": "object"
+      },
+      "UsersCreated": {
+        "description": "``POST /api/users/batch``: every user added, and the one push for all of them.",
+        "properties": {
+          "complete": {
+            "title": "Complete",
+            "type": "boolean"
+          },
+          "nodes_failed": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Nodes Failed",
+            "type": "object"
+          },
+          "nodes_updated": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Nodes Updated",
+            "type": "array"
+          },
+          "summary": {
+            "title": "Summary",
+            "type": "string"
+          },
+          "users": {
+            "items": {
+              "$ref": "#/components/schemas/UserResponse"
+            },
+            "title": "Users",
+            "type": "array"
+          }
+        },
+        "required": [
+          "complete",
+          "nodes_updated",
+          "nodes_failed",
+          "summary",
+          "users"
+        ],
+        "title": "UsersCreated",
+        "type": "object"
+      },
+      "ValidationError": {
+        "properties": {
+          "ctx": {
+            "title": "Context",
+            "type": "object"
+          },
+          "input": {
+            "title": "Input"
+          },
+          "loc": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "title": "Location",
+            "type": "array"
+          },
+          "msg": {
+            "title": "Message",
+            "type": "string"
+          },
+          "type": {
+            "title": "Error Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "loc",
+          "msg",
+          "type"
+        ],
+        "title": "ValidationError",
+        "type": "object"
+      }
+    }
+  },
+  "info": {
+    "title": "hashi control plane",
+    "version": "0.1.0"
+  },
+  "openapi": "3.1.0",
+  "paths": {
+    "/api/hops": {
+      "get": {
+        "description": "Every hop, entry end first. A half-hop is listed, not hidden.",
+        "operationId": "list_hops_api_hops_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/HopResponse"
+                  },
+                  "title": "Response List Hops Api Hops Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Hops"
+      },
+      "post": {
+        "description": "Configure both ends of one entry\u2192leaf tunnel.\n\nNeither end is written unless the pair would form a working tunnel \u2014 see\n``services/relay.py`` for why a half-established hop is the failure worth spending\na validation pass to avoid.",
+        "operationId": "create_hop_api_hops_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HopCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HopResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Hop"
+      }
+    },
+    "/api/hops/{node_transport_id}": {
+      "delete": {
+        "description": "Remove both ends. Returns the nodes that now need re-applying.\n\nRe-applying is the CALLER's next step rather than something done here: the two\nnodes may be unreachable, and a delete that reported failure because a node was\ndown would leave the operator unable to remove a hop to a host that no longer\nexists \u2014 which is exactly when they need to.",
+        "operationId": "dissolve_hop_api_hops__node_transport_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "node_transport_id",
+            "required": true,
+            "schema": {
+              "title": "Node Transport Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Dissolve Hop"
+      }
+    },
+    "/api/nodes": {
+      "get": {
+        "operationId": "list_nodes_api_nodes_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/NodeResponse"
+                  },
+                  "title": "Response List Nodes Api Nodes Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Nodes"
+      },
+      "post": {
+        "description": "Register a node. It starts in ``draft`` and reaches nobody until applied.",
+        "operationId": "create_node_api_nodes_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NodeCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NodeResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Node"
+      }
+    },
+    "/api/nodes/{node_id}": {
+      "get": {
+        "operationId": "get_node_api_nodes__node_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "node_id",
+            "required": true,
+            "schema": {
+              "title": "Node Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NodeResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Node"
+      }
+    },
+    "/api/nodes/{node_id}/apply": {
+      "post": {
+        "description": "Render, validate, push and verify. Marks the node degraded on any failure.\n\nA node with no transports enabled is answered 409 ``nothing_to_apply`` instead \u2014\nM18.1. Nothing is dialled, nothing is pushed and the node's state is untouched: it\nis not a failure, it is a node that has nothing to serve yet.\n\nA node the state machine will not let serve is answered 409 ``node_cannot_serve``,\non the same terms and for a different reason: applying a node is what puts it into\nservice, and ``retired -> active`` is the transition ``NodeState.allowed_from``\nrefuses. This endpoint wrote the column itself and so used to answer 200 and leave a\nretired node active \u2014 see ``apply.apply_node``, which now asks the machine first.",
+        "operationId": "apply_node_api_nodes__node_id__apply_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "node_id",
+            "required": true,
+            "schema": {
+              "title": "Node Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApplyResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Apply Node"
+      }
+    },
+    "/api/nodes/{node_id}/health": {
+      "get": {
+        "description": "Probe a node. Reports whether it serves, never who used it.",
+        "operationId": "node_health_api_nodes__node_id__health_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "node_id",
+            "required": true,
+            "schema": {
+              "title": "Node Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HealthResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Node Health"
+      }
+    },
+    "/api/nodes/{node_id}/relocate": {
+      "post": {
+        "description": "Point a node at the host that replaced its old one \u2014 M36.\n\nSets the SSH host, account and port (and the address, when given) and replaces the\npinned host key. It changes the record, not the host: apply every node in\n``needs_apply`` afterwards. ``control.cli relocate-node`` is the same service for a\nshell on the control-plane host.",
+        "operationId": "relocate_node_api_nodes__node_id__relocate_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "node_id",
+            "required": true,
+            "schema": {
+              "title": "Node Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NodeRelocation"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RelocationResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Relocate Node"
+      }
+    },
+    "/api/nodes/{node_id}/resolver": {
+      "post": {
+        "description": "Set the resolver a node's lookups are sent to through its hop \u2014 M16.\n\nThe one field on a node record that can change after registration: the upgrade that\nadded it gave every existing node none, and a node that dials a hop does not render\nwithout one. A value ``edge`` would refuse is a 400 with its sentence, exactly as at\nregistration. It changes the record, not the host \u2014 apply the node afterwards.",
+        "operationId": "set_node_resolver_api_nodes__node_id__resolver_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "node_id",
+            "required": true,
+            "schema": {
+              "title": "Node Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResolverChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NodeResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Set Node Resolver"
+      }
+    },
+    "/api/nodes/{node_id}/state": {
+      "post": {
+        "description": "Move a node between states \u2014 backlog item 17.\n\nExists as an operator action, not only as something ``apply`` does, because the two\ntransitions an operator needs most cannot come from an apply: taking a node OUT of\nrotation without destroying it (``active -> draft``, so it stops reaching users\nimmediately) and retiring one whose host is gone. Illegal transitions are refused\nwith a 409 naming what is allowed \u2014 see ``NodeState.allowed_from``.",
+        "operationId": "set_node_state_api_nodes__node_id__state_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "node_id",
+            "required": true,
+            "schema": {
+              "title": "Node Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NodeStateChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NodeResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Set Node State"
+      }
+    },
+    "/api/nodes/{node_id}/transports": {
+      "post": {
+        "description": "Enable a transport, minting whatever key material it declared it needs.\n\nThen grant it to every active user, so enabling a protocol appears in every\nsubscriber's config at their next refresh with no further action \u2014 which is\ncriterion 3 stated as an operation.\n\nBoth halves are ONE transaction since M17, which is why this route no longer runs\nthe fan-out itself: granting now allocates an address per person on a transport that\ngives each of them one, and a pool too small must refuse with nothing written rather\nthan leave a committed row nobody can be granted on. See ``nodes.enable_and_grant``.",
+        "operationId": "enable_transport_api_nodes__node_id__transports_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "node_id",
+            "required": true,
+            "schema": {
+              "title": "Node Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TransportEnable"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TransportResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Enable Transport"
+      }
+    },
+    "/api/transports": {
+      "get": {
+        "description": "What this image can do, discovered rather than listed.\n\nThe panel builds its \"enable a transport\" form from this, which is what lets a\nnew protocol appear in the UI with no change to the panel \u2014 criterion 4's\n\"selectable in the panel without modifying the control plane's core\".\n\nEVERY transport, including one the registry has retired, because this endpoint\nanswers \"what does this image ship\" and a list that silently dropped a package would\nleave an operator reading a node's existing row against an inventory that does not\ncontain it. Which of them may be PROPOSED is the ``retired`` flag's answer, so a\nchooser built from this list filters on a declaration rather than on a name \u2014 the\nsame rule the HTML forms follow.",
+        "operationId": "list_transports_api_transports_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/TransportMetaResponse"
+                  },
+                  "title": "Response List Transports Api Transports Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Transports"
+      }
+    },
+    "/api/transports/{node_transport_id}": {
+      "delete": {
+        "description": "Remove one user-facing transport, with every credential minted under it \u2014 M15.2.\n\nAnswers in ``dissolve_hop``'s shape, because it is the same kind of answer: what is\nleft for the caller is to re-apply, and the node may be unreachable right now. A\ndelete that pushed would report failure for a host that is down \u2014 which is exactly\nwhen an operator needs to free a port on a machine that no longer exists.\n\n``DELETE`` here and ``DELETE /hops/{id}`` there, addressed by the same kind of id:\none end of a hop is refused on this path (409) and names the other.",
+        "operationId": "remove_transport_api_transports__node_transport_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "node_transport_id",
+            "required": true,
+            "schema": {
+              "title": "Node Transport Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Remove Transport"
+      }
+    },
+    "/api/transports/{node_transport_id}/params": {
+      "post": {
+        "description": "Replace operator-supplied parameters \u2014 a blocked Reality decoy, for instance.\n\nNot named after any protocol's field, deliberately: a ``/rotate-decoy`` route would\nbe this control plane knowing what a decoy is.\n\nAND THE POOL SIZE, since M17.1c, on this route rather than one of its own: resizing is\nreplacing a parameter of the row, it is audited as the same action, and it re-renders\nand pushes the node exactly as any other replacement does. A ``/resize`` endpoint\nwould be a second way to change the same row with its own refusals to keep in step.",
+        "operationId": "replace_params_api_transports__node_transport_id__params_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "node_transport_id",
+            "required": true,
+            "schema": {
+              "title": "Node Transport Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ParamsReplace"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RotationResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Replace Params"
+      }
+    },
+    "/api/transports/{node_transport_id}/rotate-keys": {
+      "post": {
+        "description": "Re-mint this transport's key material and push it.\n\nUsers' subscription URLs are untouched: they re-fetch the same link and receive\nthe new material, which is what makes rotation possible without anyone touching\ntheir device.",
+        "operationId": "rotate_keys_api_transports__node_transport_id__rotate_keys_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "node_transport_id",
+            "required": true,
+            "schema": {
+              "title": "Node Transport Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "include_clients",
+            "required": false,
+            "schema": {
+              "default": true,
+              "title": "Include Clients",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RotationResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Rotate Keys"
+      }
+    },
+    "/api/transports/{node_transport_id}/state": {
+      "post": {
+        "description": "Put a transport into, or take it out of, what users are offered.\n\nCriterion 3 in both directions. Enabling grants every active user material for\nit, so it appears at their next refresh; disabling removes it from every\nsubscription \u2014 and neither requires anyone to touch a device.\n\nIt does not reconfigure the node: re-apply to stop the daemon serving what it was\nalready given. See the service's docstring for why that distinction is not a\ndetail.",
+        "operationId": "set_transport_enabled_api_transports__node_transport_id__state_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "node_transport_id",
+            "required": true,
+            "schema": {
+              "title": "Node Transport Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TransportEnabledChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TransportResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Set Transport Enabled"
+      }
+    },
+    "/api/users": {
+      "get": {
+        "operationId": "list_users_api_users_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/UserResponse"
+                  },
+                  "title": "Response List Users Api Users Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Users"
+      },
+      "post": {
+        "description": "Create a user, grant every serving node, and apply each node they were given.\n\n201 whenever the user was created, including when a node could not be updated: the\nuser exists either way, and ``complete``/``nodes_failed``/``summary`` say which nodes\ndo not know them yet \u2014 revocation's contract, in the other direction (M32).",
+        "operationId": "create_user_api_users_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UserCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserCreated"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create User"
+      }
+    },
+    "/api/users/batch": {
+      "post": {
+        "description": "Create several users in one transaction, then apply each affected node ONCE.\n\nEvery apply restarts the daemons it changes and drops whoever is connected for a\nsecond or two, so adding five people is one restart per node rather than five (M32).",
+        "operationId": "create_users_api_users_batch_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UsersCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UsersCreated"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Users"
+      }
+    },
+    "/api/users/{user_id}": {
+      "patch": {
+        "operationId": "set_user_link_limit_api_users__user_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "title": "User Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UserLinkLimit"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Set User Link Limit"
+      }
+    },
+    "/api/users/{user_id}/links": {
+      "get": {
+        "operationId": "list_user_links_api_users__user_id__links_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "title": "User Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/LinkResponse"
+                  },
+                  "title": "Response List User Links Api Users  User Id  Links Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List User Links"
+      },
+      "post": {
+        "operationId": "create_user_link_api_users__user_id__links_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "title": "User Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LinkCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LinkCreated"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create User Link"
+      }
+    },
+    "/api/users/{user_id}/links/{link_id}/revoke": {
+      "post": {
+        "operationId": "revoke_user_link_api_users__user_id__links__link_id__revoke_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "title": "User Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "link_id",
+            "required": true,
+            "schema": {
+              "title": "Link Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RevocationResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Revoke User Link"
+      }
+    },
+    "/api/users/{user_id}/revoke": {
+      "post": {
+        "description": "Withdraw access everywhere, and report honestly if a node could not be reached.\n\n``complete`` carries ``outcome.confirmed`` and not ``outcome.complete`` \u2014 M23, round\n8. The schema says why; the short version is that the field an integration polls was\ntrue on the retry that changed nothing, which is the one moment it must not be.",
+        "operationId": "revoke_user_api_users__user_id__revoke_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "title": "User Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RevocationResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Revoke User"
+      }
+    },
+    "/api/users/{user_id}/subscription": {
+      "get": {
+        "description": "The URLs to send this user \u2014 the subscription link, and the config-file link when held.\n\nRe-displayable rather than one-shot: a user who lost their link needs the same\none back, because issuing a new one means they must re-import \u2014 and \"users never\nre-add anything\" is the charter's promise.",
+        "operationId": "user_subscription_api_users__user_id__subscription_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "title": "User Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SubscriptionIssued"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "User Subscription"
+      }
+    },
+    "/healthz": {
+      "get": {
+        "description": "Liveness only. Says nothing about nodes, users or configuration.",
+        "operationId": "healthz_healthz_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "title": "Response Healthz Healthz Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Healthz"
+      }
+    },
+    "/panel/": {
+      "get": {
+        "description": "Overview \u2014 the fleet's health, in facts about the fleet and never about a person.",
+        "operationId": "overview_panel__get",
+        "responses": {
+          "200": {
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Overview"
+      }
+    },
+    "/panel/audit": {
+      "get": {
+        "description": "Audit log \u2014 what the operator changed, in plain words.\n\nThree columns, and the design's fourth one \u2014 ``source`` \u2014 does not exist:\n``docs/decisions.md`` (2026-09-11) drops it outright rather than leaving it blank,\nbecause an address of a person against a time is the record the charter says is\nabsent here. TIME is when the change committed, ACTOR is the configured operator\nRENDERED rather than stored (there is one, so the column cannot vary), and EVENT is\na sentence composed in ``panel/wording.py`` from a machine key and two labels.\n\nEvery cell passes the test this console applies to every cell (``docs/decisions.md``,\n2026-09-09): *does it move when a user connects?* None of them does, and that is a\nproperty of the table rather than of this route \u2014 the delivery endpoint writes no row\nat all, which has a scenario of its own in both suites.\n\nIt reads the trail through ``console.trail_entries`` rather than through\n``services/audit``, and the reason is mechanical as well as tidy:\n``test_no_route_writes_the_trail`` refuses the audit service and the model anywhere\nunder ``api/`` or ``panel/``, so a route that reached for the table directly would go\nred whether it read it or wrote it. The rule is stronger than the thing it is aimed\nat, deliberately.\n\nTHE FIRST CONSOLE SCREEN SINCE M9.5 WITH A SESSION AGAIN. Transports and Settings\nhave none; this one is a fact about the fleet, so it queries. No self-swapping\nfragment and no ``-changed`` trigger: nothing an operator can do from this screen\nchanges what is on it, and every mutation that WOULD is on another screen, which\nthey will navigate back from \u2014 a refresh URL here would exist only to be listed.",
+        "operationId": "audit_screen_panel_audit_get",
+        "responses": {
+          "200": {
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Audit Screen"
+      }
+    },
+    "/panel/hops": {
+      "get": {
+        "description": "Hops \u2014 the tunnel a node's traffic leaves through, and where it comes out.",
+        "operationId": "hops_screen_panel_hops_get",
+        "responses": {
+          "200": {
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Hops Screen"
+      },
+      "post": {
+        "description": "Establish both ends of an entry\u2192leaf tunnel from the console's dialog.\n\n``/hops/establish`` until M9.6, only because the pre-redesign page owned\n``POST /panel/hops`` and asked for it with htmx too \u2014 so unlike the add-node form\nthe two could not be told apart by a header.\n\nEach end's parameters arrive prefixed, the prefix is stripped, and below that line\nthis function names no field of any protocol. The fields are also\nFILTERED to the chosen transport's own list before they are parsed \u2014 the dialog\nrenders a group per hop-capable transport and only hides the ones not chosen, so\nwithout the filter a second transport's boxes would arrive and be refused by a\nmodel that forbids extras.",
+        "operationId": "establish_hop_panel_hops_post",
+        "responses": {
+          "200": {
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Establish Hop"
+      }
+    },
+    "/panel/hops/new": {
+      "get": {
+        "description": "The empty establish-hop dialog. It needs the fleet: two of its three questions\nare which node.",
+        "operationId": "establish_hop_dialog_panel_hops_new_get",
+        "responses": {
+          "200": {
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Establish Hop Dialog"
+      }
+    },
+    "/panel/hops/table": {
+      "get": {
+        "description": "The hops table on its own, for the refresh after a mutation.",
+        "operationId": "hops_table_panel_hops_table_get",
+        "responses": {
+          "200": {
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Hops Table"
+      }
+    },
+    "/panel/hops/{node_transport_id}/dissolve": {
+      "get": {
+        "description": "The confirmation. UI-PATTERNS \u00a73: destructive actions confirm in a dialog.",
+        "operationId": "tear_down_hop_dialog_panel_hops__node_transport_id__dissolve_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "node_transport_id",
+            "required": true,
+            "schema": {
+              "title": "Node Transport Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Tear Down Hop Dialog"
+      },
+      "post": {
+        "description": "Remove both ends of a hop from the console, and say what is left to do.\n\n``/tear-down`` until M9.6, for the same reason ``establish_hop`` above had a longer\nname: ``/dissolve`` belonged to the pre-redesign page, which drove it with htmx.\n``GET`` and ``POST`` of this path are the confirmation and the act.\n\nA toast and not a banner: tearing a hop down is the operator's own deliberate act\nand it succeeded. What it leaves behind \u2014 two nodes still holding a tunnel to an\nexit that is gone \u2014 is in the sentence, and the row it names is gone from the table\nbehind it.",
+        "operationId": "tear_down_hop_panel_hops__node_transport_id__dissolve_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "node_transport_id",
+            "required": true,
+            "schema": {
+              "title": "Node Transport Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Tear Down Hop"
+      }
+    },
+    "/panel/keys": {
+      "get": {
+        "description": "Keys & configs \u2014 what each node holds, and how to replace it.\n\nThe screen the charter's \"rotate anything that gets blocked, all from one admin\npanel\" lands on, and the one screen in this console whose whole subject is material\nthat may never be displayed. UI-PATTERNS \u00a79 is therefore its layout rule rather than\na detail of it: every cell that could have held a value holds a fingerprint or the\nrule instead, and both come from services/console.py already composed.",
+        "operationId": "keys_screen_panel_keys_get",
+        "responses": {
+          "200": {
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Keys Screen"
+      }
+    },
+    "/panel/keys/table": {
+      "get": {
+        "description": "The keys table on its own, for the refresh after a rotation.",
+        "operationId": "keys_table_panel_keys_table_get",
+        "responses": {
+          "200": {
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Keys Table"
+      }
+    },
+    "/panel/keys/{node_transport_id}/params": {
+      "get": {
+        "description": "The replace-parameters form \u2014 item 24's, in the console.",
+        "operationId": "replace_params_dialog_panel_keys__node_transport_id__params_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "node_transport_id",
+            "required": true,
+            "schema": {
+              "title": "Node Transport Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Replace Params Dialog"
+      },
+      "post": {
+        "description": "Replace operator-supplied parameters, and resize the pool \u2014 a blocked decoy, or M17.\n\nReads the form the way ``enable_transport`` does and for the same reason: this\nfunction must not know any protocol's field names. Two things it adds. The fields\nare FILTERED to the boxes this dialog actually rendered, so nothing else in a\nsubmission can reach the transport's model \u2014 and every one of those boxes is a value\nthe operator typed, never a minted one, because ``replaceable_params`` subtracts key\nmaterial before a box exists. And an empty box is dropped by ``parse_form``, which\nis what makes \"leave it alone\" expressible at all.\n\nTHE POOL BOX IS THE ONE BOX ON THIS FORM THE TRANSPORT KNOWS NOTHING ABOUT \u2014 M17.1c.\nIt is a column on the node-transport record, so it is filtered in with the rest and\nthen lifted out before the mapping reaches the transport's model, converted here\nbecause a form gives text where the service takes a count. This is the console's only\nway to size a row that has served since before pools existed, which is what migration\n0006 promises an operator in writing; there is deliberately no second action and no\nsecond endpoint for it.",
+        "operationId": "replace_params_panel_keys__node_transport_id__params_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "node_transport_id",
+            "required": true,
+            "schema": {
+              "title": "Node Transport Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Replace Params"
+      }
+    },
+    "/panel/keys/{node_transport_id}/rotate": {
+      "get": {
+        "description": "The confirmation. UI-PATTERNS \u00a73: a destructive action confirms in a dialog.",
+        "operationId": "rotate_keys_dialog_panel_keys__node_transport_id__rotate_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "node_transport_id",
+            "required": true,
+            "schema": {
+              "title": "Node Transport Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Rotate Keys Dialog"
+      },
+      "post": {
+        "description": "Re-mint this transport's material and push it \u2014 item 23, from the console.\n\nA half-done rotation is a BANNER, not a toast. Between the write and a successful\npush the database and the nodes disagree, and for a decoy that means the blocked\nvalue is still what the node is serving: that sentence has to survive the operator's\nnext click rather than vanish after 2200ms.\n\nNODES, plural, on a hop end: this action re-keys both ends in one transaction and\npushes two hosts, so the banner may be about a push that landed at one of them and\nleft the tunnel down. ``console.rotation_summary`` is what says which.",
+        "operationId": "rotate_keys_panel_keys__node_transport_id__rotate_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "node_transport_id",
+            "required": true,
+            "schema": {
+              "title": "Node Transport Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Rotate Keys"
+      }
+    },
+    "/panel/login": {
+      "get": {
+        "operationId": "login_form_panel_login_get",
+        "responses": {
+          "200": {
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Login Form"
+      },
+      "post": {
+        "description": "Check a login and open a session.\n\nA failed attempt returns 401 with the same generic message for a wrong username\nand a wrong password. Distinguishing them would confirm the username, and the\nslow KDF in ``authenticate`` means the two paths also take comparable time.",
+        "operationId": "login_submit_panel_login_post",
+        "requestBody": {
+          "content": {
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_login_submit_panel_login_post"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Login Submit"
+      }
+    },
+    "/panel/logout": {
+      "post": {
+        "operationId": "logout_panel_logout_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Logout"
+      }
+    },
+    "/panel/nodes": {
+      "get": {
+        "description": "Nodes \u2014 the machines that serve traffic and the machines that exit it.",
+        "operationId": "nodes_screen_panel_nodes_get",
+        "responses": {
+          "200": {
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Nodes Screen"
+      },
+      "post": {
+        "description": "Register a node from the console's dialog.\n\nUntil M9.6 this one route had two answers: the console's, and a 303 back to the\npre-redesign form at ``/panel/fleet``, which was a plain browser POST and so could\nbe told apart by a header. The page is gone and so is the redirect \u2014 the console\nasks with htmx and gets the console's answer: the dialog closes, a toast names the\nnode, and the table refreshes itself.\n\nEvery field arrives as text, including the port, and every one of them is checked\nby ``schemas.NodeCreate`` \u2014 the API's own model, so the two surfaces cannot drift\nabout what a node record may contain. Before M9 this route trusted the form: an\nover-long name reached the column and came back as an opaque 500, which is exactly\nthe defect M8 fixed one screen over for a nickname.",
+        "operationId": "create_node_panel_nodes_post",
+        "requestBody": {
+          "content": {
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_create_node_panel_nodes_post"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Node"
+      }
+    },
+    "/panel/nodes/new": {
+      "get": {
+        "description": "The empty add-node dialog. No session work: it asks for a record, not a fleet.",
+        "operationId": "add_node_dialog_panel_nodes_new_get",
+        "responses": {
+          "200": {
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Add Node Dialog"
+      }
+    },
+    "/panel/nodes/table": {
+      "get": {
+        "description": "The nodes table on its own, for the refresh after a mutation.",
+        "operationId": "nodes_table_panel_nodes_table_get",
+        "responses": {
+          "200": {
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Nodes Table"
+      }
+    },
+    "/panel/nodes/{node_id}/apply": {
+      "post": {
+        "description": "Push this node's configuration to its host \u2014 the console's \"apply\".\n\n``/nodes/{id}/push`` until M9.6, only because ``/apply`` belonged to the\npre-redesign page, which answered it with a different fragment.\n\nA failure is a banner rather than a toast, and that is the point of this button on\nthe stand: a failed apply marks the node degraded, and the operator has to be able\nto read why while they fix it instead of watching it disappear after 2200ms.\n\nTHE BANNER NOW ALSO CARRIES A REFUSAL \u2014 M18.1 \u2014 and it is deliberately the same\nelement. A node with nothing enabled is refused before anything is dialled and is\nNOT degraded, so that one message is not about a broken node; it still has to stay\non the screen while the operator goes and enables a transport on it, which is the\none thing a toast could not do for it.\n\nThe same element, but NOT the same word above it \u2014 M18.1's review. The banner said\n`failed` over both, and the first-run answer it says it over is a healthy draft that\nhas never been dialled; on this button `failed` additionally means \"the node is now\ndegraded\", which is the one thing the refusal exists to stop the operator believing.",
+        "operationId": "apply_node_panel_nodes__node_id__apply_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "node_id",
+            "required": true,
+            "schema": {
+              "title": "Node Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Apply Node"
+      }
+    },
+    "/panel/nodes/{node_id}/direct": {
+      "get": {
+        "description": "A node's direct-sites switch, with its entry-side resolver.",
+        "operationId": "node_direct_dialog_panel_nodes__node_id__direct_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "node_id",
+            "required": true,
+            "schema": {
+              "title": "Node Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Node Direct Dialog"
+      },
+      "post": {
+        "description": "Switch a node's direct sites on or off. Changes the record; the next apply carries it.",
+        "operationId": "set_node_direct_panel_nodes__node_id__direct_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "node_id",
+            "required": true,
+            "schema": {
+              "title": "Node Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_set_node_direct_panel_nodes__node_id__direct_post"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Set Node Direct"
+      }
+    },
+    "/panel/nodes/{node_id}/probe": {
+      "post": {
+        "description": "Ask a node what it is actually running, and say so on the console.\n\nBOTH ANSWERS PERSIST \u2014 M22.3, and the previous sentence here is the finding. It read\n*\"a healthy answer is a toast: it is good news and it does not need to survive the\nnext click\"*, which is right about a mutation and wrong about this button. Acceptance\npressed probe four times, waiting 2, 3, 4 and 8 seconds, and never saw an answer at\nall, while every FAILING probe's banner was there at the same waits \u2014 because a toast\nis cleared after 2200ms and that is shorter than the time it takes to look.\n\nA probe is not a mutation. Nothing changed, and its answer is not a confirmation of\nsomething the operator already knows they did \u2014 it IS the thing they pressed the\nbutton for, the only oracle this console has for \"is that node working\", and an\noracle nobody can read is not an oracle. So a healthy answer is a NOTICE in the\nbanner slot: the quieter weight, the same lifetime as a failure, cleared by the next\naction or by navigating away. Anything else is the failure banner, unchanged \u2014 an\nunreachable node, a crash loop, or one running a configuration older than the file\non it, is a fault the operator has to still be able to read while they act on it.\n\nTHE SENTENCE ITSELF IS NARROWER THAN IT WAS, and that is M22.2: it says what was\nchecked \u2014 containers up, ports held, read on the node rather than dialled from\noutside \u2014 instead of the single word \"serving\", which is what an operator read as\n\"working\" about a node that was crash-looping on six consecutive probes.\n\nUntil M9.6 there was a second probe route, ``/nodes/{id}/health``, answering the\npre-redesign page with a ``panel/health.html`` fragment. It went with the page; the\njudgement it made in markup is ``console.health_summary``, which composes it as text.\n\nA node whose record cannot produce an SSH session at all \u2014 no address, or a stored\nkey that will not load \u2014 never reaches the probe: ``check_node`` builds its target\nthrough ``apply.target_for``, which refuses those two before dialling. That refusal\nis an answer to the operator, not a fault, so it is shown here the way a failed\napply is. Without this arm it was a 500, and a 500 on this button is the one outcome\nthe screen has no way to explain.\n\nAND SINCE M23's ROUND 12 THIS BUTTON REFUSES A NODE OUTRIGHT, which it never did\nbefore: one whose record says its host is gone is not dialled at all. The walk found\nthis button and the one beside it disagreeing about a single address \u2014 apply turned it\naway because it \"may now answer for somebody else\", and probe opened an SSH session to\nit. ``services/health.py`` holds the guard and ``apply.CANNOT_BE_DIALLED`` holds the\nreasoning, including what refusing costs; what belongs here is the word above the\nbanner, which is `refused` and not `failed`.",
+        "operationId": "probe_node_panel_nodes__node_id__probe_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "node_id",
+            "required": true,
+            "schema": {
+              "title": "Node Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Probe Node"
+      }
+    },
+    "/panel/nodes/{node_id}/resolver": {
+      "get": {
+        "description": "Where this node's lookups go through its hop \u2014 the one edit a node record admits.",
+        "operationId": "node_resolver_dialog_panel_nodes__node_id__resolver_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "node_id",
+            "required": true,
+            "schema": {
+              "title": "Node Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Node Resolver Dialog"
+      },
+      "post": {
+        "description": "Set a node's resolver from the console \u2014 M16, after the node was registered.\n\nIt exists because a node that dials a hop does not render without one and the upgrade\nthat added the field gave every existing node none: without it, the field's own entry\nnode could not be applied again, nor reached by a revocation. Everything else on a\nnode record stays fixed, and a new host is still a new node.\n\nBoth refusals land under the one box at 422 \u2014 an empty box, and a value ``edge`` would\nnever render \u2014 with what was typed kept, because an address is not a secret.",
+        "operationId": "set_node_resolver_panel_nodes__node_id__resolver_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "node_id",
+            "required": true,
+            "schema": {
+              "title": "Node Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_set_node_resolver_panel_nodes__node_id__resolver_post"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Set Node Resolver"
+      }
+    },
+    "/panel/nodes/{node_id}/ssh-key": {
+      "get": {
+        "description": "Give this node the key `control` reaches it with \u2014 M23.\n\nThe second edit a node record admits, and it exists because the add-node dialog\ninvites a node without a key (*\"Optional now\"*) while nothing could supply one\nafterwards: the real-host walk found every candidate route 404ing, leaving such a\nnode unappliable and unreachable by a revocation for good.\n\n``has_key`` and never the key. Whether one is stored is a fact the operator needs \u2014\nit decides whether this dialog is supplying or replacing \u2014 and the value itself is\nthe one credential in this system that reaches every host in the fleet.",
+        "operationId": "node_ssh_key_dialog_panel_nodes__node_id__ssh_key_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "node_id",
+            "required": true,
+            "schema": {
+              "title": "Node Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Node Ssh Key Dialog"
+      },
+      "post": {
+        "description": "Store the pasted key, or say why it cannot be read \u2014 M23.\n\nNOTHING TYPED COMES BACK. Every other refusal in this console re-fills the boxes it\nrefused, and this one may not: putting a submitted private key back into the markup\nwould make the panel a place key material appears, which is the rule the add-node\ndialog states for the same box. The refusal quotes no part of what was pasted either\n\u2014 ``SSH_KEY_UNUSABLE`` is a sentence about the shape of a key and never about this\none.",
+        "operationId": "set_node_ssh_key_panel_nodes__node_id__ssh_key_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "node_id",
+            "required": true,
+            "schema": {
+              "title": "Node Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_set_node_ssh_key_panel_nodes__node_id__ssh_key_post"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Set Node Ssh Key"
+      }
+    },
+    "/panel/nodes/{node_id}/state": {
+      "get": {
+        "description": "Where this node may go from where it is, and what each of those does to a link.",
+        "operationId": "node_state_dialog_panel_nodes__node_id__state_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "node_id",
+            "required": true,
+            "schema": {
+              "title": "Node Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Node State Dialog"
+      },
+      "post": {
+        "description": "Move a node between states from the console \u2014 charter criterion 2.\n\n``GET`` and ``POST`` of this path are two different jobs and that is not a collision:\nthe GET above renders the dialog, this answers what it was submitted with. The name\nwas ``/set-state`` until M9.6, only because the pre-redesign page drove the short one\nwith htmx and so could not be told apart from the console by a header.\n\nBoth refusals land on the ``state`` control at 422 rather than becoming a banner, and\nboth are about that control: an unknown word, or a transition this node may not make.\nThe second is only reachable from a dialog opened before somebody else moved the node\n\u2014 which is exactly when the operator needs to see the current answer, and re-rendering\nthe dialog is what gives them one.",
+        "operationId": "set_node_state_panel_nodes__node_id__state_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "node_id",
+            "required": true,
+            "schema": {
+              "title": "Node Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_set_node_state_panel_nodes__node_id__state_post"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Set Node State"
+      }
+    },
+    "/panel/nodes/{node_id}/transports": {
+      "get": {
+        "description": "What this node offers, and the form that adds one more.\n\nTwo things in one dialog on purpose, and it is the one dialog in this console that\nholds both a list and a creation form: they are a single subject \u2014 which protocols\nthis node hands to a user \u2014 and the operator reading the list is almost always about\nto act on it. Splitting them would put the same node's answer behind two buttons in\none row's actions cell.\n\n``GET`` and ``POST`` of this path are two different jobs and that is not a collision:\nthe POST is the enable route further down, which this dialog's form submits to.",
+        "operationId": "node_transports_dialog_panel_nodes__node_id__transports_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "node_id",
+            "required": true,
+            "schema": {
+              "title": "Node Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Node Transports Dialog"
+      },
+      "post": {
+        "description": "Enable a transport, taking its parameters from the submitted form.\n\nThe console asks with htmx and gets the console's answer \u2014 the dialog closes, a\ntoast names what was enabled, the tables refresh. Until M9.6 this route also\nanswered the pre-redesign page's plain browser POST with a 303; that page is gone\nand so is the redirect, and with it the BARE field names that form submitted.\n\nThe form is read as a flat mapping and handed to the transport's own validator\nuntouched. That is what makes a NEW protocol appear in this panel with no change\nhere: this function does not know any protocol's field names, and the ``params``\nit forwards are whatever that transport declared it needs.\n\nEVERY BOX IS NAMED ``<transport>-<field>``. The dialog renders a group of boxes per\ntransport and hides all but the chosen one \u2014 a hidden input is still submitted, so\nwith every group naming its boxes plainly a second transport's ``port`` would arrive\nunder the same name and the last one would win. Until M9.6 a bare name was accepted\nas a fallback, because the pre-redesign page built only the chosen transport's boxes\nin JavaScript and named them plainly; that page is gone, and a bare name is now one\nthis form cannot read like any other.",
+        "operationId": "enable_transport_panel_nodes__node_id__transports_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "node_id",
+            "required": true,
+            "schema": {
+              "title": "Node Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Enable Transport"
+      }
+    },
+    "/panel/overview/body": {
+      "get": {
+        "description": "The Overview's content on its own, for the refresh after a mutation.",
+        "operationId": "overview_body_panel_overview_body_get",
+        "responses": {
+          "200": {
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Overview Body"
+      }
+    },
+    "/panel/reach": {
+      "post": {
+        "description": "Apply ONE node through the fan-out, and answer with its row \u2014 M32.\n\nPressed three ways, all with the same meaning: by the add dialog for each node its new\nusers were given (``node`` carries the ones still to do, first is applied now), by a\nrow's retry, and by the \"Apply <node>\" button in the not-pushed block inside the link\ndialog. Always ``onboarding.reach``, so always ``only_if_serving``: nothing on this\npath puts a node into service \u2014 that is the Nodes screen's apply, and a node not\nserving is reported here and left alone.\n\nThe answer is the node's result row, then \u2014 when ``node`` named more \u2014 the next\nnode's pending row, which asks for itself the moment it is swapped in; so the dialog\nreaches its nodes one after another with each result on screen as it lands. When\n``user`` is given (the add dialog), the line saying where their link works is\nre-measured and swapped out of band after every node.\n\nThe row's sentence is composed from the failure's KIND only, after the node's NAME the\nrow already shows (``onboarding.why_not_reached_after_its_name``): a failure's own\nmessage can carry an upstream checker's output, which is known to quote the node's\nprivate key. The Nodes screen's\napply is where the full reason is read, and every sentence ends there.",
+        "operationId": "reach_node_panel_reach_post",
+        "requestBody": {
+          "content": {
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_reach_node_panel_reach_post"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Reach Node"
+      }
+    },
+    "/panel/routing": {
+      "get": {
+        "description": "Routing \u2014 the lists that decide which sites an entry opens from its own address.",
+        "operationId": "routing_screen_panel_routing_get",
+        "responses": {
+          "200": {
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Routing Screen"
+      }
+    },
+    "/panel/routing/apply": {
+      "post": {
+        "description": "Apply every entry with the switch on whose config differs from what it holds.\n\nWhat the nightly run does after its fetch, pressed by hand. Each apply restarts that\nentry's proxy, which drops anyone connected through it for a second or two.",
+        "operationId": "routing_apply_panel_routing_apply_post",
+        "responses": {
+          "200": {
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Routing Apply"
+      }
+    },
+    "/panel/routing/body": {
+      "get": {
+        "description": "The screen's content on its own, for the refresh after a change or during a fetch.",
+        "operationId": "routing_body_panel_routing_body_get",
+        "responses": {
+          "200": {
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Routing Body"
+      }
+    },
+    "/panel/routing/entries": {
+      "post": {
+        "description": "Add a destination to *always direct* or *never direct*; a refusal stays in the dialog.",
+        "operationId": "routing_add_entry_panel_routing_entries_post",
+        "requestBody": {
+          "content": {
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_routing_add_entry_panel_routing_entries_post"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Routing Add Entry"
+      }
+    },
+    "/panel/routing/entries/new": {
+      "get": {
+        "operationId": "routing_entry_dialog_panel_routing_entries_new_get",
+        "responses": {
+          "200": {
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Routing Entry Dialog"
+      }
+    },
+    "/panel/routing/entries/{entry_id}/remove": {
+      "post": {
+        "operationId": "routing_remove_entry_panel_routing_entries__entry_id__remove_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "entry_id",
+            "required": true,
+            "schema": {
+              "title": "Entry Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Routing Remove Entry"
+      }
+    },
+    "/panel/routing/fetch": {
+      "post": {
+        "description": "Start fetching every source that is on, BESIDE this request rather than in it.\n\nA fetch can take a list host's whole timeout per source, and a page that waits for\nit is a page an operator reloads mid-run. The answer comes back at once; the screen\npolls while the run is going and redraws from the rows it writes. Nothing is applied:\na fetch changes the lists, and \"apply\" is a separate press.",
+        "operationId": "routing_fetch_panel_routing_fetch_post",
+        "responses": {
+          "200": {
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Routing Fetch"
+      }
+    },
+    "/panel/routing/lookup": {
+      "post": {
+        "description": "Where an entry with the switch on would send one destination. Answers; records nothing.\n\nNot logged, not audited and not stored: a lookup is a question about the lists, and a\nrecord of the destinations an owner asked about would be the start of the record this\nfeature must never keep.",
+        "operationId": "routing_lookup_panel_routing_lookup_post",
+        "requestBody": {
+          "content": {
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_routing_lookup_panel_routing_lookup_post"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Routing Lookup"
+      }
+    },
+    "/panel/routing/sources": {
+      "post": {
+        "description": "Add a source by name and https address. Nothing is fetched until \"fetch now\".",
+        "operationId": "routing_add_source_panel_routing_sources_post",
+        "requestBody": {
+          "content": {
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_routing_add_source_panel_routing_sources_post"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Routing Add Source"
+      }
+    },
+    "/panel/routing/sources/new": {
+      "get": {
+        "operationId": "routing_source_dialog_panel_routing_sources_new_get",
+        "responses": {
+          "200": {
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Routing Source Dialog"
+      }
+    },
+    "/panel/routing/sources/{source_id}/remove": {
+      "get": {
+        "operationId": "routing_remove_dialog_panel_routing_sources__source_id__remove_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "source_id",
+            "required": true,
+            "schema": {
+              "title": "Source Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Routing Remove Dialog"
+      },
+      "post": {
+        "operationId": "routing_remove_source_panel_routing_sources__source_id__remove_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "source_id",
+            "required": true,
+            "schema": {
+              "title": "Source Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Routing Remove Source"
+      }
+    },
+    "/panel/routing/sources/{source_id}/switch": {
+      "post": {
+        "operationId": "routing_switch_source_panel_routing_sources__source_id__switch_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "source_id",
+            "required": true,
+            "schema": {
+              "title": "Source Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_routing_switch_source_panel_routing_sources__source_id__switch_post"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Routing Switch Source"
+      }
+    },
+    "/panel/routing/suggestions": {
+      "post": {
+        "operationId": "routing_add_suggestion_panel_routing_suggestions_post",
+        "requestBody": {
+          "content": {
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_routing_add_suggestion_panel_routing_suggestions_post"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Routing Add Suggestion"
+      }
+    },
+    "/panel/routing/updates/{version_id}/approve": {
+      "post": {
+        "description": "Put a held update into force. Entries carry it at their next apply.",
+        "operationId": "routing_approve_panel_routing_updates__version_id__approve_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "version_id",
+            "required": true,
+            "schema": {
+              "title": "Version Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Routing Approve"
+      }
+    },
+    "/panel/routing/updates/{version_id}/reject": {
+      "post": {
+        "description": "Refuse a held update: the version in force stays, and this one is not asked again.",
+        "operationId": "routing_reject_panel_routing_updates__version_id__reject_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "version_id",
+            "required": true,
+            "schema": {
+              "title": "Version Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Routing Reject"
+      }
+    },
+    "/panel/settings": {
+      "get": {
+        "description": "Settings \u2014 what this control plane is running with, and where each value changes.\n\nREAD-ONLY, and there is no POST beside it. ``docs/decisions.md`` (2026-09-11): the\ndesign's Panel form is dropped whole rather than drawn and refused, because a form\nthat saves a value the process only reads from the environment at boot is a lie\ntold in a text field, and the narrower reading \u2014 draw it, refuse the save \u2014 is the\nsame lie with a worse error message.\n\nIt renders ``request.app.state.settings``: the live object this application was\nbuilt with, never ``os.environ`` and never a file. That is what makes the screen\ntrue of the process the operator is signed into rather than of an env file that\nmay have been edited since boot \u2014 and it is what stops the screen going stale,\nsince there is no second copy of a value here to drift from the one in use.\n\nThe SECOND console screen with no session dependency (the Transports screen was\nthe first, and M9.3's note calling it \"the only\" one is superseded here). Nothing\non it is a fact about the fleet, so there is no query to make; it is on ``router``,\nso it is still operator-only. A later step wanting a fleet fact on this screen adds\nthe session back \u2014 and at that point *\"does it move when a user connects?\"*\napplies to whatever it wants to put here.\n\nNo self-swapping fragment and no ``-changed`` trigger, for the Transports screen's\nreason: nothing this panel can do changes what this process was started with, so a\n``/panel/settings/table`` URL would exist only to be listed.",
+        "operationId": "settings_screen_panel_settings_get",
+        "responses": {
+          "200": {
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Settings Screen"
+      }
+    },
+    "/panel/transports": {
+      "get": {
+        "description": "Transports \u2014 what this image can speak, and what each protocol survives.\n\nRead-only, and the only console screen that takes no session: its whole content is\ndiscovered from the packages under ``edge/transports/``, so there is nothing about\nthe fleet on it and nothing a query could add. It also has no self-swapping\nfragment for the same reason \u2014 the other three screens have one so a mutation can\nrefresh them, and no mutation in this panel can change which protocols the image\nships. A ``/panel/transports/table`` URL would exist only to be listed.\n\nNote that ``GET /panel/transports`` cannot collide with the withdraw and offer\nroutes on ``/panel/transports/{node_transport_id}/...`` further up: different shape,\nand a different subject \u2014 this screen is about the protocols the IMAGE ships, those\nare about one row on one node.",
+        "operationId": "transports_screen_panel_transports_get",
+        "responses": {
+          "200": {
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Transports Screen"
+      }
+    },
+    "/panel/transports/{node_transport_id}/offer": {
+      "post": {
+        "description": "Put a withdrawn transport back into every user's link. No confirmation: it takes\nnothing away, and what it gives is stated on the row the button sits on.",
+        "operationId": "offer_transport_panel_transports__node_transport_id__offer_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "node_transport_id",
+            "required": true,
+            "schema": {
+              "title": "Node Transport Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Offer Transport"
+      }
+    },
+    "/panel/transports/{node_transport_id}/remove": {
+      "get": {
+        "description": "The confirmation for the one destructive action on this row \u2014 M15.2.\n\nIts own dialog rather than a second button on the withdraw one: UI-PATTERNS \u00a73 asks\na destructive action to state its blast radius, and these two have different ones.\nThe subject is ``console.offer_row``, so the title names the row the way every other\nscreen does \u2014 qualified by the config name where a node runs two instances of one\ntransport, which is the only thing telling them apart.",
+        "operationId": "remove_transport_dialog_panel_transports__node_transport_id__remove_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "node_transport_id",
+            "required": true,
+            "schema": {
+              "title": "Node Transport Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Remove Transport Dialog"
+      },
+      "post": {
+        "description": "Delete one transport from a node, with the material minted under it \u2014 M15.2.\n\nThe row is read BEFORE the service runs, which is not the ordering the neighbouring\nwithdraw route merely happens to use: after this commits there is no row to project,\nso the toast's subject has to have been taken while it existed.\n\nA toast rather than a banner, like every other deliberate act that succeeded. What it\nleaves behind \u2014 a host still serving what this panel no longer knows about \u2014 is in\nthe sentence, and the confirmation said it before they pressed.",
+        "operationId": "remove_transport_panel_transports__node_transport_id__remove_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "node_transport_id",
+            "required": true,
+            "schema": {
+              "title": "Node Transport Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Remove Transport"
+      }
+    },
+    "/panel/transports/{node_transport_id}/withdraw": {
+      "get": {
+        "description": "The confirmation. UI-PATTERNS \u00a73: a destructive action confirms in a dialog.",
+        "operationId": "withdraw_transport_dialog_panel_transports__node_transport_id__withdraw_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "node_transport_id",
+            "required": true,
+            "schema": {
+              "title": "Node Transport Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Withdraw Transport Dialog"
+      },
+      "post": {
+        "description": "Take one transport out of every user's subscription \u2014 criterion 3's other half.\n\nOn this path rather than the pre-redesign page's ``POST /transports/{id}/state``\nonly until M9.6 deleted that page; the direction stays in the URL rather than in a\nfield for the reason ``_set_offered`` gives.",
+        "operationId": "withdraw_transport_panel_transports__node_transport_id__withdraw_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "node_transport_id",
+            "required": true,
+            "schema": {
+              "title": "Node Transport Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Withdraw Transport"
+      }
+    },
+    "/panel/users": {
+      "get": {
+        "description": "Users \u2014 the people who can dial the mesh.\n\nThe screen says \"users\" and this function, its route and everything under it say\n``user`` too, since M29 \u2014 the screens had said it for eleven milestones while the\ncode said something else, and that is the gap M29 closed rather than a new rule.",
+        "operationId": "users_screen_panel_users_get",
+        "responses": {
+          "200": {
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Users Screen"
+      },
+      "post": {
+        "description": "Create one or more users, hand back their links, and start reaching their nodes.\n\nM8.5's behaviour is still in the return values: on success the response REPLACES the\nadd-user dialog with the dialog that hands the links over, so the operator never has\nto go looking for what they just created. ``users-created`` routes the console to\nUsers, and the screen it lands on renders its table fresh.\n\nSINCE M32 IT ALSO REACHES THE NODES, and not inside this request. The users are\ncreated and committed here and the dialog comes back at once with one row per node\nthey were given, the first of which asks ``reach_node`` to apply it as soon as it is\non screen; each answer brings the next node's row with it. Rejected: applying every\nnode inside this request \u2014 one apply is 20\u201340 s and an add touching two nodes would\nhold a single request for over a minute behind no progress at all, where a closed tab\nor an impatient second press would leave the operator unable to tell what landed.\nOne node per request is the length of the Nodes screen's own apply, which already\ncrosses the same proxy and the same browser, and it is what lets each row say its own\nresult and carry its own retry.\n\n``nicknames`` is the dialog's box, one per line. ``nickname`` is the single field the\ndialog had before M32, still accepted so a request built against it keeps working; the\ntwo are read as one list.\n\nA refusal comes back as the same dialog with the message under the box, at 422.\nField-level and not a toast: a toast is gone in 2200ms and would leave the operator\nstaring at a form that will not submit.",
+        "operationId": "create_user_panel_users_post",
+        "requestBody": {
+          "content": {
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_create_user_panel_users_post"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create User"
+      }
+    },
+    "/panel/users/new": {
+      "get": {
+        "description": "The empty add-user dialog \u2014 and, since M17.2, whether there is room for one.\n\nIT TAKES A SESSION NOW, which the \"it asks for one field\" version deliberately did\nnot. Creating a user grants them an address on every serving transport that hands out\none, so a full pool anywhere in the fleet refuses every submission of this form. The\ndialog asks the same question the service asks (``console.full_pools``, which is\n``addresses.shortfalls(extra=1)``) and draws no submit button when the answer is not\nempty: a control whose only outcome is a refusal is worse than the sentence that\nexplains why there is no control.",
+        "operationId": "add_user_dialog_panel_users_new_get",
+        "responses": {
+          "200": {
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Add User Dialog"
+      }
+    },
+    "/panel/users/table": {
+      "get": {
+        "description": "The users table on its own, for the refresh after a mutation.",
+        "operationId": "users_table_panel_users_table_get",
+        "responses": {
+          "200": {
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Users Table"
+      }
+    },
+    "/panel/users/{user_id}/link-limit": {
+      "post": {
+        "operationId": "set_user_link_limit_panel_users__user_id__link_limit_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "title": "User Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_set_user_link_limit_panel_users__user_id__link_limit_post"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Set User Link Limit"
+      }
+    },
+    "/panel/users/{user_id}/links": {
+      "get": {
+        "operationId": "user_links_dialog_panel_users__user_id__links_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "title": "User Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "User Links Dialog"
+      },
+      "post": {
+        "operationId": "add_user_link_panel_users__user_id__links_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "title": "User Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_add_user_link_panel_users__user_id__links_post"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Add User Link"
+      }
+    },
+    "/panel/users/{user_id}/links/{link_id}/revoke": {
+      "get": {
+        "operationId": "revoke_link_dialog_panel_users__user_id__links__link_id__revoke_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "title": "User Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "link_id",
+            "required": true,
+            "schema": {
+              "title": "Link Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Revoke Link Dialog"
+      },
+      "post": {
+        "operationId": "revoke_link_panel_users__user_id__links__link_id__revoke_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "title": "User Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "link_id",
+            "required": true,
+            "schema": {
+              "title": "Link Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Revoke Link"
+      }
+    },
+    "/panel/users/{user_id}/revoke": {
+      "get": {
+        "description": "The confirmation. UI-PATTERNS \u00a73: destructive actions confirm in a dialog.",
+        "operationId": "revoke_user_dialog_panel_users__user_id__revoke_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "title": "User Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Revoke User Dialog"
+      },
+      "post": {
+        "description": "Revoke everywhere, and report the honest outcome \u2014 including partial success.\n\nThe nickname is read BEFORE the revocation so the message names the person even\nif the revocation path detaches the row.\n\nA complete revocation gets a toast. An incomplete one gets a BANNER instead, and\nthe difference is deliberate: a revocation that could not reach every node leaves\nsomebody still connected, and a message that removes itself after 2200ms is the\nwrong carrier for that. The banner stays until the next successful action.\n\n``confirmed`` AND NOT ``complete`` DECIDES WHICH \u2014 M23, found by pressing the button\ntwice on the real hosts. The first press failed honestly on a node it could not\nupdate; the second answered *\"kolya revoked \u2014 link is dead\"*, because the credential\nrows were gone by then and a fan-out with nothing to push cannot fail. Pressing again\nafter a failure is the natural gesture of an operator cutting somebody off in a hurry,\nand this is the one sentence in the console that must never be the reassuring one by\naccident. The second press is a banner now, carrying the service's own account of\nwhat a press that changed nothing can and cannot tell them.",
+        "operationId": "revoke_user_panel_users__user_id__revoke_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "title": "User Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Revoke User"
+      }
+    },
+    "/panel/users/{user_id}/subscription": {
+      "get": {
+        "description": "Show the URL or URLs to send this user, in its own dialog.\n\nOn demand rather than as a column in the users table: the table is the page the\noperator leaves open, and a live bearer credential should not sit on screen \u2014 or\nin a screenshot \u2014 the whole time. UI-PATTERNS \u00a79 gives the URL its own dialog with\na copy button for exactly this reason.",
+        "operationId": "user_subscription_panel_users__user_id__subscription_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "title": "User Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "link_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Link Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "User Subscription"
+      }
+    },
+    "/sub/{token}": {
+      "get": {
+        "description": "Return this user's subscription in the requested shape, or 404.\n\nTwo shapes, one token, one route (item 27). Without ``?format=`` the response is\nbyte for byte what it has always been \u2014 the link a user already holds must not\nchange meaning because a second shape was added.",
+        "operationId": "deliver_subscription_sub__token__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "token",
+            "required": true,
+            "schema": {
+              "maxLength": 512,
+              "minLength": 16,
+              "title": "Token",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/SubscriptionFormat",
+              "default": "v1-uri-list"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Deliver Subscription"
+      }
+    }
+  }
+}

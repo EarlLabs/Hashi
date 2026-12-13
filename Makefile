@@ -29,7 +29,7 @@ COMPOSE_DEV := $(COMPOSE) -f deploy/docker-compose.dev.yml
 COMPOSE_PANEL_SSH := $(COMPOSE) -f deploy/docker-compose.public.yml
 COMPOSE_PANEL := $(COMPOSE_PANEL_SSH) -f deploy/docker-compose.tunnel.yml
 
-.PHONY: setup env verify e2e-verify test test-control test-edge test-infra test-e2e lint \
+.PHONY: setup env verify e2e-verify test test-control test-edge test-infra test-e2e lint spec-contract \
         up up-dev up-panel up-panel-over-ssh restart-control down logs ps \
         e2e-up e2e-down e2e-reset e2e-psql \
         e2e-secrets e2e-secrets-live panel-bootstrap mgmt-tunnel node-bootstrap hash-password
@@ -154,6 +154,17 @@ test-e2e:
 lint:
 	$(need_venv)
 	$(PY) -m ruff check .
+
+## --- the spec (aikit.yml's `spec` block) -----------------------------------
+
+# The route contract, generated from the code and committed: spec/contract/openapi.json.
+# aikit's spec check compares every endpoint a scenario diagram names against it. It is
+# built in-process by scripts/spec/openapi.py and never served — the running app keeps
+# openapi_url off. NOT part of `verify`: mid-milestone the routes and the approved
+# diagrams disagree by design, and the spec is reconciled once, after the last step.
+spec-contract:
+	$(need_venv)
+	$(PY) scripts/spec/openapi.py
 
 ## --- running the stack ------------------------------------------------------
 
