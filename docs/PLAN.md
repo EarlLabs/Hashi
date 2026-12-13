@@ -16,28 +16,22 @@ Charter: `docs/product/charter.md`. Frozen acceptance criteria:
 
 ---
 
-## Execution order — proposed 2026-12-13, to be confirmed by the owner
+## Execution order — set by the owner 2026-12-13
 
-The open milestones, in the order to build them. No milestone starts before the owner
-approves it. The order is about urgency and dependencies, not size.
+The open milestones, in the owner's order. Each one is built in turn; this order is
+the owner's approval to start them in sequence.
 
-- **P0 — not a milestone, an operation:** move the entry's hop from `leaf-ams` to
-  `leaf-ams2`. Every entry user's exit hangs on one grandfathered UDP flow to a
-  leaf whose address is dead from Russia. New UDP to `leaf-ams2` passes (probed
-  2026-12-13). **Deferred by the owner on 2026-12-13.** Listed first so it is not
-  forgotten.
-1. **M45** — XHTTP as the entry's one way in, on 443. The only transport that held
-   from the owner's home on 2026-12-13. It fixes the user → entry leg for everyone.
-2. **M43** — node health watch with Telegram alerts. On 2026-12-13 a dead node was
-   found by accident.
-3. **M47** — the hop over TCP instead of AmneziaWG, together with replacing `leaf-ams`.
-- **In parallel, at any point:** **M44** (private nodes and the owner's scripts,
-  already in progress on `feat/private-nodes`) and **M46** (link limits in the panel:
-  small and independent).
-4. **M48** — the panel behind mTLS. It comes after M45 because both share 443.
-5. **M35** — the per-app config page. It comes after M45, so XHTTP is among its formats.
-6. **M49** — the panel redesign. It is the largest and least urgent, and it comes
-   last so the map has health (M43), hop transports (M47) and private nodes (M44) to show.
+1. **M45** — XHTTP as the entry's one way in, on 443.
+2. **M43** — node health watch with Telegram alerts.
+3. **M44** — private nodes and the owner's client scripts (started on `feat/private-nodes`).
+4. **M48** — the panel on the open internet behind mTLS.
+5. **M49** — the panel redesign: the fleet as a map.
+6. **M47** — the entry's hop over TCP instead of AmneziaWG.
+7. **M35** — one link, a page with plain and with-rules configs per app.
+8. **M46** — link limits set live in the panel.
+
+Moving the entry's hop off `leaf-ams` is **not** to be done until the owner asks for it
+(the owner's decision, 2026-12-13).
 
 ## General rules for every milestone below
 
