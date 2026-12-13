@@ -2,8 +2,8 @@
 
 WHAT: one pass of every check against one node (or the whole fleet), returned as a list of
       ``CheckResult``: which node, which check, at which level, what came out and why.
-      Nothing is scheduled, remembered, thresholded or announced here — those are M43.2
-      and M43.3, which consume these results.
+      Nothing is scheduled, remembered, thresholded or announced here: a pass returns its
+      results and stops.
 WHY:  on 2026-12-13 a leaf was unreachable as a whole IP and nothing said so, while the one
       surviving hop flow carried every entry user. The checks are what would have said it:
       the transports' ports and handshakes (plain level), a real tunnel through each
@@ -17,9 +17,9 @@ HOW:  everything is read from the node records: the address, the enabled user-fa
       ``if transport ==`` here.
 
       THREE OUTCOMES, ``PASS``, ``FAIL`` and ``UNKNOWN``, which is M22's lesson: could not
-      ask is not no. An SSH failure leaves the hop reading ``UNKNOWN`` (HW-9) so the alert
-      says "cannot be applied" and not a guessed hop failure; a node never applied with the
-      watch's credential leaves the inside check ``UNKNOWN`` (HW-27).
+      ask is not no. An SSH failure leaves the hop reading ``UNKNOWN`` (HW-9) rather than a
+      guessed hop failure; a node never applied with the watch's credential leaves the
+      inside check ``UNKNOWN`` (HW-27).
 
       EVERY REASON IS A MEMBER OF ``Reason``, a closed vocabulary, and no result carries
       free text. That is HW-22 by construction: an exception message can quote a host, a
@@ -54,8 +54,8 @@ from edge.health import reach
 from edge.registry import HopReading, Layer4, SubscriptionFormat, TransportMeta, discover, profile
 
 # HW-10: the watch dials these and no others. A draft was never put in service and a
-# retired node's host is usually gone; dialling either would page about a node nobody
-# runs.
+# retired node's host is usually gone, so a result about either would describe a node
+# nobody runs.
 WATCHED = (NodeState.ACTIVE, NodeState.DEGRADED)
 
 
@@ -81,7 +81,7 @@ class Check(enum.StrEnum):
 class Outcome(enum.StrEnum):
     PASS = "pass"
     FAIL = "fail"
-    # Could not ask. Never alerted on and never counted as a failure.
+    # Could not ask: not a failure, and different from FAIL on purpose.
     UNKNOWN = "unknown"
 
 
@@ -338,8 +338,8 @@ async def _plain_and_inside(
         add(Check.TUNNEL, Level.INSIDE, Outcome.UNKNOWN, row.tunnel)
         return results
     assert prober is not None and expected_exit is not None  # a request implies both
-    # One tunnel at a time: the prober serves them one at a time, and the wait in its queue
-    # would otherwise count against this request's timeout and read as "could not ask".
+    # One tunnel at a time, so a request's timeout covers its own tunnel and not the time it
+    # spent waiting behind this node's others (see ``deploy/prober/prober.py``).
     async with tunnel_lock:
         answer = await prober.tunnel(row.tunnel)
     if answer is None:
@@ -519,7 +519,7 @@ async def run_fleet_checks(
     now: datetime.datetime,
     previous_hops: dict[str, HopReading] | None = None,
 ) -> list[NodeReport]:
-    """One pass over every watched node (HW-10), nodes checked together."""
+    """One pass over every watched node (HW-10), nodes checked one after another."""
     listed = await session.execute(
         select(Node).where(Node.state.in_(WATCHED)).order_by(Node.created_at, Node.id)
     )

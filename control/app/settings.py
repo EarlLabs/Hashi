@@ -183,7 +183,7 @@ class Settings(BaseSettings):
     #
     # Every ceiling and address the checks use, so none is written into a service
     # (``CLAUDE.md``: nothing hardcoded). The schedule, the down/up thresholds and the
-    # alert path are later steps' settings and are not here.
+    # alerting are not settings of this step.
     #
     # ``health_connect_timeout``: seconds one TCP connect or TLS handshake to a node's
     # port may take before it counts as no answer.
@@ -193,17 +193,17 @@ class Settings(BaseSettings):
     # every two minutes while it carries anything, so five minutes tolerates two missed
     # renewals before one idle gap reads as a dead hop.
     health_hop_max_handshake_age: float = Field(default=300.0, gt=0)
-    # ``prober_url``: where the prober container answers on the local docker network (ADR
-    # 0002). Unset means no prober is configured, and every inside-level check then says it
-    # could not ask rather than failing. ``probe_fetch_url``: the URL the prober fetches
-    # through each tunnel to learn the exit address; unset has the same effect. Neither has
-    # a default, because a default would be an address this project chose for the fleet.
+    # ``prober_url``: where the prober container answers (ADR 0002). ``probe_fetch_url``:
+    # the URL fetched through each tunnel to learn the exit address. Unset, either one
+    # leaves an inside-level check with nothing to ask. Neither has a default, because a
+    # default would be an address this project chose for the fleet.
     prober_url: str | None = None
     probe_fetch_url: str | None = None
-    # ``prober_timeout``: seconds the prober gets for one tunnel. Longer than the prober's
-    # worst chain of steps (start the client, then fetch through it, at 15 seconds each by
-    # default), so a slow dead tunnel is answered and not cut off here.
-    prober_timeout: float = Field(default=60.0, gt=0)
+    # ``prober_timeout``: seconds one request to the prober may take. It must exceed the
+    # prober's worst case for one tunnel, or a slow dead tunnel is cut off here instead of
+    # being answered; see ``deploy/prober/prober.py`` and ``PROBER_STEP_TIMEOUT`` in
+    # ``deploy/docker-compose.yml``.
+    prober_timeout: float = Field(default=90.0, gt=0)
 
     # How long the audit trail keeps an entry, in days. Thirty rather than ninety or
     # forever: what the trail answers — did I do this, what did I change before it

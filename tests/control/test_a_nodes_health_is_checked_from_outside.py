@@ -635,3 +635,72 @@ async def test_no_result_names_an_address_a_credential_or_a_user(
     for forbidden in (ENTRY_ADDRESS, LEAF_ADDRESS, subject, FETCH_URL, "kolya"):
         assert forbidden not in text
     assert all(isinstance(r.reason, Reason) for r in report.results)
+
+
+async def test_one_nodes_tunnels_are_asked_one_at_a_time(
+    client, session, reality_params, network, watch_settings
+) -> None:
+    """HW-26: two tunnels on one node never overlap, so one timeout covers one tunnel."""
+    import asyncio
+
+    node_id = await a_node(
+        client, session, name="leaf", address=LEAF_ADDRESS, params=reality_params
+    )
+    second = await client.post(
+        f"/api/nodes/{node_id}/transports",
+        json={
+            "transport_name": "vless-reality",
+            "params": {**reality_params, "port": 9443},
+        },
+    )
+    assert second.status_code == 201, second.text
+    session.expire_all()
+    node = await nodes.get_node(session, node_id)
+    for row in node.transports:
+        credential = await probe_credentials.ensure(session, row)
+        credential.placed_at = NOW
+    await session.commit()
+
+    class Overlapping(FakeProber):
+        running = 0
+        most = 0
+
+        async def tunnel(self, request):
+            type(self).running += 1
+            type(self).most = max(type(self).most, type(self).running)
+            await asyncio.sleep(0.05)
+            type(self).running -= 1
+            return TunnelAnswer(fetched=True, exit_address=LEAF_ADDRESS)
+
+    report = await run(session, node_id, watch_settings, prober=Overlapping(None))
+
+    assert len([r for r in report.results if r.check is Check.TUNNEL]) == 2
+    assert Overlapping.most == 1
+
+
+async def test_a_disabled_hop_end_does_not_decide_where_the_exit_is(
+    client, session, reality_params, network, watch_settings
+) -> None:
+    """HW-5: a hop end switched off is not the entry's way out, as the hop reading has it."""
+    entry_id = await a_node(
+        client, session, name="entry", address=ENTRY_ADDRESS, params=reality_params
+    )
+    await with_a_hop(client, entry_id)
+    await place_probe_credential(session, entry_id)
+    end = (
+        await session.execute(
+            select(NodeTransport).where(NodeTransport.purpose == TransportPurpose.RELAY_ENTRY)
+        )
+    ).scalar_one()
+    end.enabled = False
+    await session.commit()
+
+    report = await run(
+        session,
+        entry_id,
+        watch_settings,
+        prober=FakeProber(TunnelAnswer(fetched=True, exit_address=ENTRY_ADDRESS)),
+    )
+
+    assert one(report, Check.TUNNEL).outcome is Outcome.PASS
+    assert all(r.check is not Check.HOP for r in report.results)

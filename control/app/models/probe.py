@@ -14,7 +14,7 @@ HOW:  the same two columns ``Credential`` has (``subject`` and the encrypted cli
       ``secrets``) and one more: ``placed_at``, set by whatever pushes the credential to the
       node and NULL until then. The inside check refuses to run on a row that has not been
       placed, because a client presenting a credential the node was never given fails
-      exactly like a dead tunnel and would page the owner about a node that is fine
+      exactly like a dead tunnel, which would be a false failure of a node that is fine
       (HW-27). One row per node transport, enforced by the database.
 """
 

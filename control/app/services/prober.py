@@ -14,10 +14,10 @@ HOW:  ``POST {prober_url}/tunnel`` with ``{"format", "content", "fetch_url"}``, 
       never logged, and a failure is reported by TYPE only, never by message: an HTTP
       client's error text can quote the URL it dialled.
 
-      THREE ANSWERS. ``None`` means the prober could not be asked (down, unreachable, an
-      answer that is not the shape above), which the watch reports as "could not ask" and
-      does not alert on. ``fetched=False`` is the prober saying it asked and the tunnel
-      did not carry the fetch, which is the failure inside the protocol.
+      THREE ANSWERS. ``None`` means no usable answer came back: the prober is down or
+      unreachable, answered with a non-200 status (``deploy/prober/prober.py`` uses 503
+      for "could not try"), or answered in another shape. ``fetched=False`` is a 200 from
+      the prober saying the fetch through the tunnel failed.
 """
 
 import logging
