@@ -344,9 +344,12 @@ services:
   # and HASHI_PROBE_FETCH_URL in .env (see .env.example).
   #
   # PUBLISHES NOTHING: its requests carry a credential and it authenticates no caller, so
-  # there is no `ports:` and it must never get one. This is the one container that gets
-  # NET_ADMIN and /dev/net/tun (ADR 0002), with every other capability dropped and a
-  # read-only root.
+  # there is no `ports:` and it must never get one. It has NO NETWORK OF ITS OWN: it sits on
+  # this file's default network beside db, caddy and the other services, so any of them can
+  # reach it. Giving it a network shared only with `control` needs `control` to list both
+  # networks, which the overlays would then have to merge with; that was not done because it
+  # could not be tried here. It gets NET_ADMIN and /dev/net/tun (ADR 0002, as
+  # `telegram-bot-egress` does), with every other capability dropped and a read-only root.
   #
   # NO LOGS, deliberately: the logging driver is `none`. The request names a credential and a
   # destination and the charter forbids a record of either; the service writes no log line
@@ -355,9 +358,8 @@ services:
   # it is broken.
   #
   # Its two settings are this service's own: the port it listens on INSIDE the network (the
-  # URL in .env must name it) and how long one step may take, in seconds. `awg-quick up`
-  # is given 15 seconds more than a step and its teardown 30, so `HASHI_PROBER_TIMEOUT`
-  # must exceed the longest chain of those (see deploy/prober/prober.py).
+  # URL in .env must name it) and how long one step may take, in seconds. For how they add up
+  # see deploy/prober/prober.py.
   prober:
     profiles: ["prober"]
     build:

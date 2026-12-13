@@ -17,6 +17,6 @@ RUN apk add --no-cache python3
 
 COPY deploy/prober/prober.py /opt/prober/prober.py
 
-# Root, because bringing a tunnel interface up is the whole job; the compose service drops
-# every capability but NET_ADMIN. Nothing here listens outside the compose network.
+# Root, because bringing a tunnel interface up is the whole job. It must be run with no
+# capability beyond NET_ADMIN (see the `prober` service in deploy/docker-compose.yml).
 ENTRYPOINT ["python3", "/opt/prober/prober.py"]
