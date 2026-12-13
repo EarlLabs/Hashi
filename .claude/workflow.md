@@ -19,12 +19,14 @@ never shared.
 ---
 ## Branch & merge model
 ### Iron rules (no exceptions)
-1. Agents **never** push, merge or open PRs targeting `main`.
+1. Agents **never** push to `main` and never merge into it — every change goes
+   through a PR the owner merges. `main` is the only long-lived branch (`develop`
+   retired 2026-12-13).
 2. Agents **never** run `git revert`, in any branch.
-3. All PRs target `develop`.
-4. Before starting a task, sync the integration branch:
+3. All PRs target `main`.
+4. Before starting a task, sync `main`:
    ```bash
-   git checkout develop && git pull origin develop && git merge origin/main --no-edit
+   git checkout main && git pull origin main
    ```
 5. Before merging, the agent self-reviews its own PR diff and fixes what it finds.
 6. After merging, report to the project owner via `scripts/notify.sh`.
@@ -131,8 +133,8 @@ edited by two owners, verification passes. This is the **technical** check.
 ### Reporting cadence and merge authority
 How often the owner hears from the fleet, and whether it may merge its own PRs,
 is one setting: the **autonomy level** in `.claude/git-workflow.md`
-(L0 review each PR · L1 batch · L2 autonomous merge into
-`develop`). `main` is never agent-merged at any level.
+(L0 review each PR · L1 batch; L2 autonomous merge retired with `develop`).
+`main` is never agent-merged at any level.
 
 Batching lowers the noise, never the escalation: a blocked agent, a red gate, an
 exhausted budget or a question for the owner goes out immediately at every level,

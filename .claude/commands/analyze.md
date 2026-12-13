@@ -156,7 +156,7 @@ Update tracker:
 ```
 
 If **git workflow instructions** were provided (remote mode):
-- Create branch `analyze/{slug}` from `develop`, push, create PR to `develop`.
+- Create branch `analyze/{slug}` from `main`, push, create PR to `main`.
 - PR title: `docs(analytics): {feature} specification`
 - PR body lists all specs created/updated with their IDs and locations.
 

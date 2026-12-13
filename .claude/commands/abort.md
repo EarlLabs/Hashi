@@ -12,7 +12,7 @@ If **git workflow instructions** were provided (remote mode):
 ```bash
 CURRENT_BRANCH=$(git branch --show-current)
 ```
-If already on `develop` or `main` → notify the project owner "Already on develop, nothing to abort." and stop.
+If already on `main` → notify the project owner "Already on main, nothing to abort." and stop.
 
 ---
 
@@ -32,9 +32,8 @@ If **git workflow instructions** were provided (remote mode):
 ```bash
 git checkout -- .
 git clean -fd
-git checkout develop
-git pull origin develop
-git merge origin/main --no-edit
+git checkout main
+git pull origin main
 git branch -D "$CURRENT_BRANCH"
 ```
 
@@ -49,7 +48,7 @@ If **no git workflow instructions** (local mode):
 If in remote mode:
 ```bash
 scripts/notify.sh "Aborted task branch: $CURRENT_BRANCH
-Switched to develop. Ready for next command."
+Switched to main. Ready for next command."
 ```
 
 ---
