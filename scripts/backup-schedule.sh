@@ -14,8 +14,8 @@
 #       mounted has root on the host, and it would also need the env file, which holds
 #       HASHI_SECRET_KEY, POSTGRES_PASSWORD and the object store's credential. That is the
 #       most dangerous container in the stack, created to do the least: wait. This
-#       repository has refused that mount once already — deploy/warden/docker-compose.yml
-#       runs an isolated engine instead of sharing the host's socket. Cron costs no new
+#       repository has refused that mount once already: its agent stack ran an isolated
+#       engine rather than share the host's socket. Cron costs no new
 #       privilege, no new image and no root: the entry goes in the crontab of the same
 #       account that already runs `make up`.
 #

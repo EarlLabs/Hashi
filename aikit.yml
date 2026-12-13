@@ -394,7 +394,7 @@ git:
   # it (.claude/git-workflow.md): the owner merges.
   main: main
   branch_prefix: "task/"
-  # The credential lives in deploy/warden/.env as GH_TOKEN and is wired into git
-  # and `gh` at boot — no agent ever reads it. An empty GH_TOKEN is a supported
-  # mode: the project stays local-only and reports changed files instead.
+  # Git and `gh` use the machine's own configured credential — no agent ever reads
+  # a token. When pushing does not work, the run stays local-only and reports the
+  # changed files instead of a PR.
   pr: true

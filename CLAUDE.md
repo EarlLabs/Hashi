@@ -95,11 +95,9 @@ own dev overlay publishes `127.0.0.1:5432`.
 | control HTTP | `54100` | `54200` |
 | Postgres | `54132` | `54232` |
 
-The fleet's git credential is `GH_TOKEN` in `deploy/warden/.env` (its own env
-file, separate from this project's root `.env`), wired into git and `gh` by
-`deploy/warden/entrypoint.sh` at boot. **No agent ever reads it** — `git push`
-and `gh pr create` already work. Empty `GH_TOKEN` is a supported mode: the
-project stays local-only and reports changed files instead of a PR.
+Git and `gh` use the credential already configured on the machine the session
+runs on. **No agent ever reads a token** — `git push` and `gh pr create` either
+work or they do not; when they do not, report the changed files instead of a PR.
 
 ## Commands
 
@@ -111,10 +109,6 @@ project stays local-only and reports changed files instead of a PR.
   static half only, no Docker. `make e2e-verify` is the other half on its own
 - `make up` (production shape, nothing published) / `make up-dev` (loopback ports)
 - `make down`, `make logs`, `make ps`
-- `cd deploy/warden && make up` / `login` / `down` / `logs` / `vendor-kit` — the
-  tracker integration, its own stack with its own Makefile and `.env`,
-  independent of the product stack. Work arrives from the Hub by dispatch;
-  there is no `/next` and nothing polls a queue.
 - `make e2e-secrets` / `e2e-secrets-live` — regenerate e2e tokens (see
   `.e2e/profile.yml` and `docs/e2e/README.md` in Kaizen).
 - Compose always runs with `--env-file` — the Makefile does it for you. Running

@@ -130,7 +130,7 @@ test-edge:
 
 test-infra:
 	$(need_venv)
-	$(PY) -m ruff check tests/infra deploy/backup deploy/warden .e2e
+	$(PY) -m ruff check tests/infra deploy/backup .e2e
 	$(PY) -m pytest tests/infra -q
 
 # Acceptance scenarios, run against the disposable e2e stack (`make e2e-up`) —
@@ -483,24 +483,6 @@ restore-from-bucket:
 checkers:
 	$(need_bash)
 	@scripts/fetch-upstream-checkers.sh
-
-## --- warden: the tracker integration (see deploy/warden/README.md) ----------
-
-# The Warden fleet is its OWN stack now, with its own Makefile and its own
-# .env — run it from deploy/warden/, never from here:
-#   cd deploy/warden && make up            # start the fleet (dev)
-#   cd deploy/warden && make login         # one-time claude CLI /login
-#   cd deploy/warden && make vendor-kit    # refresh the vendored Kaizen kit
-#   cd deploy/warden && make down / logs / ps
-# The Kaizen stack (`cd ~/stuff/projects/Kaizen && make up`) must be up first
-# — the Warden joins its network to reach the Hub.
-#
-# `warden-scenarios` (WARDEN_FAKE_PIPELINE-driven contract tests against the
-# real Hub) is RETIRED as of the kit v4 warden.py: that env var no longer
-# exists upstream (the hand-rolled pipeline it hooked into was replaced by
-# ClaudeRunner). `deploy/warden/scenarios.py` is kept but currently has no
-# fake-pipeline mode to drive it — needs a follow-up decision, not silently
-# patched back in here.
 
 ## --- e2e (see .e2e/profile.yml) ---------------------------------------------
 

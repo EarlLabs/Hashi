@@ -54,9 +54,9 @@ Two corollaries that are easy to get wrong:
 | `spec/PLAN.md` — every `## ✅` milestone | **record** | nothing. A completed milestone states what was found and what was shipped, in the words used then. |
 | `spec/PLAN.md` — `## Decisions needed from you` | **record** | nothing. It is a question list with the owner's dated answers under it; rewording an answer falsifies what they were asked. Its decision 9 of 2026-09-08 is the one M29 reverses — see below. |
 | `spec/PLAN.md` — `## Where the field run left the plan, 2026-09-09` | **record** | nothing. A dated retrospective. |
-| `spec/PLAN.md` — every `## →` (open) milestone, and `## What this plan does not cover` | living | reword. Both are statements about work not yet done. |
+| `spec/milestones/M*.md` — every open milestone, and `spec/PLAN.md`'s `## What this plan does not cover` | living | reword. Both are statements about work not yet done. |
 | `spec/PLAN.md` — `## Where things stand` | living | reword. Classified here by the test, 2026-09-22: it says what is open *now* and is rewritten whenever that changes. See below. |
-| `docs/product/charter.md` | living | reword, including the one-liner's *"~30–50 friends"* (owner-settled, 2026-09-22). The same sentence is copied into `project.json` and `deploy/warden/warden.py`; all three move together. |
+| `docs/product/charter.md` | living | reword, including the one-liner's *"~30–50 friends"* (owner-settled, 2026-09-22). The same sentence is copied into `project.json`; both move together. |
 | `docs/deploy/runbook.md` | living | reword. It is followed at 3am; it must match the panel the operator is looking at. |
 | `docs/product/backlog.md` — everything above `## Журнал решений` | living | reword, ids included — they are the file's own *«изменяемое состояние»*. The one exception is an id that is also a heading in the frozen `research.md` §3; see below. Not on the owner's enumerated list; classified here by the test. |
 | `docs/product/backlog.md` — `## Журнал решений` | **record** | nothing. A dated decision journal in the same `\| Дата \| Решение \| Причина \|` shape as `docs/decisions.md`, and the file's own header says its entries are *«реальная история решений … не переписаны задним числом»*. |

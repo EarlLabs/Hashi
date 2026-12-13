@@ -107,7 +107,7 @@ An autonomy level lowers the noise, not the escalation.
 
 ## Credentials
 
-`GH_TOKEN` comes from the owner's `deploy/warden/.env` through compose. The container's entrypoint writes it into `~/.git-credentials` and into `gh`'s own config, then **drops it from the environment** — so `printenv GH_TOKEN` returns nothing and you never need the value. `git push` and `gh` both just work. If they do not, the fleet is local-only: report a file list, not a PR.
+Git and `gh` use the credential already configured on the machine the session runs on — you never need its value. If `git push` or `gh` does not work, the run is local-only: report a file list, not a PR.
 
 Rules that hold however the token is supplied:
 

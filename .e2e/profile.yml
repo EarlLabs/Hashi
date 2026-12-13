@@ -12,7 +12,7 @@ env:
   mode: local
   isolation: per-run
 
-# 2026-08-09: this project's Warden runs on `dind` (DOCKER_HOST points at
+# 2026-08-09: this project's Warden (removed 2026-12-13) ran on `dind` (DOCKER_HOST points at
 # hashi-dind:2375) so /e2e can execute from inside the fleet container. Four
 # consequences. The first three were flagged here before anything had ever been
 # run; 2026-08-08 (task hashi-e2e-e2e-113) was the first real run, and it
@@ -31,13 +31,8 @@ env:
 #      over the image's file, taking the whole stack down with it). FIXED: the
 #      Caddyfile is baked into an image — deploy/docker/caddy.Dockerfile — so
 #      the config travels with the artefact instead of with the checkout.
-#   3. STILL OPEN: deploy/warden/Dockerfile (kit-rendered) installs neither
-#      `make` nor a Python matching this project's tests. On 2026-08-08 the run
-#      was done by invoking the underlying commands directly (the Makefile
-#      recipes, by hand) and by installing Python 3.14 into the container — the
-#      `make` half is still a kit-template gap (Kaizen:
-#      infra/agentkit/templates/deploy/warden/Dockerfile), not something to
-#      hand-patch in this rendered copy.
+#   3. MOOT since 2026-12-13: the warden's image, which lacked `make` and a
+#      matching Python, was removed with the warden itself.
 #   4. NEW: the e2e stack must not inherit the owner's real HASHI_PUBLIC_HOST.
 #      Caddy cannot get a certificate for a name that does not point here, so it
 #      retried ACME forever and never served a request — and against a name that

@@ -13,11 +13,9 @@ WHAT: The one review-loop implementation this project's fleet shares. Every
       ping-pong detection in its own body. That used to be prose duplicated
       per command; a wrong instruction in one copy silently diverged from
       the others, and nobody could tell which commands still had the bug.
-WHY it exists as a project skill and not tracker/Warden logic: review
-      rounds happen INSIDE one `claude -p` turn, orchestrated by the Agent
-      tool spawning a second, independent instance to read the diff fresh —
-      the Warden only ever sees one CLI call per Directive (§ wardenkit).
-      This is fleet-internal choreography, invisible to the Hub.
+WHY it exists as a project skill: review rounds happen INSIDE one session,
+      orchestrated by the Agent tool spawning a second, independent instance
+      to read the diff fresh — nothing outside the session takes part.
 HOW an invoker uses it: state the task, the round cap for THIS command, and
       whether the work is already done (a command's own review phase invokes
       this AFTER its implementation phase — this skill is not always
