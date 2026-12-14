@@ -99,6 +99,11 @@ services:
       HASHI_PROBER_URL: ${HASHI_PROBER_URL:-}
       HASHI_PROBE_FETCH_URL: ${HASHI_PROBE_FETCH_URL:-}
       HASHI_PROBER_TIMEOUT: ${HASHI_PROBER_TIMEOUT:-}
+      # The watch's schedule and thresholds — M43.2. Blank means the default in
+      # control/app/settings.py.
+      HASHI_HEALTH_WATCH_INTERVAL: ${HASHI_HEALTH_WATCH_INTERVAL:-}
+      HASHI_HEALTH_DOWN_THRESHOLD: ${HASHI_HEALTH_DOWN_THRESHOLD:-}
+      HASHI_HEALTH_UP_THRESHOLD: ${HASHI_HEALTH_UP_THRESHOLD:-}
       # M34. The backup's quiet hour is read by the control plane too: the routing lists
       # are refreshed, and the entries they changed applied, in that hour — applying
       # restarts an entry's proxy, so it goes where the owner already said is quiet.
