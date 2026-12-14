@@ -182,8 +182,7 @@ class Settings(BaseSettings):
     # --- the node health watch — M43.1 ------------------------------------------------
     #
     # Every ceiling and address the checks use, so none is written into a service
-    # (``CLAUDE.md``: nothing hardcoded). The schedule, the down/up thresholds and the
-    # alerting are not settings of this step.
+    # (``CLAUDE.md``: nothing hardcoded).
     #
     # ``health_connect_timeout``: seconds one TCP connect or TLS handshake to a node's
     # port may take before it counts as no answer.
@@ -204,6 +203,18 @@ class Settings(BaseSettings):
     # instead of being answered; see ``deploy/prober/prober.py`` and
     # ``PROBER_STEP_TIMEOUT`` in ``deploy/docker-compose.yml``.
     prober_timeout: float = Field(default=90.0, gt=0)
+    # --- the watch's schedule and thresholds — M43.2 (HW-14) ---
+    # ``health_watch_interval``: seconds between the end of one pass over the fleet and the
+    # start of the next. Sixty because a state that took several passes to confirm should
+    # still be confirmed within minutes. ``0`` turns the watch off; nothing then dials a
+    # node on its own for the watch's sake.
+    health_watch_interval: float = Field(default=60.0, ge=0)
+    # ``health_down_threshold``: consecutive passes with a failing check before a node is
+    # called down. ``health_up_threshold``: consecutive passes with no failing check (and
+    # at least one passing check) before a down node, or one never checked, is called up.
+    # A threshold of one makes a single pass a state change, which these exist to stop.
+    health_down_threshold: int = Field(default=3, ge=1)
+    health_up_threshold: int = Field(default=2, ge=1)
 
     # How long the audit trail keeps an entry, in days. Thirty rather than ninety or
     # forever: what the trail answers — did I do this, what did I change before it
