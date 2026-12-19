@@ -18,6 +18,7 @@ from edge.registry import (
     SubscriptionFormat,
     TransportMeta,
 )
+from edge.transports.vless_reality import handshake
 
 META = TransportMeta(
     name="vless-reality",
@@ -77,4 +78,6 @@ META = TransportMeta(
     # M34: it opens every connection itself, so it can open some of them from this
     # node's own address — see ``render._direct_for_xray``.
     splits_by_destination=True,
+    # What a completed handshake on this port means — M43.1, see ``handshake.py``.
+    handshake=handshake.HANDSHAKE,
 )

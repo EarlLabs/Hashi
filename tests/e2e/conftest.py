@@ -68,6 +68,7 @@ COMPOSE = [
     # is active, so without this `logs_of("telegram-bot")` could not find the bot's container
     # and `test_stack_boots.py` would not see the bot running.
     "--profile", "telegram-bot",
+    "--profile", "telegram-alert-egress",
     "-f", "deploy/docker-compose.yml",
     "-f", "deploy/docker-compose.dev.yml",
     "-f", "deploy/docker-compose.e2e.yml",

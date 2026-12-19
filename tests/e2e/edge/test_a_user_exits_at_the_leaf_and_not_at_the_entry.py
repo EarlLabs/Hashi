@@ -100,7 +100,8 @@ import urllib.parse
 import uuid
 
 import pytest
-from cryptography.hazmat.primitives import serialization
+from cryptography import x509
+from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey
 
 from edge import relay
@@ -1013,8 +1014,8 @@ def vless_ws_tls_proxy_params() -> dict[str, object]:
 
 
 @pytest.fixture(scope="module")
-def vless_ws_tls_client_config():
-    """Build a user's client out of the product's OWN client entry, and nothing else.
+def vless_ws_tls_client_config(lookup_certificate):
+    """Build a user's client from the product's client entry.
 
     A real user is handed a URI by the subscription and pastes it into a client; what
     this builds is that client, from that URI, parsed the way one would. Deriving it from
@@ -1023,10 +1024,10 @@ def vless_ws_tls_client_config():
     the config a node is given, every assertion below would fail rather than silently
     measure a connection this test had arranged by hand.
 
-    ``allowInsecure`` is the one thing a real client would not carry, and it is here
-    because the certificate is a throwaway self-signed one minted for this run. Nothing
-    about TLS trust is being measured; the name being looked up is.
+    Pin the disposable leaf certificate presented by both lookup proxies.
     """
+
+    pin = x509.load_pem_x509_certificate(lookup_certificate).fingerprint(hashes.SHA256()).hex()
 
     def build(entry: str) -> str:
         uri = urllib.parse.urlsplit(entry)
@@ -1073,7 +1074,7 @@ def vless_ws_tls_client_config():
                             "tlsSettings": {
                                 "serverName": query["sni"],
                                 "alpn": ["http/1.1"],
-                                "allowInsecure": True,
+                                "pinnedPeerCertSha256": pin,
                             },
                         },
                     }
@@ -1086,7 +1087,7 @@ def vless_ws_tls_client_config():
 
 
 @pytest.fixture(scope="module", params=USER_TRANSPORTS)
-def looked_up(request, measured, material_a_config_names) -> dict:
+def looked_up(request, measured, material_a_config_names, lookup_certificate) -> dict:
     """A user on the hop ``measured`` already built, asking for a name — twice.
 
     Added to THAT fleet rather than to one of its own: the question M16 asks is about
@@ -1142,7 +1143,8 @@ def looked_up(request, measured, material_a_config_names) -> dict:
         own = directory / purpose
         own.mkdir()
         (own / config_name).write_text(config)
-        mounts = [f"{own}:{node_stack.CONFIG_DIR}:ro", *material_a_config_names(config, own)]
+        material = material_a_config_names(config, own, certificate=lookup_certificate)
+        mounts = [f"{own}:{node_stack.CONFIG_DIR}:ro", *material]
         return fleet.start(
             purpose,
             [

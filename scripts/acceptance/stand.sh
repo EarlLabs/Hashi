@@ -24,7 +24,10 @@
 # perfectly healthy stack. Health checks prove the SUBJECT; they say nothing about
 # the INSTRUMENT the milestone is judged with. So `up` now ends by driving one
 # real verb, and refuses to say ready if it fails. See `prove_the_hands`.
+# M43_HEALTH_WALK=1 selects the empty health stand. After up, run health-watch.sh
+# setup to seed it. Keep the setting for drive.py and stand.sh down.
 set -euo pipefail
+if [[ "${M43_HEALTH_WALK:-0}" == 1 ]]; then export ACCEPTANCE_BROWSER=1; fi
 
 # Defaults mirror the Makefile's, and are overridable for the same single reason
 # it documents: an engine that is not the machine you are sitting at. On the
@@ -72,8 +75,10 @@ up() {
   # acceptance run walks yesterday's code and reports on it. `down -v` also takes
   # the volume, so the next stack starts from nothing rather than from a database
   # in which every awkward first-time step has already been done.
-  say "tearing down any previous stand"
-  make e2e-down >/dev/null 2>&1 || true
+  if [[ "${M43_HEALTH_WALK:-0}" != 1 ]]; then
+    say "tearing down any previous stand"
+    make e2e-down >/dev/null 2>&1 || true
+  fi
 
   # And prove it is gone. A health check the old stand can satisfy is not a health
   # check — if something still answers here it is not ours, and starting on top of
@@ -89,10 +94,18 @@ up() {
   # package inside it — so the first stand on a machine takes a build; every one
   # after that is cached.
   say "building and starting the stand"
-  make e2e-up E2E_BIND_ADDR="${E2E_BIND_ADDR:-127.0.0.1}" \
+  if [[ "${M43_HEALTH_WALK:-0}" == 1 ]]; then
+    ACCEPTANCE_BROWSER="${ACCEPTANCE_BROWSER:-1}" scripts/acceptance/health-watch.sh up
+    trap 'scripts/acceptance/health-watch.sh down' EXIT
+    export E2E_PROJECT
+    E2E_PROJECT=$(scripts/acceptance/health-watch.sh project)
+    export M43_GATE_PROJECT="$E2E_PROJECT"
+  else
+    make e2e-up E2E_BIND_ADDR="${E2E_BIND_ADDR:-127.0.0.1}" \
               E2E_API_PORT="$E2E_API_PORT" E2E_DB_PORT="$E2E_DB_PORT" \
               E2E_PROFILES="$(hands_wanted && echo browser || true)" \
     || die "the stand did not come up"
+  fi
 
   say "waiting for the control plane (up to ${READY_TIMEOUT}s)"
   local waited=0
@@ -114,6 +127,7 @@ up() {
     say "the hands work — evidence in .acceptance/${HANDS_CHECK}/${HANDS_CHECK}.png"
   fi
 
+  if [[ "${M43_HEALTH_WALK:-0}" == 1 ]]; then trap - EXIT; fi
   cat <<EOF
 
 [stand] ready.
@@ -167,7 +181,9 @@ grant_readonly() {
   # this role is the absence of INSERT in the database, not a sentence in a prompt
   # asking an agent not to write — an agent that CAN fix the stand to match its
   # expectation eventually will, and will then report a pass.
-  make e2e-psql <<SQL
+  local -a psql=(make e2e-psql)
+  if [[ "${M43_HEALTH_WALK:-0}" == 1 ]]; then psql=(scripts/acceptance/health-watch.sh psql); fi
+  "${psql[@]}" <<SQL
 DO \$\$
 BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = '${RO_ROLE}') THEN
@@ -203,7 +219,12 @@ down() {
   # defines is torn down whatever the caller asked for. A command-line assignment
   # would OVERRIDE that target-specific one, which is the same bug wearing a fix.
   say "destroying the stand and its volumes"
-  make e2e-down
+  if [[ "${M43_HEALTH_WALK:-0}" == 1 ]]; then
+    E2E_PROJECT=$(scripts/acceptance/health-watch.sh project)
+    scripts/acceptance/health-watch.sh down
+  else
+    make e2e-down
+  fi
 
   # Then prove it is gone, the same way `up` proves the previous stand is. `down`
   # used to leave the browser running: compose does not touch a service whose

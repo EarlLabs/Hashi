@@ -1,0 +1,16 @@
+{
+  "admin": {"disabled": true},
+  "logging": {"logs": {"default": {"writer": {"output": "discard"}}}},
+  "apps": {"http": {"servers": {"fixture": {
+    "automatic_https": {"disable": true},
+    "listen": [":18443"],
+    "routes": [
+      {
+        "match": [{"host": ["10.90.1.9"]}],
+        "handle": [{"handler": "reverse_proxy", "upstreams": [{"dial": "10.90.1.9:8081"}]}],
+        "terminal": true
+      },
+      {"handle": [{"handler": "static_response", "status_code": 403}]}
+    ]
+  }}}}
+}

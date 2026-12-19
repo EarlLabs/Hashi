@@ -1,0 +1,5 @@
+# The telegram-bot profile supplies control with only the result of the credential check.
+services:
+  control:
+    environment:
+      HASHI_HEALTH_ALERT_SENDER_CONFIGURED: "${HASHI_TELEGRAM_BOT_TOKEN:+${HASHI_TELEGRAM_OWNER_ID:+true}}"

@@ -179,6 +179,44 @@ class Settings(BaseSettings):
     # to change. See ``services/health.remeasure_findings`` for what it may and may not do.
     finding_remeasure_interval: float = Field(default=60.0, ge=0)
 
+    # --- the node health watch — M43.1 ------------------------------------------------
+    #
+    # Every ceiling and address the checks use, so none is written into a service
+    # (``CLAUDE.md``: nothing hardcoded).
+    #
+    # ``health_connect_timeout``: seconds one TCP connect or TLS handshake to a node's
+    # port may take before it counts as no answer.
+    health_connect_timeout: float = Field(default=5.0, gt=0)
+    # ``health_hop_max_handshake_age``: how old the newest handshake on an entry's hop
+    # interface may be before the hop is called dead. A tunnel renews its session about
+    # every two minutes while it carries anything, so five minutes tolerates two missed
+    # renewals before one idle gap reads as a dead hop.
+    health_hop_max_handshake_age: float = Field(default=300.0, gt=0)
+    # ``prober_url``: where the prober container answers (ADR 0002). ``probe_fetch_url``:
+    # the URL fetched through each tunnel to learn the exit address. Unset, either one
+    # leaves an inside-level check with nothing to ask. Neither has a default, because a
+    # default would be an address this project chose for the fleet.
+    prober_url: str | None = None
+    probe_fetch_url: str | None = None
+    # ``prober_timeout``: seconds one request to the prober may take. It should exceed the
+    # prober's usual worst case for one tunnel, or a slow dead tunnel is cut off here
+    # instead of being answered; see ``deploy/prober/prober.py`` and
+    # ``PROBER_STEP_TIMEOUT`` in ``deploy/docker-compose.yml``.
+    prober_timeout: float = Field(default=90.0, gt=0)
+    # --- the watch's schedule and thresholds — M43.2 (HW-14) ---
+    # ``health_watch_interval``: seconds between the end of one pass over the fleet and the
+    # start of the next. Sixty because a state that took several passes to confirm should
+    # still be confirmed within minutes. ``0`` turns the watch off; nothing then dials a
+    # node on its own for the watch's sake.
+    health_alert_sender_configured: bool = False
+    health_watch_interval: float = Field(default=60.0, ge=0)
+    # ``health_down_threshold``: consecutive passes with a failing check before a node is
+    # called down. ``health_up_threshold``: consecutive passes with no failing check (and
+    # at least one passing check) before a down node, or one never checked, is called up.
+    # A threshold of one makes a single pass a state change, which these exist to stop.
+    health_down_threshold: int = Field(default=3, ge=2)
+    health_up_threshold: int = Field(default=2, ge=2)
+
     # How long the audit trail keeps an entry, in days. Thirty rather than ninety or
     # forever: what the trail answers — did I do this, what did I change before it
     # broke — decays in days, while the risk it carries grows with every day it is
@@ -275,6 +313,8 @@ class Settings(BaseSettings):
     # the id cannot (spec/PLAN.md, M37). Positive because that is what a Telegram user's
     # id is — a negative id names a group or a channel, which the bot must never take
     # commands from, and zero names nobody.
+    telegram_alert_primary_proxy: str | None = None
+    telegram_alert_secondary_proxy: str | None = None
     telegram_bot_token: SecretStr | None = None
     telegram_owner_id: int | None = Field(default=None, gt=0)
 

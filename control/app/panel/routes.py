@@ -411,7 +411,13 @@ async def nodes_table(
 async def _nodes_context(request: Request, session: AsyncSession) -> dict:
     """The rows, and the not-pushed block composed from those same rows (M32)."""
     rows = await console.node_rows(session, request.app.state.settings)
-    return {"nodes": rows, "not_pushed": console.fleet_not_pushed(rows)}
+    return {
+        "nodes": rows,
+        "health": await console.health_notes(
+            session, sender_configured=request.app.state.settings.health_alert_sender_configured
+        ),
+        "not_pushed": console.fleet_not_pushed(rows),
+    }
 
 
 @router.get("/nodes/new", response_class=HTMLResponse)

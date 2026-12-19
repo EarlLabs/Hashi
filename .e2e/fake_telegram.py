@@ -62,6 +62,7 @@ class Exchange:
     def __init__(self) -> None:
         self._changed = threading.Condition()
         self._updates: list[dict[str, Any]] = []
+        self._secondary_sent: list[dict[str, Any]] = []
         self._sent: list[dict[str, Any]] = []
         self._next_update_id = 1
         self._next_message_id = 1
@@ -89,17 +90,19 @@ class Exchange:
                 self._changed.wait_for(lambda: bool(self._updates), timeout=timeout)
             return list(self._updates)
 
-    def record_sent(self, body: dict[str, Any]) -> int:
+    def record_sent(self, body: dict[str, Any], *, secondary: bool = False) -> int:
         """Keep one ``sendMessage`` body verbatim and hand back the message id it got."""
         with self._changed:
             message_id = self._next_message_id
             self._next_message_id += 1
+            if secondary:
+                self._secondary_sent.append(body)
             self._sent.append(body)
             return message_id
 
-    def sent(self) -> list[dict[str, Any]]:
+    def sent(self, *, secondary_only: bool = False) -> list[dict[str, Any]]:
         with self._changed:
-            return list(self._sent)
+            return list(self._secondary_sent if secondary_only else self._sent)
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -114,6 +117,9 @@ class Handler(BaseHTTPRequestHandler):
         """Nothing, ever: the request line holds the bot token."""
 
     def do_GET(self) -> None:
+        if self._route() == "/_test/secondary-sent":
+            self._answer(HTTPStatus.OK, self.server.exchange.sent(secondary_only=True))
+            return
         if self._route() == "/_test/sent":
             self._answer(HTTPStatus.OK, self.server.exchange.sent())
             return
@@ -166,7 +172,9 @@ class Handler(BaseHTTPRequestHandler):
         if type(chat_id) is not int or not isinstance(text, str) or not text:
             self._refuse(HTTPStatus.BAD_REQUEST, "Bad Request: chat_id and text are required")
             return
-        message_id = self.server.exchange.record_sent(body)
+        message_id = self.server.exchange.record_sent(
+            body, secondary=self.client_address[0] == os.environ.get("FAKE_SECONDARY_LEAF")
+        )
         self._answer(
             HTTPStatus.OK,
             {

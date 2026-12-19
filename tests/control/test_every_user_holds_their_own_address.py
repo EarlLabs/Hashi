@@ -45,6 +45,7 @@ from control.app.services import (
     apply,
     console,
     nodes,
+    probe_credentials,
     rotation,
     subscriptions,
     users,
@@ -712,8 +713,14 @@ async def test_rotating_material_leaves_every_address_where_it_was(
         session, node_transport_id=enabled.json()["id"], include_clients=True
     )
 
-    after = sorted(routes_in(await as_the_node_sees_it(session, node_id, pool_transport)))
-    assert after == before, "a rotation moved somebody's address"
+    after = routes_in(await as_the_node_sees_it(session, node_id, pool_transport))
+    # Minus the watch's own address, which is minted by the push this rotation attempts and
+    # sits just past the pool (M43.1): it is not anybody's, and no user's address moved.
+    session.expire_all()
+    row = (await session.execute(select(NodeTransport))).scalars().unique().one()
+    watch = f"{host_of(probe_credentials.probe_address(row))}/32"
+    kept = sorted(route for route in after if route != watch)
+    assert kept == before, "a rotation moved somebody's address"
 
 
 async def test_revoking_a_user_frees_their_address_for_the_next_one(

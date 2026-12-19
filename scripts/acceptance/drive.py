@@ -222,11 +222,17 @@ def compose(*args: str) -> list[str]:
     in the Makefile. Repeating them here rather than shelling out to make keeps
     `docker compose cp` available, which make does not expose.
     """
+    fixture = os.environ.get("M43_HEALTH_WALK") == "1"
+    project = os.environ.get("E2E_PROJECT", "hashi-e2e")
+    if fixture:
+        project = (ROOT / ".e2e/artifacts/m43-owner/project").read_text().strip()
+        if not re.fullmatch(r"hashi-m43-[0-9a-f]{32}", project):
+            raise ValueError("Invalid health stand project")
     return [
         "docker", "compose",
-        "--env-file", ".env",
+        *([] if fixture else ["--env-file", ".env"]),
         "--env-file", "deploy/e2e.env",
-        "-p", os.environ.get("E2E_PROJECT", "hashi-e2e"),
+        "-p", project,
         "--profile", "browser",
         "-f", "deploy/docker-compose.yml",
         "-f", "deploy/docker-compose.dev.yml",

@@ -164,6 +164,12 @@ def throwaway_certificate() -> bytes:
     )
 
 
+@pytest.fixture(scope="module")
+def lookup_certificate() -> bytes:
+    """The PEM bundle presented by both lookup proxies."""
+    return throwaway_certificate()
+
+
 class LocalNode:
     """A stand-in for ``NodeConnection`` that runs the node's commands on this machine.
 
@@ -360,11 +366,13 @@ def material_a_config_names():
     not reliable.
     """
 
-    def place(config: str, directory: pathlib.Path) -> list[str]:
+    def place(
+        config: str, directory: pathlib.Path, *, certificate: bytes | None = None
+    ) -> list[str]:
         mounts = []
         for named in files_the_config_names(config):
             source = directory / pathlib.PurePosixPath(named).name
-            source.write_bytes(throwaway_certificate())
+            source.write_bytes(certificate if certificate is not None else throwaway_certificate())
             mounts.append(f"{source}:{named}:ro")
         return mounts
 

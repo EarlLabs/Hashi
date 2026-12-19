@@ -228,3 +228,17 @@ def test_the_browser_is_built_not_bind_mounted() -> None:
     # tests/infra/test_the_hands_can_take_an_action.py resolves the ARG and compares
     # the two, which is the same property held mechanically instead of by spelling.
     assert "ARG PLAYWRIGHT_VERSION" in dockerfile
+
+
+def test_health_walk_browser_uses_the_owned_project(tmp_path, monkeypatch):
+    """HW-24: acceptance opens the panel of the reserved health walk."""
+    monkeypatch.setattr(drive, "ROOT", tmp_path)
+    monkeypatch.setenv("M43_HEALTH_WALK", "1")
+    project_file = tmp_path / ".e2e/artifacts/m43-owner/project"
+    project_file.parent.mkdir(parents=True)
+    project = "hashi-m43-" + "a" * 32
+    project_file.write_text(project)
+    command = drive.compose("ps")
+    assert command[command.index("-p") + 1] == project
+    assert command[command.index("--env-file") + 1] == "deploy/e2e.env"
+    assert ".env" not in command

@@ -24,7 +24,7 @@ from control.app.crypto import SecretBox, session_secret
 from control.app.db import Database
 from control.app.models.base import bind_secret_box
 from control.app.panel import routes as panel_routes
-from control.app.services import apply, audit, health, routing_refresh
+from control.app.services import apply, audit, health, health_watch, routing_refresh
 from control.app.settings import Settings
 
 logger = logging.getLogger(__name__)
@@ -106,6 +106,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.finding_remeasurer = health.start_remeasurer(
             app.state.database, interval=settings.finding_remeasure_interval
         )
+        # The node health watch (M43.2): one pass over the fleet every
+        # ``health_watch_interval``, and the state it persists. ``None`` when turned off.
+        app.state.health_watch = health_watch.start_watch(
+            app.state.database, settings=settings
+        )
         # M34: the routing lists' nightly refresh, in the backup's quiet hour, and the one
         # "fetch now" run the Routing screen may have going. Both are the control plane
         # polling outward — a node is only ever applied, never asked to fetch anything.
@@ -123,6 +128,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         finally:
             await routing_refresh.stop_refresher(app.state.routing_refresher)
             await app.state.routing_fetch.stop()
+            await health_watch.stop_watch(app.state.health_watch)
             await health.stop_remeasurer(app.state.finding_remeasurer)
             # Cancelled BEFORE the pool is disposed: the sweeper holds a session while
             # it runs, and disposing an engine out from under it is how a clean

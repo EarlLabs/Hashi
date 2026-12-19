@@ -16,6 +16,9 @@ PY          := $(VENV)/bin/python
 # the acceptance browser. A profile-less `up` leaves the bot off and the install untouched.
 PROFILES    ?=
 COMPOSE     := docker compose --env-file .env $(foreach p,$(PROFILES),--profile $(p)) -f deploy/docker-compose.yml
+ifneq ($(filter telegram-bot,$(PROFILES)),)
+COMPOSE     += -f deploy/docker-compose.alert-sender.yml
+endif
 COMPOSE_DEV := $(COMPOSE) -f deploy/docker-compose.dev.yml
 # The deployed shape: the base stack plus the only overlays that open a port on a
 # real host. Never the dev overlay — that publishes the database.
@@ -107,10 +110,18 @@ e2e-verify:
 	  echo "Start docker, or run \`make test\` for the three static zones only —"; \
 	  echo "which is a smaller claim, not the same one."; \
 	  exit 1; }
-	@$(MAKE) --no-print-directory e2e-up
-	@status=0; $(MAKE) --no-print-directory test-e2e || status=$$?; \
-	  $(MAKE) --no-print-directory e2e-down >/dev/null || true; \
-	  exit $$status
+	@set -e; test "$(E2E_PROJECT)" = hashi-e2e; stand=scripts/acceptance/health-watch.sh; \
+	  M43_GATE_PROJECT=$$($$stand reserve); export M43_GATE_PROJECT; \
+	  trap '$(MAKE) --no-print-directory e2e-down >/dev/null && $$stand release || exit 1' EXIT; \
+	  trap 'exit 1' HUP INT TERM; \
+	  $(MAKE) --no-print-directory e2e-up; \
+	  M43_EMPTY_STAND=0 $(MAKE) --no-print-directory test-e2e; \
+	  $(MAKE) --no-print-directory e2e-down >/dev/null; \
+	  trap - EXIT; \
+	  $(NO_ATTESTATIONS) $$stand up; \
+	  trap '$$stand down || exit 1' EXIT; \
+	  M43_EMPTY_STAND=1 E2E_API_HOST="$(E2E_API_HOST)" E2E_API_PORT="$(E2E_API_PORT)" \
+	    $(PY) -m pytest -q tests/e2e/control/test_health_watch_on_an_empty_stand.py
 
 # Static verification of all three zones. Deliberately does NOT include e2e:
 # those need a booted stack, and a `make test` that silently requires Docker is a
@@ -130,7 +141,7 @@ test-edge:
 
 test-infra:
 	$(need_venv)
-	$(PY) -m ruff check tests/infra deploy/backup .e2e
+	$(PY) -m ruff check tests/infra deploy/backup deploy/prober .e2e
 	$(PY) -m pytest tests/infra -q
 
 # Acceptance scenarios, run against the disposable e2e stack (`make e2e-up`) —
@@ -145,6 +156,7 @@ test-infra:
 E2E_API_HOST ?= 127.0.0.1
 
 test-e2e:
+	$(check_e2e_owner)
 	$(need_venv)
 	@curl -fsS http://$(E2E_API_HOST):$(E2E_API_PORT)/healthz >/dev/null 2>&1 || { \
 	  echo "no e2e stack on $(E2E_API_HOST):$(E2E_API_PORT) — run: make e2e-up"; exit 1; }
@@ -187,13 +199,30 @@ spec-contract:
 # own IDEMPOTENT header untrue; these three are the rest of it.
 NO_ATTESTATIONS := BUILDX_NO_DEFAULT_ATTESTATIONS=1
 
+# Resolve the sender flag on deployment only. Query this Compose project by service
+# name so a bot on another installation cannot enable its panel warning state.
+define deploy_up
+@set -eu; set -- $(1); \
+case " $$* " in \
+  *" -f deploy/docker-compose.alert-sender.yml "*) ;; \
+  *) services=$$("$$@" config --services); \
+     if echo "$$services" | grep -qx telegram-bot; then \
+       set -- "$$@" -f deploy/docker-compose.alert-sender.yml; \
+     else \
+       state=$$("$$@" --profile telegram-bot ps --all --format '{{.State}}' telegram-bot); \
+       case "$$state" in running|restarting|created|paused) \
+         set -- "$$@" -f deploy/docker-compose.alert-sender.yml ;; esac; \
+     fi ;; \
+esac; $(NO_ATTESTATIONS) "$$@" up -d --build
+endef
+
 # Production shape: nothing is published to the outside world.
 up: env
-	$(NO_ATTESTATIONS) $(COMPOSE) up -d --build
+	$(call deploy_up,$(COMPOSE))
 
 # Dev overlay: the only thing that publishes ports, and only to 127.0.0.1.
 up-dev: env
-	$(NO_ATTESTATIONS) $(COMPOSE_DEV) up -d --build
+	$(call deploy_up,$(COMPOSE_DEV))
 
 # The deployed panel host, M7: the delivery endpoint on 80/443 for everyone, and the
 # console on the management tunnel's address and on loopback — never on a public one.
@@ -204,7 +233,7 @@ up-dev: env
 # difference between a private console and a public one. Use this on a deployed host and
 # never plain `make up`, which converges the stack back to publishing nothing.
 up-panel: env
-	$(NO_ATTESTATIONS) $(COMPOSE_PANEL) up -d --build
+	$(call deploy_up,$(COMPOSE_PANEL))
 
 # The same publication on a host that has no management tunnel yet — which is every
 # host `make restore-from-bucket` has just rebuilt, because the tunnel's keys were on
@@ -223,7 +252,7 @@ up-panel: env
 # reach the same console on, and nothing here publishes the console on an address the
 # internet can reach. Move to `make up-panel` once the tunnel is up.
 up-panel-over-ssh: env
-	$(NO_ATTESTATIONS) $(COMPOSE_PANEL_SSH) up -d --build
+	$(call deploy_up,$(COMPOSE_PANEL_SSH))
 
 # What to run after a restore, and deliberately not `make down && make up`.
 #
@@ -538,7 +567,7 @@ E2E_PORTS    := DEV_API_PORT=$(E2E_API_PORT) DEV_DB_PORT=$(E2E_DB_PORT) \
 # e2e-up below), and it is declared in docker-compose.e2e.yml so this set and the
 # overlay's own profiles agree — tests/infra/test_the_hands_can_take_an_action.py
 # fails if they drift, which is what would leave a bot container behind on teardown.
-E2E_ALL_PROFILES := browser telegram-bot
+E2E_ALL_PROFILES := browser telegram-bot telegram-alert-egress
 
 # The bot is always part of the stand — tests/e2e/control/test_the_owner_adds_a_user
 # _from_telegram.py needs it polling the fake — so its profile is forced on here, ON
@@ -546,8 +575,19 @@ E2E_ALL_PROFILES := browser telegram-bot
 # E2E_PROFILES=browser). `override ... +=` is what appends it to a command-line
 # E2E_PROFILES rather than letting that value replace it; e2e-down tears it down
 # through E2E_ALL_PROFILES the same way.
-e2e-up: override E2E_PROFILES += telegram-bot
+# The health walk reserves the engine across the regular suite and its own empty stand.
+define check_e2e_owner
+@guard=$$(docker container ls --all --filter 'name=^/hashi-m43-stand-lock$$' --format '{{.Names}}:{{.Label "io.hashi.owner"}}') || { echo "Cannot verify the health walk lease." >&2; exit 1; }; \
+	if test -n "$$guard"; then \
+	  suffix=$${M43_GATE_PROJECT#hashi-m43-}; \
+	  case "$$suffix" in *[!0123456789abcdef]*) echo "Invalid health walk owner." >&2; exit 1 ;; esac; \
+	  test "$${#suffix}" -eq 32 && test "$$M43_GATE_PROJECT" = "hashi-m43-$$suffix" && \
+	    test "$$guard" = "hashi-m43-stand-lock:$$M43_GATE_PROJECT" || { echo "Health walk ownership could not be confirmed." >&2; exit 1; }; \
+	fi
+endef
+e2e-up: override E2E_PROFILES += telegram-bot telegram-alert-egress
 e2e-up: env
+	$(check_e2e_owner)
 	$(need_venv)
 	@# Mint this run's throwaway leaf + bot AmneziaWG configs — M40. The bot's egress sidecar
 	@# reads awg0.conf and the stand's leaf reads leaf.conf; both carry a private key, so they
@@ -563,6 +603,7 @@ e2e-up: env
 # run, holding 1 GB of shm). Teardown takes everything, always.
 e2e-down: override E2E_PROFILES := $(E2E_ALL_PROFILES)
 e2e-down:
+	$(check_e2e_owner)
 	$(E2E_PORTS) $(COMPOSE_E2E) down -v
 
 # Isolation is per-run (the stack is torn down with its volumes), so there is

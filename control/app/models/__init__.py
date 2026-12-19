@@ -8,12 +8,20 @@ HOW:  plain re-exports; each module's own header says what its tables are for.
 
 from control.app.models.audit import AuditAction, AuditEntry
 from control.app.models.base import Base
+from control.app.models.health import (
+    AlertKind,
+    HealthAlert,
+    HealthStatus,
+    NodeHealth,
+    NodeHealthResult,
+)
 from control.app.models.node import (
     Node,
     NodeState,
     NodeTransport,
     TransportPurpose,
 )
+from control.app.models.probe import ProbeCredential
 from control.app.models.routing import (
     OwnerList,
     RoutingListVersion,
@@ -26,14 +34,20 @@ from control.app.models.telegram import TelegramAccount
 from control.app.models.user import Credential, Subscription, User
 
 __all__ = [
+    "AlertKind",
     "AuditAction",
     "AuditEntry",
     "Base",
     "Credential",
+    "HealthAlert",
+    "HealthStatus",
     "Node",
+    "NodeHealth",
+    "NodeHealthResult",
     "NodeState",
     "NodeTransport",
     "OwnerList",
+    "ProbeCredential",
     "RoutingListVersion",
     "RoutingOwnerEntry",
     "RoutingSchedule",
