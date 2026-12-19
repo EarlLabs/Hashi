@@ -377,7 +377,6 @@ command_dump() {
   local output="${1:-}"
   if [ -z "${output}" ]; then
     mkdir -p "${REPO_ROOT}/backups"
-    output="${REPO_ROOT}/backups/hashi-$(date -u +%Y%m%dT%H%M%SZ).sql.gz.age"
   fi
 
   # The recipient is resolved BEFORE pg_dump runs, not discovered as the last stage of the
@@ -398,13 +397,8 @@ command_dump() {
   name="$(db_name)"
 
   echo "dumping database ${name}…" >&2
-  local partial="${output}.partial"
-  rm -f "${partial}"
-  # Created empty and restricted BEFORE any byte lands in it, rather than chmod 600 after
-  # the write: for the length of the write the file would otherwise be whatever the
-  # operator's umask says, and what is in it is every node's credentials and every user's
-  # token. Encrypted, now — one layer, not a reason to drop the other.
-  (umask 077; : > "${partial}")
+  local partial
+  partial="$(mktemp "${output:-${REPO_ROOT}/backups/.dump}.partial.XXXXXX")"
 
   # --clean --if-exists so the dump can be restored over an existing database without
   # a manual drop; -Fp (plain) so that what comes out from under the age layer is
@@ -426,7 +420,25 @@ command_dump() {
   fi
 
   chmod 600 "${partial}"
-  mv "${partial}" "${output}"
+  if [ -n "${output}" ]; then
+    mv "${partial}" "${output}"
+  else
+    # Link the completed file atomically. Two writers may finish in the same UTC second.
+    local attempt
+    for attempt in {1..10}; do
+      output="${REPO_ROOT}/backups/hashi-$(date -u +%Y%m%dT%H%M%SZ).sql.gz.age"
+      if [ ! -d "${output}" ] && ln "${partial}" "${output}" 2>/dev/null; then
+        break
+      fi
+      if { [ ! -e "${output}" ] && [ ! -L "${output}" ]; } || [ "${attempt}" = 10 ]; then
+        rm -f "${partial}"
+        echo "Could not publish the backup at a new timestamp." >&2
+        exit 1
+      fi
+      sleep 1
+    done
+    rm -f "${partial}"
+  fi
 
   echo "wrote ${output} ($(du -h "${output}" | cut -f1))" >&2
   cat >&2 <<'WARNING'
