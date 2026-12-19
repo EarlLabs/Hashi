@@ -27,6 +27,7 @@ private network, never to a real exit. A real leaf's config is operator-supplied
 """
 
 import base64
+import os
 import secrets
 import uuid
 from pathlib import Path
@@ -58,7 +59,9 @@ LEAF_EGRESS = Egress.RELAY
 
 # Where the two configs land. Under .e2e/artifacts/, which .gitignore already excludes, so
 # a file with a private key in it cannot reach history even by accident.
-OUT_DIR = Path(__file__).resolve().parent / "artifacts" / "egress"
+OUT_DIR = Path(os.environ.get(
+    "M43_FIXTURE_DIR", Path(__file__).resolve().parent / "artifacts" / "egress"
+))
 
 # The hop's own tunnel range — a private /24, the leaf first and the sidecar second. Not a
 # node's range and never routed: it only exists inside this stand. 1280, the MTU M40

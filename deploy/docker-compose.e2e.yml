@@ -20,6 +20,7 @@
 services:
   control:
     environment:
+      HASHI_HEALTH_ALERT_SENDER_CONFIGURED: "true"
       HASHI_PUBLIC_HOST: localhost
       # The acceptance suite talks to the published control port directly, over
       # plain HTTP, rather than through Caddy. Two things depend on this flag and
@@ -52,6 +53,33 @@ services:
       # there with it. A token on this service would configure nothing — and a second poller
       # on one token is a 409 from Telegram.
 
+  telegram-alert-egress:
+    profiles: ["telegram-alert-egress"]
+    volumes:
+      - ./egress/secondary.fixture.json:/etc/xray/secondary.json:ro
+    networks: [default, alert-hop]
+
+  alert-leaf:
+    profiles: ["telegram-alert-egress"]
+    image: caddy:2.8.4-alpine
+    command: ["caddy", "run", "--config", "/etc/caddy/leaf.json"]
+    restart: unless-stopped
+    volumes:
+      - ./egress/alert-leaf.fixture.json:/etc/caddy/leaf.json:ro
+    networks:
+      alert-hop: {}
+      egress:
+        ipv4_address: 10.90.1.3
+    healthcheck:
+      test: ["CMD-SHELL", "nc -w 2 127.0.0.1 18443 </dev/null >/dev/null 2>&1"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  telegram-alert-primary:
+    volumes:
+      - ./egress/primary.fixture.json:/etc/xray/primary.json:ro
+
   # The owner's add-user bot, ON for this stand — M39. In the base file it is off behind the
   # `telegram-bot` profile and tied to the panel ONLY by the shared database; here it is
   # switched on (the Makefile's `e2e-up` forces the profile) and pointed at the fake Telegram
@@ -66,6 +94,8 @@ services:
   telegram-bot:
     profiles: ["telegram-bot"]
     environment:
+      HASHI_TELEGRAM_ALERT_PRIMARY_PROXY: http://telegram-bot-egress:18082
+      HASHI_TELEGRAM_ALERT_SECONDARY_PROXY: http://telegram-alert-egress:18082
       # The fake Bot API, the fixture token and the fixture owner id — M37.4, moved here from
       # the control service with the poller (M39). FIXTURES, not credentials: no bot exists
       # behind this token and no account behind this id, and the only thing they ever reach is
@@ -199,6 +229,7 @@ services:
       # an address on the egress network — M40), the mapping and the healthcheck below:
       # compose cannot name it once, and it is data in this file rather than a default
       # in the script.
+      FAKE_SECONDARY_LEAF: 10.90.1.3
       FAKE_TELEGRAM_PORT: "8081"
     volumes:
       - ../.e2e/fake_telegram.py:/srv/fake_telegram.py:ro
@@ -271,6 +302,8 @@ services:
 # 10.90.0.0/24; docker's own pool allocates from 172.x). The default network is compose's own,
 # shared by the control plane, the database, the sidecar and the leaf's near side.
 networks:
+  alert-hop:
+    internal: true
   egress:
     internal: true
     ipam:

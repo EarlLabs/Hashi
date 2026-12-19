@@ -1,0 +1,98 @@
+services:
+  m43-decoy:
+    image: caddy:2.8.4-alpine
+    networks:
+      default:
+        aliases: [stand.invalid]
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        exec caddy run --adapter caddyfile --config - <<'CADDY'
+        {
+          auto_https disable_redirects
+          skip_install_trust
+          log {
+            output discard
+          }
+        }
+        https://stand.invalid:8443 {
+          tls internal
+          respond "ready"
+        }
+        CADDY
+    healthcheck:
+      test: ["CMD-SHELL", "wget --no-check-certificate -qO- https://stand.invalid:8443/ | grep -qx ready"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+  leaf:
+    volumes:
+      - ${M43_FIXTURE_DIR:?}:/etc/amneziawg:ro
+  telegram-bot-egress:
+    volumes:
+      - ${M43_FIXTURE_DIR:?}:/etc/amneziawg:ro
+  control:
+    labels:
+      io.hashi.acceptance.health-watch: "true"
+    environment:
+      HASHI_FINDING_REMEASURE_INTERVAL: "0"
+      HASHI_HEALTH_WATCH_INTERVAL: &interval "5"
+      HASHI_HEALTH_DOWN_THRESHOLD: "3"
+      HASHI_HEALTH_UP_THRESHOLD: "2"
+      HASHI_PROBER_URL: http://prober:8081
+      HASHI_PROBE_FETCH_URL: &measurement_url http://192.88.99.20:18043/
+      M43_DECOY_URL: https://stand.invalid:8443
+      M43_ENTRY_TUNNEL: 10.61.0.1/24
+      M43_LEAF_TUNNEL: 10.61.0.2/24
+  telegram-bot:
+    environment:
+      HASHI_HEALTH_WATCH_INTERVAL: *interval
+  prober:
+    pull_policy: build
+    image: hashi-e2e-m43-prober
+  m43-hop-entry: &hop
+    profiles: [health-nodes]
+    image: hashi-e2e-m43-prober
+    pull_policy: never
+    cap_add: [NET_ADMIN]
+    devices: [/dev/net/tun:/dev/net/tun]
+    environment:
+      ROLE: entry
+      M43_MEASUREMENT_URL: *measurement_url
+    entrypoint:
+      - /bin/sh
+      - -ec
+      - |
+        host=$$(python3 -c 'import ipaddress, os, urllib.parse; print(ipaddress.IPv4Address(urllib.parse.urlsplit(os.environ["M43_MEASUREMENT_URL"]).hostname))')
+        ip route add blackhole "$$host/32" metric 32760
+        touch /tmp/route-ready
+        while [ ! -f /tmp/start ]; do sleep 1; done
+        exec python3 /tmp/health_hop.py "$$ROLE"
+    healthcheck:
+      test: ["CMD", "test", "-f", "/tmp/route-ready"]
+      interval: 1s
+      timeout: 2s
+      retries: 30
+    logging:
+      driver: none
+  m43-hop-leaf:
+    <<: *hop
+    environment:
+      ROLE: leaf
+      M43_MEASUREMENT_URL: *measurement_url
+  m43-entry: &transport
+    profiles: [health-nodes]
+    image: hashi-e2e-m43-prober
+    pull_policy: never
+    network_mode: service:m43-hop-entry
+    entrypoint:
+      - /bin/sh
+      - -ec
+      - 'while [ ! -f /tmp/start ]; do sleep 1; done; exec /usr/local/bin/xray run -config /tmp/node.json'
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    logging:
+      driver: none
+  m43-leaf:
+    <<: *transport
+    network_mode: service:m43-hop-leaf

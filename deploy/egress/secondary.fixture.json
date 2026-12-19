@@ -1,0 +1,37 @@
+{
+  "log": {
+    "loglevel": "none"
+  },
+  "inbounds": [
+    {
+      "port": 18082,
+      "protocol": "http",
+      "settings": {}
+    }
+  ],
+  "outbounds": [
+    {
+      "tag": "deny",
+      "protocol": "blackhole"
+    },
+    {
+      "tag": "leaf",
+      "protocol": "freedom",
+      "settings": {
+        "redirect": "alert-leaf:18443"
+      }
+    }
+  ],
+  "routing": {
+    "rules": [
+      {
+        "type": "field",
+        "ip": [
+          "10.90.1.9/32"
+        ],
+        "port": "8081",
+        "outboundTag": "leaf"
+      }
+    ]
+  }
+}

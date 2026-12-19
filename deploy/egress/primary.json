@@ -1,0 +1,11 @@
+{
+  "log": {"loglevel": "none"},
+  "inbounds": [{"port": 18082, "protocol": "http", "settings": {}}],
+  "outbounds": [
+    {"tag": "deny", "protocol": "blackhole"},
+    {"tag": "leaf", "protocol": "freedom", "streamSettings": {"sockopt": {"interface": "awg0"}}}
+  ],
+  "routing": {"rules": [
+    {"type": "field", "domain": ["full:api.telegram.org"], "port": "443", "outboundTag": "leaf"}
+  ]}
+}

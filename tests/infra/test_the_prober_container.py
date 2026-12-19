@@ -360,3 +360,40 @@ def test_the_fetch_is_http_one_point_zero_so_the_body_is_never_chunked() -> None
         "http://fetch.invalid/ip", lambda h, p: socket.create_connection(("127.0.0.1", port)), 2
     )
     assert seen[0].startswith(b"GET /ip HTTP/1.0\r\n")
+
+
+def test_complete_fetch_does_not_wait_for_the_tunnel_to_close():
+    """HW-4 HW-5: a complete length-framed answer finishes with the tunnel still open."""
+    prober = load_prober()
+    reader, writer = socket.socketpair()
+    with reader, writer:
+        writer.sendall(b"HTTP/1.0 200 OK\r\nContent-Length: 9\r\n\r\n192.0.2.5")
+        assert prober.fetch_text("http://fetch.invalid/", lambda *_: reader, 0.1) == "192.0.2.5"
+
+
+def test_truncated_length_framed_fetch_is_a_failure():
+    """HW-4: a valid-looking exit address in a partial response does not complete the fetch."""
+    prober = load_prober()
+    reader, writer = socket.socketpair()
+    with reader, writer:
+        writer.sendall(b"HTTP/1.0 200 OK\r\nContent-Length: 12\r\n\r\n192.0.2.5")
+        writer.shutdown(socket.SHUT_WR)
+        assert prober.fetch_text("http://fetch.invalid/", lambda *_: reader, 0.1) is None
+
+
+def test_socks_connect_consumes_fragmented_reply_without_consuming_http(monkeypatch):
+    """HW-4: the HTTP response starts after the complete SOCKS reply on a byte stream."""
+    prober = load_prober()
+    response = iter(bytes.fromhex("0500 05000003 03") + b"abc" + b"\0\0HTTP")
+
+    class Fragmented:
+        def recv(self, _size):
+            return bytes([next(response)])
+
+        def sendall(self, _data):
+            pass
+
+    sock = Fragmented()
+    monkeypatch.setattr(socket, "create_connection", lambda *args, **kwargs: sock)
+    assert prober._socks5_connect(1, "control", 80, 1) is sock
+    assert bytes(response) == b"HTTP"

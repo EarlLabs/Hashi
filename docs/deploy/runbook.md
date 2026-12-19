@@ -1835,11 +1835,14 @@ it can never fall back to dialling `api.telegram.org` in the clear from the box.
    `PROFILES=telegram-bot`** — `make up-panel PROFILES=telegram-bot` over the management
    tunnel, `make up-panel-over-ssh PROFILES=telegram-bot` without one; `make up
    PROFILES=telegram-bot` only on an install that publishes nothing, because on a published
-   host plain `make up` takes the published ports away. compose starts the `telegram-bot`
-   container and leaves the rest converged — the control plane is not recreated, because its
-   environment has not changed (the Telegram settings reach the bot, not it). A later `up`
-   without `PROFILES=telegram-bot` leaves the running bot in place; to take it down, stop the
-   `telegram-bot` service by name.
+   host plain `make up` takes the published ports away. Compose starts the bot and gives control a boolean indicating whether
+   both delivery credentials are set. Control may be recreated when that boolean changes.
+   A later deployment without the profile checks the existing bot service in this Compose
+   project and preserves the signal while the bot is running or restarting. It leaves the
+   bot in place. To disable it, stop the bot service by name and repeat the host's usual
+   deployment command without the bot profile. Removing either credential also clears
+   the panel signal on the next deployment. An already-running bot retains its original
+   environment until stopped or recreated.
 5. **Watch it start**, in the bot container's log — `make logs PROFILES=telegram-bot` (plain
    `make logs` does not follow a profiled service):
    ```

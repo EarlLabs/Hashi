@@ -67,7 +67,7 @@ The bot shares the sidecar's network namespace, and compose's `depends_on` does 
 the bot when the sidecar restarts — so after a sidecar restart the bot has no network until it
 too is restarted (fail-closed: it reaches nothing in the clear, it just reaches nothing).
 Restart the bot after the sidecar: `make restart-control` restarts control only, so use
-`docker compose ... restart telegram-bot` (or bring the profile down and up).
+`docker compose ... restart telegram-alert-primary telegram-bot` (or bring the profile down and up).
 
 ## Where this config comes from
 
@@ -76,3 +76,20 @@ For now it is **operator-supplied** (or, on the e2e stand, generated per run by
 — the same way a node's keys are minted — is the next step (M40.2); until then, generate the
 keypair and pre-shared key with `awg genkey` / `awg genpsk` on the leaf and write them here by
 hand.
+
+### Health alert delivery
+
+Enable both profiles with `make up PROFILES="telegram-bot telegram-alert-egress"`.
+The primary alert proxy shares the bot tunnel and binds outgoing connections to
+`awg0`. The bot polls through this proxy and delivers alerts independently of its first Telegram login. If primary setup fails, its namespace stays available for delivery through the secondary. After repairing the primary configuration, recreate the tunnel sidecar, primary proxy and bot together.
+
+Before enabling the second profile, copy `deploy/egress/primary.json` to
+`secrets/alert-egress.json`. Keep the HTTP inbound on port 18082, the deny
+outbound first, the Telegram-only routing rule, and logging disabled. Replace
+the entire outbound tagged `leaf` with your working VLESS client outbound
+for a **different leaf** or the entry's XHTTP route, retaining the tag
+`leaf`. Use the server address, port, identity, transport and TLS settings
+issued for that route. Keep this credential file readable by the Xray
+container and out of version control. Neither proxy needs a published port.
+The existing telegram-bot profile alone delivers over the primary and leaves
+failed alerts pending until a route succeeds.

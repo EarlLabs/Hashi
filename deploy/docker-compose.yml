@@ -101,6 +101,7 @@ services:
       HASHI_PROBER_TIMEOUT: ${HASHI_PROBER_TIMEOUT:-}
       # The watch's schedule and thresholds — M43.2. Blank means the default in
       # control/app/settings.py.
+      HASHI_HEALTH_ALERT_SENDER_CONFIGURED: ${HASHI_HEALTH_ALERT_SENDER_CONFIGURED:-false}
       HASHI_HEALTH_WATCH_INTERVAL: ${HASHI_HEALTH_WATCH_INTERVAL:-}
       HASHI_HEALTH_DOWN_THRESHOLD: ${HASHI_HEALTH_DOWN_THRESHOLD:-}
       HASHI_HEALTH_UP_THRESHOLD: ${HASHI_HEALTH_UP_THRESHOLD:-}
@@ -258,7 +259,10 @@ services:
         set -e
         trap '"$$0" down "$$1" || true; exit 0' INT TERM
         "$$0" down "$$1" >/dev/null 2>&1 || true
-        "$$0" up "$$1"
+        if ! "$$0" up "$$1" >/dev/null 2>&1; then
+          if ip route show default | grep -q .; then ip route del default; fi
+          echo "Primary tunnel setup failed" >&2
+        fi
         while :; do sleep 86400 & wait $$!; done
       - awg-quick
       - /etc/amneziawg/awg0.conf
@@ -272,6 +276,37 @@ services:
       timeout: 5s
       retries: 12
       start_period: 45s
+
+  telegram-alert-primary:
+    profiles: ["telegram-bot"]
+    build:
+      context: ..
+      dockerfile: deploy/docker/alert-proxy.Dockerfile
+    healthcheck:
+      test: ["CMD-SHELL", "nc -w 2 127.0.0.1 18082 </dev/null >/dev/null 2>&1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    network_mode: "service:telegram-bot-egress"
+    restart: unless-stopped
+    command: ["run", "-config", "/etc/xray/primary.json"]
+    volumes:
+      - ./egress/primary.json:/etc/xray/primary.json:ro
+
+  telegram-alert-egress:
+    profiles: ["telegram-alert-egress"]
+    build:
+      context: ..
+      dockerfile: deploy/docker/alert-proxy.Dockerfile
+    healthcheck:
+      test: ["CMD-SHELL", "nc -w 2 127.0.0.1 18082 </dev/null >/dev/null 2>&1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    restart: unless-stopped
+    command: ["run", "-config", "/etc/xray/secondary.json"]
+    volumes:
+      - ../secrets/alert-egress.json:/etc/xray/secondary.json:ro
 
   # The owner's Telegram add-user bot, as its own process beside the control plane — M39.1,
   # and behind the egress sidecar since M40.
@@ -315,6 +350,8 @@ services:
       # from .env, never a build argument or an image layer. Blank-tolerant like every
       # optional setting — a profile turned on with a blank token is refused loudly by
       # botmain, not silently idled — and the e2e overlay points the URL at the stand's fake.
+      HASHI_TELEGRAM_ALERT_PRIMARY_PROXY: ${HASHI_TELEGRAM_ALERT_PRIMARY_PROXY:-http://telegram-bot-egress:18082}
+      HASHI_TELEGRAM_ALERT_SECONDARY_PROXY: ${HASHI_TELEGRAM_ALERT_SECONDARY_PROXY:-http://telegram-alert-egress:18082}
       HASHI_TELEGRAM_BOT_TOKEN: ${HASHI_TELEGRAM_BOT_TOKEN:-}
       HASHI_TELEGRAM_OWNER_ID: ${HASHI_TELEGRAM_OWNER_ID:-}
       HASHI_TELEGRAM_API_URL: ${HASHI_TELEGRAM_API_URL:-}
@@ -327,18 +364,15 @@ services:
     depends_on:
       control:
         condition: service_healthy
-      # Mandatory egress — M40: the bot does not start until its way out is up and carrying.
-      # On a Russian host neither the bot nor control can reach api.telegram.org directly, so a
-      # bot that started before the tunnel would sit in "polling is failing"; waiting on the
-      # sidecar's handshake is what makes "the bot is up" mean "the bot can reach Telegram".
+      # The namespace must exist even when the primary tunnel cannot handshake.
       telegram-bot-egress:
-        condition: service_healthy
+        condition: service_started
     # No HTTP here to probe, so the healthcheck reads the heartbeat botmain rewrites while the
     # poll loop is alive (control/app/botmain.py HEARTBEAT_PATH) and calls it stale once it
     # stops — the one thing that distinguishes a wedged poller from a live one. The path is
     # shared between the two and has to agree.
     healthcheck:
-      test: ["CMD", "python", "-c", "import pathlib, sys, time; p = pathlib.Path('/tmp/hashi-telegram-bot.alive'); sys.exit(0 if p.exists() and time.time() - p.stat().st_mtime < 60 else 1)"]
+      test: ["CMD", "python", "-c", "import os, pathlib, sys, time; alerts = pathlib.Path('/tmp/hashi-alerts.deadline'); p = pathlib.Path('/tmp/hashi-telegram-bot.alive'); sys.exit(0 if p.exists() and time.time() - p.stat().st_mtime < 60 and (float(os.getenv('HASHI_HEALTH_WATCH_INTERVAL') or 60) == 0 or (alerts.exists() and time.time() < float(alerts.read_text()))) else 1)"]
       interval: 20s
       timeout: 5s
       retries: 3

@@ -37,6 +37,7 @@ HOW:  two formats, named by the value of ``edge.registry.SubscriptionFormat``:
 """
 
 import contextlib
+import http.client
 import http.server
 import ipaddress
 import json
@@ -178,17 +179,31 @@ def wg_config_for_a_container(text: str) -> tuple[str, str]:
 def _socks5_connect(proxy_port: int, host: str, port: int, timeout: float) -> socket.socket:
     """A socket to ``host:port`` through a loopback SOCKS5 proxy, the NAME sent to it."""
     sock = socket.create_connection(("127.0.0.1", proxy_port), timeout=timeout)
+    def receive(size: int) -> bytes:
+        data = bytearray()
+        while len(data) < size:
+            part = sock.recv(size - len(data))
+            if not part:
+                raise OSError
+            data.extend(part)
+        return bytes(data)
+
     try:
         sock.sendall(b"\x05\x01\x00")
-        if sock.recv(2) != b"\x05\x00":
+        if receive(2) != b"\x05\x00":
             raise OSError
         name = host.encode("idna")
         sock.sendall(b"\x05\x01\x00\x03" + bytes([len(name)]) + name + port.to_bytes(2, "big"))
-        reply = sock.recv(4)
-        if len(reply) < 4 or reply[1] != 0:
+        reply = receive(4)
+        if reply[:3] != b"\x05\x00\x00":
             raise OSError
-        # The bound address that follows is read and ignored.
-        sock.recv({1: 6, 4: 18}.get(reply[3], 0) or (sock.recv(1)[0] + 2))
+        if reply[3] == 3:
+            size = receive(1)[0]
+        elif reply[3] in (1, 4):
+            size = 4 if reply[3] == 1 else 16
+        else:
+            raise OSError
+        receive(size + 2)
     except BaseException:
         sock.close()
         raise
@@ -205,28 +220,29 @@ def fetch_text(url: str, connect, timeout: float) -> str | None:
     port = parts.port or (443 if parts.scheme == "https" else 80)
     try:
         sock = connect(parts.hostname, port)
-        sock.settimeout(timeout)
-        if parts.scheme == "https":
-            sock = ssl.create_default_context().wrap_socket(sock, server_hostname=parts.hostname)
-        path = (parts.path or "/") + (f"?{parts.query}" if parts.query else "")
-        sock.sendall(
-            f"GET {path} HTTP/1.0\r\nHost: {parts.netloc}\r\n"
-            "Accept: text/plain\r\n\r\n".encode()
-        )
-        data = b""
-        while len(data) < MAX_FETCH_BYTES * 4:
-            chunk = sock.recv(2048)
-            if not chunk:
-                break
-            data += chunk
-        sock.close()
-    except (OSError, ssl.SSLError, UnicodeError):
+        with contextlib.ExitStack() as stack:
+            stack.enter_context(sock)
+            sock.settimeout(timeout)
+            if parts.scheme == "https":
+                sock = stack.enter_context(
+                    ssl.create_default_context().wrap_socket(sock, server_hostname=parts.hostname)
+                )
+            path = (parts.path or "/") + (f"?{parts.query}" if parts.query else "")
+            sock.sendall(
+                f"GET {path} HTTP/1.0\r\nHost: {parts.netloc}\r\n"
+                "Accept: text/plain\r\n\r\n".encode()
+            )
+            with http.client.HTTPResponse(sock) as response:
+                response.begin()
+                if response.status != 200:
+                    return None
+                length = response.length
+                body = response.read(MAX_FETCH_BYTES)
+                if length is not None and len(body) != min(length, MAX_FETCH_BYTES):
+                    return None
+    except (OSError, http.client.HTTPException, UnicodeError):
         return None
-    head, _, body = data.partition(b"\r\n\r\n")
-    status = head.split(b" ", 2)[1:2]
-    if status != [b"200"]:
-        return None
-    return body[:MAX_FETCH_BYTES].decode("ascii", "replace").strip()
+    return body.decode("ascii", "replace").strip()
 
 
 def exit_address_of(body: str | None) -> str | None:
