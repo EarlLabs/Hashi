@@ -15,3 +15,7 @@ intended design. Do not fix them as part of another step.
 - **Medium (round 4):** `edge/health/reach.py:10-11` says `read_hop` returns `None` when SSH is down; it actually raises `NodeUnreachable` (the one caller catches it). The docstring is false; the code is right.
 - **Medium (round 4):** more of the comment class: `edge/transports/amneziawg/hop.py:16`, `edge/health/reach.py:11-12, :16`, `edge/registry.py:550` describe what the caller or another module does.
 - **Low (round 4):** the compose prober comment still says "as `telegram-bot-egress` does" and "could not be tried here"; `vless_xhttp/handshake.py:6` defines itself by comparison with Reality; the prober returns 500, not the documented 503, for a missing xray binary or a failed temp-dir write (the control side treats all non-200 the same).
+
+## M43.5
+
+- Medium from review round 3. The empty-stand scenario lists twelve HW IDs in its docstring. Its collected test name does not contain them. The repository's Python convention in `aikit.yml` uses docstrings for hyphenated IDs. Keep this distinction visible for tools that inspect collected names only.
