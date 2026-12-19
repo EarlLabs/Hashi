@@ -56,7 +56,7 @@ model {
 
         healthWatch = component 'Health watch' {
           description 'Probes every node from the panel host on a schedule; the control plane dials, a node never reports in'
-          metadata { path 'control/app/services/health.py' }
+          metadata { path 'control/app/services/health_watch.py' }
         }
       }
     }
@@ -72,6 +72,7 @@ model {
     }
 
     alertEgress = container 'Second alert egress' {
+      metadata { path 'deploy/docker-compose.yml' }
       description 'M43: a second way out for alerts only, through a different leaf than the bot egress, or through the entry\'s XHTTP route'
     }
 

@@ -28,14 +28,17 @@ views {
         }
       }
       when 'the node left the watched states while it was down (made a draft, or retired)' {
-        hashi.controlPlane.services.healthWatch -> hashi.controlPlane.services.healthWatch 'stops watching it and sends nothing · HW-25'
+        hashi.controlPlane.services.healthWatch -> hashi.controlPlane.services.healthWatch 'removes its health state and undelivered alerts silently · HW-25'
       }
     }
 
-    hashi.controlPlane.services.healthWatch -> hashi.entryNode 'plain level: TCP connect to each enabled transport\'s port · HW-2' {
+    hashi.controlPlane.services.healthWatch -> hashi.entryNode 'plain level: TCP connect to each enabled TCP transport\'s port · HW-2' {
       notes 'HW-2: a port that refuses or times out is a failure of that transport at the address level.'
     }
     alt {
+      when 'the transport uses UDP only' {
+        hashi.controlPlane.services.healthWatch -> hashi.controlPlane.services.healthWatch 'TCP port check unknown for UDP. The watch sends no ICMP ping and still checks the tunnel · HW-2 · HW-4'
+      }
       when 'the port accepts, but the transport\'s own handshake does not complete (Reality: the decoy handshake)' {
         hashi.entryNode -> hashi.controlPlane.services.healthWatch 'plain-level failure: an open port in front of a dead daemon is not healthy · HW-3' {
           notes 'HW-3: what "the handshake completes" means is declared by the transport\'s own package; the watch has no `if transport ==`.'
@@ -63,7 +66,7 @@ views {
       }
     }
 
-    hashi.controlPlane.services.healthWatch -> hashi.entryNode 'over SSH: reads the hop\'s latest handshake age and its byte counters · HW-6' {
+    hashi.controlPlane.services.healthWatch -> hashi.entryNode 'inside level, over SSH: reads the hop\'s latest handshake age and its byte counters · HW-6' {
       notes 'HW-6: a handshake older than the configured age, or counters that did not move, is a hop failure — even while both ends answer on their ports. Only an entry with a hop is asked. HW-7: the counters are the hop interface\'s aggregate; no user peer is read and nothing is recorded per person.'
     }
     alt {
@@ -74,12 +77,12 @@ views {
         }
       }
       when 'the whole IP is blocked from the panel host' {
-        hashi.entryNode -> hashi.controlPlane.services.healthWatch 'every check fails at both levels, and SSH with them · HW-2 · HW-4 · HW-8'
+        hashi.entryNode -> hashi.controlPlane.services.healthWatch 'TCP and SSH fail; dependent handshake and hop readings are unknown; a failed tunnel fetch is an inside failure · HW-2 · HW-4 · HW-8'
       }
     }
 
     hashi.controlPlane.services.healthWatch -> hashi.leafNode 'the same checks against each leaf, from the same vantage point · HW-2 · HW-4 · HW-8'
-    hashi.controlPlane.services.healthWatch -> hashi.database 'records each check\'s result for this pass: node, check, level, pass or fail · HW-22' {
+    hashi.controlPlane.services.healthWatch -> hashi.database 'records each check\'s result for this pass: node, check, level, pass, fail or unknown; replaces the previous results · HW-22' {
       notes 'HW-22: no row, log line or message of the watch names a user, a credential or a destination.'
     }
   }
@@ -116,6 +119,9 @@ views {
     }
     hashi.controlPlane.services.healthWatch -> hashi.database 'reads each node\'s persisted state and its run of consecutive results'
     alt {
+      when 'every result is unknown' {
+        hashi.controlPlane.services.healthWatch -> hashi.database 'both streaks stay as they were · HW-9'
+      }
       when 'one probe is lost, the next succeeds' {
         hashi.controlPlane.services.healthWatch -> hashi.controlPlane.services.healthWatch 'nothing changes and nothing is sent · HW-15'
       }
@@ -126,7 +132,7 @@ views {
         hashi.controlPlane.services.healthWatch -> hashi.database 'node state: down → up · HW-16'
       }
       when 'a node never checked before' {
-        hashi.controlPlane.services.healthWatch -> hashi.database 'starts as not yet known; becoming up from there is silent, becoming down alerts · HW-18'
+        hashi.controlPlane.services.healthWatch -> hashi.database 'starts as not yet known; reaching the up threshold from there is silent, becoming down alerts · HW-18'
       }
       when 'a down node starts failing a second check' {
         hashi.controlPlane.services.healthWatch -> hashi.database 'state is per node: it stays down, no new message; the current failing checks are updated for the panel · HW-28'
@@ -150,6 +156,11 @@ views {
     description 'M43.3. Each change of state is exactly one message. The bot sends it, through its own egress first and a second egress through a different leaf second, so the alert does not depend on the node that failed (ADR 0003).'
     variant sequence
 
+    alt {
+      when 'only the hop and its tunnel fetch failed' {
+        hashi.controlPlane.services.healthWatch -> hashi.controlPlane.services.healthWatch 'selects the hop for the down message before queuing it · HW-6 · HW-20'
+      }
+    }
     hashi.controlPlane.services.healthWatch -> hashi.database 'a node changed state (W-3): records an alert for it, carrying the node\'s latest state · HW-19' {
       notes 'HW-19: each change of state produces exactly one message, never a repeat every interval.'
     }
@@ -175,11 +186,13 @@ views {
     hashi.bot -> hashi.bot 'the message carries the node\'s name only, never its address or port · HW-31' {
       notes 'HW-31 (the owner, 2026-12-14, Q-9). HW-22: like every row and log line of the watch, it names no user, no credential and no destination.'
     }
-    hashi.bot -> hashi.database 'marks the alert delivered; the panel stops saying "not delivered" · HW-23'
     alt {
-      when 'both egresses fail, or no bot is configured' {
+      when 'Telegram acknowledges delivery' {
+        hashi.bot -> hashi.database 'marks the alert delivered · HW-23'
+      }
+      when 'both egresses fail' {
         hashi.bot -> hashi.database 'records the alert as not delivered, shown in the panel (W-5) until a send for that node succeeds · HW-23'
-        hashi.controlPlane.services.healthWatch -> hashi.database 'on each later pass the alert stays pending, carrying only the node\'s latest state · HW-32' {
+        hashi.controlPlane.services.healthWatch -> hashi.database 'leaves new transitions queued; the bot retries only the node\'s latest state · HW-32' {
           notes 'HW-32 (the owner, 2026-12-14, Q-10): a failed send is retried on later passes with the node\'s latest state only. A node that recovered before its down message landed gets no stale down message: the retry says it is up. A send that timed out but had in fact landed can reach the owner twice; the retry accepts that.'
         }
       }
@@ -196,6 +209,9 @@ views {
     hashi.controlPlane.panel.nodesScreen -> hashi.database 'reads each node\'s health state'
     hashi.controlPlane.panel.nodesScreen -> owner 'each node: up, down or not yet known; the last check time; the checks failing now, and their level · HW-24'
     alt {
+      when 'a new alert is waiting for its first attempt' {
+        hashi.controlPlane.panel.nodesScreen -> owner 'configured sender: alert awaiting delivery; no sender: alert not delivered · no send attempted yet · HW-23'
+      }
       when 'an alert about this node could not be delivered' {
         hashi.controlPlane.panel.nodesScreen -> owner 'says "not delivered" beside the node, until a send for that node succeeds · HW-23'
       }
