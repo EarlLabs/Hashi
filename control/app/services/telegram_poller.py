@@ -55,6 +55,8 @@ import logging
 from collections.abc import Awaitable, Callable
 from typing import Any
 
+import httpx
+
 from control.app.db import Database
 from control.app.errors import DomainError
 from control.app.services import telegram_bot
@@ -196,6 +198,11 @@ def start_poller(database: Database, settings: Settings) -> asyncio.Task | None:
     api = TelegramApi(
         token=settings.telegram_bot_token.get_secret_value(),
         api_url=settings.telegram_api_url,
+        **(
+            {"transport": httpx.AsyncHTTPTransport(proxy=settings.telegram_alert_primary_proxy)}
+            if settings.telegram_alert_primary_proxy
+            else {}
+        ),
     )
 
     async def run() -> None:

@@ -54,6 +54,7 @@ from control.app.models import (
     TransportPurpose,
     User,
 )
+from control.app.models.health import HealthAlert, HealthStatus, NodeHealth, NodeHealthResult
 from control.app.services import (
     addresses,
     apply,
@@ -67,6 +68,7 @@ from control.app.services import (
     transports,
     users,
 )
+from control.app.services.health_checks import Check, Level, Outcome, Reason
 from control.app.settings import (
     AUDIT_RETENTION_MAX_DAYS,
     AUDIT_RETENTION_MIN_DAYS,
@@ -1905,6 +1907,41 @@ def probe_note(node: Node) -> str | None:
         when=_in_utc(node.last_probe_at).strftime("%d %b %Y %H:%M"),
         finding=node.last_probe_finding,
     )
+
+
+async def health_notes(session: AsyncSession, *, sender_configured: bool) -> dict[str, list[str]]:
+    """Read the watch in bulk. Only closed check and level labels reach the screen."""
+    pending = select(HealthAlert.node_id).where(HealthAlert.delivered_at.is_(None))
+    result = await session.execute(
+        select(
+            Node.id, NodeHealth.status, NodeHealth.checked_at, Node.id.in_(pending),
+            Node.id.in_(pending.where(HealthAlert.attempts > 0)),
+            NodeHealthResult.check, NodeHealthResult.level, NodeHealthResult.outcome,
+            NodeHealthResult.reason,
+        )
+        .outerjoin(NodeHealth, NodeHealth.node_id == Node.id)
+        .outerjoin(NodeHealthResult, NodeHealthResult.node_id == NodeHealth.node_id)
+        .order_by(Node.id, NodeHealthResult.check, NodeHealthResult.level)
+    )
+    notes: dict[str, list[str]] = {}
+    action = "apply this node to start the in-tunnel check"
+    for node_id, status, checked, undelivered, failed_send, check, level, outcome, reason in result:
+        if node_id not in notes:
+            state = status if status in (HealthStatus.UP, HealthStatus.DOWN) else "not yet known"
+            when = _in_utc(checked).strftime("%d %b %Y %H:%M UTC") if checked else "never"
+            notes[node_id] = [f"health: {state} · last check: {when}"]
+            if failed_send:
+                notes[node_id].append("alert not delivered")
+            elif undelivered and sender_configured:
+                notes[node_id].append("alert awaiting delivery")
+            elif undelivered:
+                notes[node_id].append("alert not delivered · no send attempted yet")
+        if outcome == Outcome.FAIL and check in Check and level in Level:
+            label = "address" if level == Level.PLAIN else "inside"
+            notes[node_id].append(f"failing: {check} ({label})")
+        if check == Check.TUNNEL and reason == Reason.NOT_PLACED and action not in notes[node_id]:
+            notes[node_id].append(action)
+    return notes
 
 
 async def node_rows(session: AsyncSession, settings: Settings) -> list[NodeRow]:

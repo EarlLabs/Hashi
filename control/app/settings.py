@@ -208,13 +208,14 @@ class Settings(BaseSettings):
     # start of the next. Sixty because a state that took several passes to confirm should
     # still be confirmed within minutes. ``0`` turns the watch off; nothing then dials a
     # node on its own for the watch's sake.
+    health_alert_sender_configured: bool = False
     health_watch_interval: float = Field(default=60.0, ge=0)
     # ``health_down_threshold``: consecutive passes with a failing check before a node is
     # called down. ``health_up_threshold``: consecutive passes with no failing check (and
     # at least one passing check) before a down node, or one never checked, is called up.
     # A threshold of one makes a single pass a state change, which these exist to stop.
-    health_down_threshold: int = Field(default=3, ge=1)
-    health_up_threshold: int = Field(default=2, ge=1)
+    health_down_threshold: int = Field(default=3, ge=2)
+    health_up_threshold: int = Field(default=2, ge=2)
 
     # How long the audit trail keeps an entry, in days. Thirty rather than ninety or
     # forever: what the trail answers — did I do this, what did I change before it
@@ -312,6 +313,8 @@ class Settings(BaseSettings):
     # the id cannot (spec/PLAN.md, M37). Positive because that is what a Telegram user's
     # id is — a negative id names a group or a channel, which the bot must never take
     # commands from, and zero names nobody.
+    telegram_alert_primary_proxy: str | None = None
+    telegram_alert_secondary_proxy: str | None = None
     telegram_bot_token: SecretStr | None = None
     telegram_owner_id: int | None = Field(default=None, gt=0)
 

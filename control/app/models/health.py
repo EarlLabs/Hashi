@@ -7,9 +7,9 @@ WHAT: ``NodeHealth`` (one row per watched node: up, down or not yet known, the r
       of state that has to be announced).
 WHY:  a node's state may change only past a configured run of failures or successes
       (HW-15, HW-16), and that run has to survive a restart, or a control plane that
-      restarts mid-outage would announce the same outage twice (HW-17). The results are
-      kept so a screen can say which checks fail now (HW-28) and the alert needs no copy
-      of them: a retry carries the node's latest state only (HW-32).
+      restarts mid-outage would announce the same outage twice (HW-17). The results retain the
+      current failures (HW-28). A down alert retains a triggering check across later
+      passes with no failing result.
 HOW:  every column is a number, a timestamp or a member of a closed vocabulary. There is
       no free-text and no JSON column on purpose: this is the table a record of who
       connected to what would grow in if a column let it (HW-22). ``status``, ``kind``
@@ -111,6 +111,8 @@ class HealthAlert(Base):
     delivered_at: Mapped[datetime.datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
+    failed_check: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    failed_level: Mapped[str | None] = mapped_column(String(16), nullable=True)
     attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     last_attempt_at: Mapped[datetime.datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True

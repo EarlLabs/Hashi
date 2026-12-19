@@ -28,11 +28,8 @@ HOW:  ``fold`` is the decision, a pure function of the previous state, one pass'
       retired while down stops being watched and nothing is said about it (HW-25), and one
       that returns starts from not yet known.
 
-      THE SCHEDULE decision: this is a second loop beside ``services/health``'s re-measure
-      loop, which is left alone. That loop re-reads a finding the apply path wrote on a
-      node's own row, with the operator's probe; this one never touches ``last_probe_*``.
-      Retiring the old loop would change what the Nodes screen says for a different reason
-      than this milestone gives.
+      The watch owns separate state and leaves ``last_probe_*`` untouched. See
+      ``services/health.py`` for the remeasurement loop.
 
       A pass never writes an address, a credential or an exception message anywhere: the
       results are members of closed vocabularies, and the log carries node counts and
@@ -58,7 +55,7 @@ from control.app.models import (
     NodeHealthResult,
 )
 from control.app.services import health_checks, prober
-from control.app.services.health_checks import NodeReport, Outcome
+from control.app.services.health_checks import Check, CheckResult, NodeReport, Outcome
 from control.app.services.prober import Prober
 from control.app.settings import Settings
 from edge.registry import HopReading
@@ -110,6 +107,12 @@ def fold(
         announced = AlertKind.UP if status is HealthStatus.DOWN else None
         return Folded(HealthStatus.UP, failing_streak, passing_streak, announced)
     return Folded(status, failing_streak, passing_streak, None)
+
+
+def alert_failure(report: NodeReport) -> CheckResult:
+    """Prefer a direct diagnostic over a failed fetch that may follow from it."""
+    failures = report.failing()
+    return next((r for r in failures if r.check != Check.TUNNEL), failures[0])
 
 
 async def record(
@@ -174,6 +177,10 @@ async def record(
     alert = None
     if folded.alert is not None:
         alert = HealthAlert(node_id=report.node_id, kind=folded.alert, attempts=0)
+        if folded.alert is AlertKind.DOWN:
+            failure = alert_failure(report)
+            alert.failed_check = failure.check.value
+            alert.failed_level = failure.level.value
         session.add(alert)
     await session.flush()
     return alert
@@ -228,7 +235,6 @@ async def run_pass(
     raise costs its own reading and no other's, and its state change commits as soon as
     it is decided rather than waiting behind a slow node.
     """
-    now = now or datetime.datetime.now(datetime.UTC)
     ids: list[str] = []
     hops: dict[str, HopReading] = {}
     async for session in database.session():
@@ -254,7 +260,7 @@ async def run_pass(
                     node,
                     settings=settings,
                     prober=prober_,
-                    now=now,
+                    now=now or datetime.datetime.now(datetime.UTC),
                     previous_hop=hops.get(node_id),
                 )
                 if report is None:

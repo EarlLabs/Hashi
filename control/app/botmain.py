@@ -33,7 +33,7 @@ from control.app.crypto import SecretBox
 from control.app.db import Database
 from control.app.main import configure_logging
 from control.app.models.base import bind_secret_box
-from control.app.services import apply, telegram_poller
+from control.app.services import apply, health_alerts, telegram_poller
 from control.app.settings import Settings
 
 logger = logging.getLogger(__name__)
@@ -105,10 +105,14 @@ async def _run() -> None:
         # run (a developer, the smoke check) stops on Ctrl-C the same way.
         loop.add_signal_handler(signalnum, stop.set)
 
+    alerts = asyncio.create_task(health_alerts.run(database, settings), name="health-alerts")
+    if settings.health_watch_interval:
+        alerts.add_done_callback(lambda _: stop.set())
     heartbeat = asyncio.create_task(_beat_while_polling(poller, stop), name="bot-heartbeat")
     try:
         await stop.wait()
     finally:
+        alerts.cancel()
         heartbeat.cancel()
         with contextlib.suppress(asyncio.CancelledError):
             await heartbeat
@@ -121,7 +125,11 @@ async def _run() -> None:
         try:
             await telegram_poller.stop_poller(poller)
         finally:
-            await database.dispose()
+            try:
+                with contextlib.suppress(asyncio.CancelledError):
+                    await alerts
+            finally:
+                await database.dispose()
 
 
 def main() -> None:

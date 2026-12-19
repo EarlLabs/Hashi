@@ -12,8 +12,10 @@ HOW:  passes are driven through ``health_watch.run_pass`` against the real datab
 
 import asyncio
 import datetime
+from types import SimpleNamespace
 
 import pytest
+from pydantic import ValidationError
 from sqlalchemy import func, select
 
 from control.app.db import Database
@@ -27,6 +29,7 @@ from control.app.models import (
 )
 from control.app.services import health_checks, health_watch, nodes
 from control.app.services.health_checks import Outcome
+from control.app.settings import Settings
 
 from .test_a_nodes_health_is_checked_from_outside import (  # noqa: F401  (fixtures)
     ENTRY_ADDRESS,
@@ -202,17 +205,80 @@ async def test_a_down_node_comes_back_after_the_configured_successes(
     ]
 
 
+@pytest.mark.parametrize("field", ["health_down_threshold", "health_up_threshold"])
+def test_one_result_is_an_invalid_threshold(field):
+    """HW-15: a single observation cannot establish an outage or recovery."""
+    with pytest.raises(ValidationError) as error:
+        Settings(**{field: 1})
+    assert any(
+        e["loc"] == (field,) and e["type"] == "greater_than_equal" for e in error.value.errors()
+    )
+
+
+async def test_a_later_nodes_handshake_expires_during_the_first_check(
+    client,
+    session,
+    app,
+    reality_params,
+    network,  # noqa: F811
+    thresholds,
+    monkeypatch,  # noqa: F811
+):
+    """HW-6: handshake age and persisted timestamps use that node's check time."""
+    await an_entry(client, session, reality_params, "first", "192.0.2.123")
+    second = await an_entry(client, session, reality_params, "second")
+    await with_a_hop(client, second)
+    later = NOW + datetime.timedelta(minutes=6)
+    instant = NOW
+    checks = health_checks.run_node_checks
+
+    async def delayed(*args, **kwargs):
+        nonlocal instant
+        report = await checks(*args, **kwargs)
+        instant = later
+        return report
+
+    clock = SimpleNamespace(UTC=datetime.UTC, datetime=SimpleNamespace(now=lambda tz: instant))
+    monkeypatch.setattr(health_watch, "datetime", clock)
+    monkeypatch.setattr(health_checks, "run_node_checks", delayed)
+    await health_watch.run_pass(app.state.database, settings=thresholds, prober_=None)
+
+    state = await health_of(session, second)
+    assert state.checked_at == state.changed_at == later
+    assert state.failing_streak == 1
+    assert (
+        await session.scalar(
+            select(NodeHealthResult.reason).where(
+                NodeHealthResult.node_id == second, NodeHealthResult.check == "hop"
+            )
+        )
+        == health_checks.Reason.HOP_HANDSHAKE_STALE.value
+    )
+
+
 async def test_the_schedule_and_thresholds_are_the_configured_ones(
-    client, session, app, reality_params, network, thresholds  # noqa: F811
+    client,
+    session,
+    app,
+    reality_params,
+    network,  # noqa: F811
+    thresholds,  # noqa: F811
 ) -> None:
     """HW-14: a different configured threshold moves the pass on which the node goes down."""
     node_id = await an_entry(client, session, reality_params)
     network.tcp_open = False
-    quick = thresholds.model_copy(update={"health_down_threshold": 1})
+    quick = thresholds.model_copy(update={"health_down_threshold": 2, "health_up_threshold": 3})
 
     await pass_n(app, quick)
 
+    assert (await health_of(session, node_id)).status is HealthStatus.UNKNOWN
+    await pass_n(app, quick)
     assert (await health_of(session, node_id)).status is HealthStatus.DOWN
+    network.tcp_open = True
+    await pass_n(app, quick, 2)
+    assert (await health_of(session, node_id)).status is HealthStatus.DOWN
+    await pass_n(app, quick)
+    assert (await health_of(session, node_id)).status is HealthStatus.UP
 
 
 async def test_the_watch_runs_every_configured_interval(app, thresholds, monkeypatch) -> None:  # noqa: F811
@@ -425,3 +491,19 @@ async def test_nothing_the_watch_stores_names_a_user_a_credential_or_a_destinati
     reasons = {r.value for r in health_checks.Reason}
     assert {r.reason for r in results} <= reasons
     assert (await session.scalar(select(func.count()).select_from(NodeHealthResult))) > 0
+
+
+@pytest.mark.parametrize("direct", ["hop", "ssh", "port", "handshake", None])
+def test_alert_names_the_direct_failure_when_the_fetch_also_fails(direct):
+    """HW-4 HW-6 HW-8 HW-20: the down message identifies the direct failing check."""
+    checks = health_checks
+    failures = [
+        checks.CheckResult("entry", checks.Check.TUNNEL, checks.Level.INSIDE,
+                           Outcome.FAIL, checks.Reason.FETCH_FAILED)
+    ]
+    if direct:
+        level = checks.Level.INSIDE if direct == "hop" else checks.Level.PLAIN
+        failures.append(checks.CheckResult("entry", checks.Check(direct), level,
+                                           Outcome.FAIL, checks.Reason.NO_ANSWER))
+    report = checks.NodeReport("entry", NOW, tuple(failures))
+    assert health_watch.alert_failure(report) == failures[-1]

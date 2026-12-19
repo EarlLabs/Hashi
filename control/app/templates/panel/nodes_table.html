@@ -157,6 +157,11 @@
               </span>
             </td>
           </tr>
+          <tr class="row-detail">
+            <td class="wraps" colspan="7">
+              {% for line in health[node.id] %}<div>{{ line }}</div>{% endfor %}
+            </td>
+          </tr>
           {% if node.state_detail %}
           {#
             Why a node is not serving is the one thing that must not be hidden: an

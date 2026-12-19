@@ -19,7 +19,9 @@ HOW:  the heavy collaborators — ``Settings``, ``SecretBox``, ``Database`` and 
 import asyncio
 import types
 
+import httpx
 import pytest
+from pydantic import SecretStr
 
 from control.app import botmain
 
@@ -79,9 +81,7 @@ def _poller_returning(coroutine_factory):
 def test_a_blank_token_refuses_to_run(wiring, monkeypatch) -> None:
     """With no token there is nothing to run, and it is refused before anything is bound —
     an idle bot container would be a bot the owner believes is on."""
-    monkeypatch.setattr(
-        botmain, "Settings", lambda: types.SimpleNamespace(telegram_bot_token=None)
-    )
+    monkeypatch.setattr(botmain, "Settings", lambda: types.SimpleNamespace(telegram_bot_token=None))
 
     with pytest.raises(SystemExit):
         asyncio.run(botmain._run())
@@ -94,7 +94,10 @@ def test_it_binds_the_box_and_the_settings_before_it_polls(wiring, monkeypatch) 
     """The same wiring create_app does: the box bound from the secret key, apply holding the
     settings, the database built from its URL, and the poller handed both."""
     settings = types.SimpleNamespace(
-        telegram_bot_token="a-token", secret_key="a-secret-key", database_url="the-db-url"
+        health_watch_interval=0,
+        telegram_bot_token="a-token",
+        secret_key="a-secret-key",
+        database_url="the-db-url",
     )
     monkeypatch.setattr(botmain, "Settings", lambda: settings)
 
@@ -124,18 +127,66 @@ def test_a_poll_loop_that_crashes_surfaces_its_failure_and_still_disposes(
     """A loop that ends by raising must not look like a clean stop: its exception reaches the
     non-zero exit, and the pool is closed on the way out regardless."""
     settings = types.SimpleNamespace(
-        telegram_bot_token="a-token", secret_key="k", database_url="u"
+        health_watch_interval=0, telegram_bot_token="a-token", secret_key="k", database_url="u"
     )
     monkeypatch.setattr(botmain, "Settings", lambda: settings)
 
     async def crashes():
         raise RuntimeError("boom in the poll loop")
 
-    monkeypatch.setattr(
-        botmain.telegram_poller, "start_poller", _poller_returning(crashes)
-    )
+    monkeypatch.setattr(botmain.telegram_poller, "start_poller", _poller_returning(crashes))
 
     with pytest.raises(RuntimeError, match="boom in the poll loop"):
         asyncio.run(botmain._run())
 
     assert wiring["disposed"] is True, "the pool was not closed when the loop crashed"
+
+
+def test_hw_30_delivery_runs_while_polling_cannot_log_in(wiring, monkeypatch, tmp_path):
+    monkeypatch.setattr(botmain.health_alerts, "Path", lambda _: tmp_path / "deadline")
+    login_failed = asyncio.Event()
+    delivered = asyncio.Event()
+    settings = types.SimpleNamespace(
+        health_watch_interval=60,
+        telegram_bot_token=SecretStr("fixture"),
+        telegram_owner_id=123,
+        telegram_api_url="https://telegram.invalid",
+        telegram_alert_primary_proxy="http://primary",
+        telegram_alert_secondary_proxy="http://secondary",
+        secret_key="k",
+        database_url="u",
+    )
+    monkeypatch.setattr(botmain, "Settings", lambda: settings)
+    calls = []
+
+    def transport(*, proxy):
+        async def handler(request):
+            method = request.url.path.split("/")[-1]
+            calls.append((proxy, method))
+            if proxy == settings.telegram_alert_primary_proxy:
+                if method == "getMe":
+                    login_failed.set()
+                raise httpx.ConnectError("fixture failure")
+            return httpx.Response(200, json={"ok": True, "result": {}})
+
+        return httpx.MockTransport(handler)
+
+    async def deliver(database, paths, owner):
+        await login_failed.wait()
+        assert await botmain.health_alerts.send(paths, owner, "fixture recovered")
+        delivered.set()
+
+    async def stop_after_delivery(poller, stop):
+        await asyncio.wait_for(delivered.wait(), timeout=1)
+        stop.set()
+
+    monkeypatch.setattr(httpx, "AsyncHTTPTransport", transport)
+    monkeypatch.setattr(botmain.health_alerts, "deliver", deliver)
+    monkeypatch.setattr(botmain, "_beat_while_polling", stop_after_delivery)
+    asyncio.run(asyncio.wait_for(botmain._run(), timeout=2))
+    assert calls == [
+        ("http://primary", "getMe"),
+        ("http://primary", "sendMessage"),
+        ("http://secondary", "sendMessage"),
+    ]
+    assert wiring["disposed"]
