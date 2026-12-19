@@ -37,8 +37,6 @@ apply would place on a node, and the two deviations are one readable diff.
 """
 
 import datetime
-import functools
-import hashlib
 import os
 import pathlib
 import re
@@ -130,15 +128,8 @@ def files_the_config_names(config: str) -> list[str]:
     )
 
 
-@functools.cache
 def throwaway_certificate() -> bytes:
     """A self-signed certificate and its key, in ONE PEM file. Thrown away with the test.
-
-    ONE per session, cached, so that a client can pin it: every daemon that mounts a
-    certificate is handed these same bytes, and ``throwaway_certificate_sha256`` can name
-    the one a client must expect. A fresh pair per call was the original shape, and it
-    stopped being usable on Xray 26, which removed ``allowInsecure`` — the only way a
-    client could accept a certificate it was not told about in advance.
 
     One file rather than two because what is known about a path found in a config is
     only that something opens it — not whether it wants the certificate or the key. A
@@ -171,6 +162,12 @@ def throwaway_certificate() -> bytes:
         format=serialization.PrivateFormat.TraditionalOpenSSL,
         encryption_algorithm=serialization.NoEncryption(),
     )
+
+
+@pytest.fixture(scope="module")
+def lookup_certificate() -> bytes:
+    """The PEM bundle presented by both lookup proxies."""
+    return throwaway_certificate()
 
 
 class LocalNode:
@@ -344,22 +341,6 @@ def engine() -> str:
 
 
 @pytest.fixture(scope="session")
-def throwaway_certificate_sha256() -> str:
-    """The SHA-256 of ``throwaway_certificate``'s DER form, hex — what a client pins.
-
-    Xray's ``pinnedPeerCertSha256`` takes exactly this, and it is the replacement for the
-    ``allowInsecure`` that Xray 26 removed. Pinning is the stricter of the two: a client
-    that pins accepts this certificate and no other, where one that skipped verification
-    accepted anything. A fixture for the reason ``golden_server_config`` gives.
-    """
-    from cryptography import x509
-    from cryptography.hazmat.primitives import serialization
-
-    certificate = x509.load_pem_x509_certificate(throwaway_certificate())
-    return hashlib.sha256(certificate.public_bytes(serialization.Encoding.DER)).hexdigest()
-
-
-@pytest.fixture(scope="session")
 def golden_server_config():
     """Look up one transport's real rendered server config — see ``golden_config``.
 
@@ -385,11 +366,13 @@ def material_a_config_names():
     not reliable.
     """
 
-    def place(config: str, directory: pathlib.Path) -> list[str]:
+    def place(
+        config: str, directory: pathlib.Path, *, certificate: bytes | None = None
+    ) -> list[str]:
         mounts = []
         for named in files_the_config_names(config):
             source = directory / pathlib.PurePosixPath(named).name
-            source.write_bytes(throwaway_certificate())
+            source.write_bytes(certificate if certificate is not None else throwaway_certificate())
             mounts.append(f"{source}:{named}:ro")
         return mounts
 
