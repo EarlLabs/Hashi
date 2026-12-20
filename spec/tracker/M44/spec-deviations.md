@@ -19,3 +19,7 @@ No deviations. The panel retains the dedicated entry path on publication per ADR
 ## M44.5
 
 No deviations. The stand uses isolated networks and synthetic management hosts. It proves the subscription, credentials and exit behavior on that stand only.
+
+## M44.6
+
+Subscription URIs retain their existing display labels. They now include `hashi_node`, `hashi_transport` and `hashi_via` for selecting an exit, transport and path without parsing display text. A shared entry can be selected by its name. The new connect command serves a foreground loopback SOCKS proxy. The existing Mac tunnel commands remain available. No new endpoint or change to the approved access rules.

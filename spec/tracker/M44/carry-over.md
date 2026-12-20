@@ -14,3 +14,7 @@
 ## M44.5
 
 - Resolved during review. Storage is isolated by node. The privacy check covers the bare observer address and audit changes. The single ordered scenario stops on a failed phase. The outage action takes its interface name from placement.
+
+## M44.6
+
+No open Medium or Low findings. The real-client stand now covers old links, successful checks after an outage, occupied ports and two launches that both pass the port precheck.
