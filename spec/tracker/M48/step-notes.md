@@ -27,3 +27,9 @@ AI Kit used Codex CLI model `gpt-6.2-astra` for the implementer and two review r
 The [device guide](../../../docs/deploy/device-certificates.md) covers opt-in activation, installation, private transfer, login, revocation, recovery, rollback and the owner field checks. Check revocation with a new connection. An existing TLS connection can finish.
 
 AI Kit used Codex CLI model `gpt-6.2-astra` for the implementer and one independent review round. The reviewer returned CLEAN. No agents remain running for this step. The guide's shell examples passed syntax checks. Linux verification passed 1,565 control, 1,312 edge, 831 infra and 275 end-to-end cases. Five static and ten MinIO cases skipped. The physical-device instructions have not been tested on the owner's Mac and iPhone.
+
+## M48.5 — 2026-12-20
+
+The [stand walk](../../../tests/e2e/infra/panel-device-acceptance.md) uses disposable accounts, two device identities and a real certificate-free subscription. It checks private access at both addresses before activation, after activation and after revocation. A stale hostname must fail activation while the existing identity can still change a setting. After revocation, the removed identity fails before HTTP and the remaining device works. The checks run through both direct Caddy and Xray. Service settings use separate mode-0600 files. The fixture pulls the pinned Xray image if missing. A Docker availability timeout skips setup only.
+
+AI Kit used Codex CLI model `gpt-6.2-astra` for the implementer and four independent review rounds. Round 4 returned CLEAN. No agents remain running for this step. Linux passed 831 infra tests and both dedicated stand cases. These results cover the disposable environment. Physical device import, the owner's browser and client walk, and selective revocation on the owner's deployment remain open.
