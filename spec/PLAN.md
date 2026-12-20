@@ -24,7 +24,7 @@ the owner's approval to start them in sequence.
 1. **M45** — XHTTP as the entry's one way in, on 443.
 2. **M43** — node health watch with Telegram alerts. Stand acceptance passed on 2026-12-20.
 3. **M44** — private nodes and the owner's client scripts. Stand acceptance passed on 2026-12-20.
-4. **M48** — the panel on the open internet behind mTLS.
+4. **M48** — the panel on the open internet behind mTLS. Stand checks passed on 2026-12-20. Mac and iPhone acceptance remains open.
 5. **M49** — the panel redesign: the fleet as a map.
 6. **M47** — the entry's hop over TCP instead of AmneziaWG.
 7. **M35** — one link, a page with plain and with-rules configs per app.

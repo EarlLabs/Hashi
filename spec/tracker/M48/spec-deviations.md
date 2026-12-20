@@ -17,3 +17,7 @@ No deviations. The existing handoff preserves client authentication. The tests e
 ## M48.4
 
 No deviations. The owner guide explicitly separates the live field check.
+
+## M48.5
+
+No deviations. The stand uses two loopback addresses for the two private authorities.

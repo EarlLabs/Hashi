@@ -15,3 +15,7 @@ No open Medium or Low findings.
 ## M48.4
 
 No Medium or Low findings.
+
+## M48.5
+
+The final review had no open Medium or Low findings. Live device acceptance remains outstanding.
