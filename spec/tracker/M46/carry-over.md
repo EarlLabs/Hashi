@@ -7,3 +7,7 @@ Round 2 confirmed the Medium cooldown finding resolved. A user refused at capaci
 ## M46.2
 
 No open Medium or Low findings.
+
+## M46.3
+
+No open Medium or Low findings.

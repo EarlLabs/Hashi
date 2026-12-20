@@ -72,7 +72,8 @@ async def set_limit(session: AsyncSession, user_id: str, limit: int | None) -> U
 
 
 class LinkLimitReached(Conflict):
-    def __init__(self, limit: int) -> None:
+    def __init__(self, limit: int, active: int) -> None:
+        self.active = active
         self.limit = limit
         super().__init__(f"this user has reached their limit of {limit} active links")
 
@@ -108,7 +109,7 @@ async def check_capacity(session: AsyncSession, user: User) -> None:
         )
     )
     if active >= effective:
-        raise LinkLimitReached(effective)
+        raise LinkLimitReached(effective, active)
 
 
 async def create_link(

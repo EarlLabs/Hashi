@@ -120,6 +120,27 @@ async def test_removing_user_cuts_off_bot_and_every_link_and_readmission_is_fres
     assert not set(urls(fresh)) & set(urls(first) + urls(added))
 
 
+@pytest.mark.parametrize("sender", [OWNER, ALICE])
+async def test_ll_9_personal_commands_report_live_capacity(
+    session, api, settings, telegram, sender
+):
+    """LL-9: both personal routes report live capacity, including over-limit refusals."""
+    if sender == ALICE:
+        await say(session, api, settings, telegram, "/adduser @alice_test")
+    listing = await say(session, api, settings, telegram, "/links", sender, "alice_test")
+    assert "1 / 15" in listing
+    await links.set_default_limit(session, 3)
+    added = await say(session, api, settings, telegram, "/addlink laptop", sender)
+    assert "2 / 3" in added
+    user_id = await session.scalar(select(User.id))
+    await links.set_limit(session, user_id, 1)
+    refused = await say(session, api, settings, telegram, "/addlink extra", sender)
+    assert "limit of 1" in refused and "2 / 1" in refused
+    remove_command = f"/removelink {link_ids(added)[0]}"
+    removed = await say(session, api, settings, telegram, remove_command, sender)
+    assert "Link revoked." in removed and "1 / 1" in removed
+
+
 async def test_ll_8_capacity_refusals_leave_room_to_revoke(session, api, settings, telegram):
     """LL-8: repeated refusals leave the user able to free a slot immediately."""
     from control.app.models.user import LinkDefault

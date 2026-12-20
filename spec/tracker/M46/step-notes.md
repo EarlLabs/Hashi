@@ -17,3 +17,9 @@ Settings saves the stored default. Users and Manage links display the active cou
 Linux Ruff and 250 focused control tests passed against disposable PostgreSQL. Verify the browser forms on the stand, including a count of three under a temporary override of two and after clearing it.
 
 AI Kit used Codex CLI model `gpt-6.2-astra` for the implementer and two review rounds. Round 2 returned CLEAN. No agents remain running for this step.
+
+## M46.3 — 2026-12-20
+
+Both approved users and the owner receive the current active count and effective limit on personal link commands. A capacity refusal reports the admission check values and lets the user immediately free a slot.
+
+Linux Ruff and 62 focused tests passed on disposable PostgreSQL. AI Kit used Codex CLI model `gpt-6.2-astra` for the implementer and one independent review round. The verdict was CLEAN. No agents remain running for this step.

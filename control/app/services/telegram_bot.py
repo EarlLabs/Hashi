@@ -16,10 +16,11 @@ from collections.abc import Awaitable, Callable, Iterator, Sequence
 from time import monotonic
 from typing import Any
 
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from control.app.errors import ConfigRefused, DomainError, NotFound
-from control.app.models import User
+from control.app.models import Subscription, User
 from control.app.services import (
     apply,
     console,
@@ -300,18 +301,33 @@ async def _personal_link_block(session, base_url, user, link):
     ])
 
 
+async def _link_status(session: AsyncSession, user_id: str) -> str:
+    active = select(func.count()).select_from(Subscription).where(
+        Subscription.user_id == user_id, Subscription.revoked_at.is_(None)
+    ).scalar_subquery()
+    count, limit = (await session.execute(
+        select(active, func.coalesce(User.link_limit, User.stored_limit)).where(User.id == user_id)
+    )).one()
+    return f"Your links: {count} / {limit}"
+
+
 async def _personal(session, api, chat_id, user, command, argument, *, base_url):
+    user_id = user.id
+
+    async def reply_with_status(message: str) -> None:
+        await api.send_message(chat_id, f"{message}\n{await _link_status(session, user_id)}")
+
     try:
         if command == "/addlink":
             # Validate expected user-facing errors before provisioning, so resource
             # failures can stay generic without exposing node names or pool details.
             label = argument.strip()
             if not label or len(label) > 64:
-                await api.send_message(chat_id, "Use /addlink <label>, from 1 to 64 characters.")
+                await reply_with_status("Use /addlink <label>, from 1 to 64 characters.")
                 return
             slot = _reserve_link_change(user.id)
             if slot is None:
-                await api.send_message(chat_id, "Too many link changes. Try again in a minute.")
+                await reply_with_status("Too many link changes. Try again in a minute.")
                 return
             await api.send_message(chat_id, "Adding your link…")
             link, reached = await links.create_link(session, user.id, label=label)
@@ -323,7 +339,7 @@ async def _personal(session, api, chat_id, user, command, argument, *, base_url)
             # User ID, so a guessed link ID never changes whose link is touched.
             await links.get_link(session, user.id, argument.strip())
             if _reserve_link_change(user.id) is None:
-                await api.send_message(chat_id, "Too many link changes. Try again in a minute.")
+                await reply_with_status("Too many link changes. Try again in a minute.")
                 return
             await api.send_message(chat_id, "Revoking your link…")
             outcome = await links.revoke_link(session, user.id, argument.strip())
@@ -333,27 +349,30 @@ async def _personal(session, api, chat_id, user, command, argument, *, base_url)
             )]
         elif command == "/links":
             active = [link for link in await links.list_links(session, user.id) if link.is_active]
-            blocks = [f"Your links: {len(active)} / {user.effective_link_limit}"]
+            blocks = [await _link_status(session, user_id)]
             blocks.extend([
                 await _personal_link_block(session, base_url, user, link) for link in active
             ])
             blocks.append(PERSONAL_USAGE)
         else:
             blocks = [PERSONAL_USAGE]
+        if command != "/links":
+            blocks.append(await _link_status(session, user_id))
         for text in _messages(blocks):
             await api.send_message(chat_id, text)
     except links.LinkLimitReached as exc:
         _link_changes.get(user.id, {}).pop(slot, None)
         await session.rollback()
-        await api.send_message(chat_id, f"You have reached your limit of {exc.limit} active links.")
+        await api.send_message(
+            chat_id, f"You have reached your limit of {exc.limit} active links.\n"
+            f"Your links: {exc.active} / {exc.limit}",
+        )
     except NotFound:
         await session.rollback()
-        await api.send_message(chat_id, "No such link in your account. Use /links.")
+        await reply_with_status("No such link in your account. Use /links.")
     except DomainError:
         await session.rollback()
-        await api.send_message(
-            chat_id, "Could not complete that change. Check /links or ask the owner."
-        )
+        await reply_with_status("Could not complete that change. Check /links or ask the owner.")
 
 
 def _id_of(record: dict[str, Any]) -> int | None:
