@@ -100,7 +100,7 @@ model {
     }
 
     deviceIssuer = component 'Device certificate tools on the panel host' {
-      metadata { path 'scripts' }
+      metadata { path 'deploy/caddy/panel_devices.py' }
     }
 
     shared443 = component 'M45 Xray listener on public 443' {
