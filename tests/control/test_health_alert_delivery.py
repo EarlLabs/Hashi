@@ -2,10 +2,13 @@
 WHY: HW-19 through HW-23 and HW-30 through HW-32 govern owner notifications.
 HOW: Replace Telegram with async mocks and drive transitions through watch passes."""
 
+import asyncio
+from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
 
+from control.app.services import health_alerts
 from control.app.services.health_alerts import deliver, send
 from control.app.services.telegram_api import TelegramCallFailed
 
@@ -31,6 +34,54 @@ async def test_hw_30_delivery_order(primary, secondary):
     assert await send(paths, 123, "test node recovered") == (primary or secondary)
     paths[0].send_message.assert_awaited_once_with(123, "test node recovered")
     assert paths[1].send_message.await_count == int(not primary)
+
+
+async def test_stalled_alert_route_exhausts_its_whole_attempt(monkeypatch):
+    """HW-30: a stalled primary yields to the secondary, which also has a deadline."""
+    monkeypatch.setattr(health_alerts, "CONNECT_TIMEOUT", 0.02)
+    monkeypatch.setattr(health_alerts, "CALL_TIMEOUT", 0.02)
+    cancelled = []
+
+    async def stalled(owner, message):
+        try:
+            await asyncio.Event().wait()
+        finally:
+            cancelled.append(owner)
+
+    paths = [SimpleNamespace(send_message=stalled), AsyncMock()]
+    async with asyncio.timeout(1):
+        assert await send(paths, 123, "fixture")
+        paths[1].send_message.side_effect = stalled
+        assert not await send(paths, 123, "fixture")
+    assert cancelled == [123, 123, 123]
+    assert paths[1].send_message.await_count == 2
+
+
+async def test_pending_node_cannot_block_another_nodes_dispatch(monkeypatch):
+    """HW-30: another pending node can dispatch before a stalled node finishes."""
+    blocked = asyncio.Event()
+    dispatched = asyncio.Event()
+    release = asyncio.Event()
+
+    async def sessions():
+        yield SimpleNamespace(scalars=AsyncMock(return_value=["earlier", "later"]))
+
+    async def dispatch(database, paths, owner, node_id):
+        if node_id == "earlier":
+            blocked.set()
+            await release.wait()
+        else:
+            await blocked.wait()
+            dispatched.set()
+
+    monkeypatch.setattr(health_alerts, "_deliver_node", dispatch)
+    scan = asyncio.create_task(deliver(SimpleNamespace(session=sessions), [], 123))
+    try:
+        await asyncio.wait_for(dispatched.wait(), 1)
+        assert not scan.done()
+    finally:
+        release.set()
+        await asyncio.wait_for(scan, 1)
 
 
 async def test_hw_19_20_21_23_31_32_latest_state_survives_failed_delivery(

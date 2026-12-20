@@ -41,8 +41,6 @@ def test_hw_30_stand_delivery_targets_only_the_isolated_fake():
         "http://10.90.1.9:8081"
         == (overlay["telegram-bot"]["environment"]["HASHI_TELEGRAM_API_URL"])
     )
-    primary = overlay["telegram-bot"]["environment"]["HASHI_TELEGRAM_ALERT_PRIMARY_PROXY"]
-    assert primary == "http://127.0.0.1:18082"
     config = json.loads((DEPLOY / "egress/primary.fixture.json").read_text())
     assert config["routing"]["rules"] == [
         {"type": "field", "ip": ["10.90.1.9/32"], "port": "8081", "outboundTag": "leaf"}
@@ -52,7 +50,7 @@ def test_hw_30_stand_delivery_targets_only_the_isolated_fake():
 def test_hw_30_proxy_overrides_reach_the_sender():
     services = yaml.safe_load((DEPLOY / "docker-compose.yml").read_text())["services"]
     sender = services["telegram-bot"]["environment"]
-    for route, host in (("PRIMARY", "127.0.0.1"), ("SECONDARY", "telegram-alert-egress")):
+    for route, host in (("PRIMARY", "telegram-bot-egress"), ("SECONDARY", "telegram-alert-egress")):
         key = f"HASHI_TELEGRAM_ALERT_{route}_PROXY"
         assert sender[key] == "${" + key + f":-http://{host}:18082" + "}"
         assert key not in services["control"]["environment"]

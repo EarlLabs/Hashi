@@ -350,7 +350,7 @@ services:
       # from .env, never a build argument or an image layer. Blank-tolerant like every
       # optional setting — a profile turned on with a blank token is refused loudly by
       # botmain, not silently idled — and the e2e overlay points the URL at the stand's fake.
-      HASHI_TELEGRAM_ALERT_PRIMARY_PROXY: ${HASHI_TELEGRAM_ALERT_PRIMARY_PROXY:-http://127.0.0.1:18082}
+      HASHI_TELEGRAM_ALERT_PRIMARY_PROXY: ${HASHI_TELEGRAM_ALERT_PRIMARY_PROXY:-http://telegram-bot-egress:18082}
       HASHI_TELEGRAM_ALERT_SECONDARY_PROXY: ${HASHI_TELEGRAM_ALERT_SECONDARY_PROXY:-http://telegram-alert-egress:18082}
       HASHI_TELEGRAM_BOT_TOKEN: ${HASHI_TELEGRAM_BOT_TOKEN:-}
       HASHI_TELEGRAM_OWNER_ID: ${HASHI_TELEGRAM_OWNER_ID:-}

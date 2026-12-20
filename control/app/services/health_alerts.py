@@ -14,15 +14,24 @@ from sqlalchemy import select
 from control.app.db import Database
 from control.app.models.health import AlertKind, HealthAlert, NodeHealth, NodeHealthResult
 from control.app.models.node import Node
-from control.app.services.telegram_api import TelegramApi, TelegramCallFailed
+from control.app.services.telegram_api import (
+    CALL_TIMEOUT,
+    CONNECT_TIMEOUT,
+    TelegramApi,
+    TelegramCallFailed,
+)
 from control.app.settings import Settings
 
 
 async def send(paths: list[TelegramApi], owner: int, message: str) -> bool:
-    for path in paths:
+    for index, path in enumerate(paths):
         try:
-            await path.send_message(owner, message)
-        except TelegramCallFailed:
+            # HTTPX bounds individual I/O phases. Bound the whole attempt too,
+            # including proxy connection and response, while the row is locked.
+            budget = CONNECT_TIMEOUT if index + 1 < len(paths) else CALL_TIMEOUT
+            async with asyncio.timeout(budget):
+                await path.send_message(owner, message)
+        except TelegramCallFailed, TimeoutError:
             continue
         return True
     return False
@@ -35,8 +44,20 @@ async def deliver(database: Database, paths: list[TelegramApi], owner: int) -> N
                 select(HealthAlert.node_id).where(HealthAlert.delivered_at.is_(None)).distinct()
             )
         )
-    for node_id in nodes:
-        await _deliver_node(database, paths, owner, node_id)
+    # Each node owns its own transaction and FIFO. A slow node should not
+    # consume the only dispatch slot. Keep DB connections and sends bounded.
+    pending = iter(nodes)
+
+    async def drain() -> None:
+        for node_id in pending:
+            await _deliver_node(database, paths, owner, node_id)
+
+    results = await asyncio.gather(
+        *(drain() for _ in range(min(4, len(nodes)))), return_exceptions=True
+    )
+    for result in results:
+        if isinstance(result, BaseException):
+            raise result
 
 
 async def _deliver_node(

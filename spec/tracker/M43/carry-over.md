@@ -22,4 +22,4 @@ intended design. Do not fix them as part of another step.
 
 ## HW-30 restart follow-up
 
-Resolved the round 3 Low documentation finding. [Restart notes](alert-restart.md) identify the shared proxy default and separate it from deployment.
+Resolved the round 3 and 4 Low findings. [Restart notes](alert-restart.md) identify the withdrawn proxy experiment and record the dispatch change.
