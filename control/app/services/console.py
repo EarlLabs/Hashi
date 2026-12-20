@@ -2429,10 +2429,14 @@ def fleet_doubt(rows: Sequence[NodeRow]) -> list[str]:
 async def user_rows(session: AsyncSession) -> list[UserRow]:
     """Count held and eligible serving transports on the same ownership boundary."""
     serving = await nodes.serving_transports(session)
+    far_nodes = {row.id: await relay.eligible_far_node(session, row)
+                 for row in serving if row.dedicated or row.bound_hop_id is not None}
     result = []
     for user in await users.list_users(session):
         serving_ids = {
             row.id for row in serving if row.node.owner_user_id in (None, user.id)
+            and (row.id not in far_nodes or (far_nodes[row.id] is not None
+                 and far_nodes[row.id].owner_user_id in (None, user.id)))
         }
         result.append(
             UserRow(

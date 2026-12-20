@@ -460,6 +460,9 @@ class HopCreate(BaseModel):
 
     # The node users dial. It DIALS the leaf — the direction is forced, since an
     # entry node behind a Russian carrier NAT cannot be dialled.
+    dedicated: bool = Field(default=False, strict=True)
+    template_id: str | None = None
+    listener_port: int | None = Field(default=None, ge=1, le=65535, strict=True)
     entry_node_id: str
     leaf_node_id: str
     transport_name: str

@@ -54,6 +54,7 @@ from control.app.models import (
     NodeState,
     NodeTransport,
     PendingWithdrawal,
+    Subscription,
     TransportPurpose,
 )
 from control.app.services import (
@@ -69,6 +70,7 @@ from control.app.services import (
 )
 from control.app.settings import Settings
 from edge import checker
+from edge import relay as edge_relay
 from edge.bootstrap import NodeConnection, NodeTarget, NodeUnreachable, delivery_site, node_stack
 
 # Aliased because both halves of M27.2 are called ``delivery`` and both are read in this
@@ -562,10 +564,7 @@ async def render_for_node(session: AsyncSession, node: Node) -> dict[str, str]:
     rendered: dict[str, str] = {}
     view = nodes.node_view(node)
 
-    # This node's own way out, if it has one — M3. Read once per node rather than per
-    # transport, because it is a property of the NODE: an entry node has a hop and its
-    # users leave through it; a leaf has none and its users leave from it. What comes
-    # back is an address and nothing else, so nothing below learns what carries the hop.
+    # Ordinary listeners share an exit. A bound listener selects its hop below.
     hop_exit = await relay.exit_through_hop(session, node)
 
     # What this node opens by its OWN route instead of through the hop — M34. Read only
@@ -594,23 +593,30 @@ async def render_for_node(session: AsyncSession, node: Node) -> dict[str, str]:
         .order_by(NodeTransport.transport_name)
     )
 
+    routes = await relay.routes_for_entry(session, node)
     for node_transport in listed.scalars().unique():
         # A hop end is rendered as a PAIR with its far end, not as a server with a list
         # of users — see services/relay.py. Dispatched on the stored purpose, which
         # is topology, never on the transport's name.
         if node_transport.purpose in TransportPurpose.relays():
             peer = await relay.peer_of(session, node_transport)
+            route = routes.get(node_transport.id)
             rendered[node_transport.config_name] = relay.render_end(
-                node_transport, peer
+                node_transport, peer,
+                route_table=route.table if node_transport.dedicated and route else None,
             )
             continue
 
         result = await session.execute(
-            select(Credential).where(Credential.node_transport_id == node_transport.id)
+            select(Credential).join(Subscription, Subscription.id == Credential.subscription_id)
+            .where(Credential.node_transport_id == node_transport.id,
+                   Credential.user_id == Subscription.user_id, Subscription.revoked_at.is_(None))
         )
         # What this transport says about giving each consumer an address of its own,
         # resolved once per row rather than per credential — M17.
         spec = addresses.spec_for(node_transport.transport_name)
+        owner = (await relay.bound_owner(session, node_transport)
+                 if node_transport.dedicated else None)
         credentials = [
             # The user's own client-scoped material travels with the subject, and it
             # has to. A VLESS server config needs only the subject, so this looked
@@ -635,7 +641,8 @@ async def render_for_node(session: AsyncSession, node: Node) -> dict[str, str]:
             # A revoked user's rows are deleted rather than flagged, so this is a
             # belt-and-braces filter rather than the mechanism — see
             # services/users.py:revoke for why deletion is the real guarantee.
-            if row.user.is_active
+            if row.user.is_active and node.owner_user_id in (None, row.user_id)
+            and owner in (None, row.user_id)
         ]
         # The watch's own identity on this transport, if one was minted — M43.1 (HW-11).
         # It rides in every render so a re-apply or a rotation never locks the probe out.
@@ -652,6 +659,12 @@ async def render_for_node(session: AsyncSession, node: Node) -> dict[str, str]:
 
         transport = profile(node_transport.transport_name)
         try:
+            if node_transport.bound_hop_id is not None:
+                rendered[node_transport.config_name] = edge_relay.render_bound_server(
+                    node_transport.transport_name, view, nodes.render_params(node_transport),
+                    credentials, hop=node_transport.bound_hop_id, routes=routes,
+                )
+                continue
             rendered[node_transport.config_name] = transport.profile.render_server(
                 view,
                 nodes.render_params(node_transport),
@@ -1442,6 +1455,21 @@ async def prepare_owner_delivery(
         raise NodeOperationFailed(
             "Ownership was not saved. Previously issued delivery links may still serve this "
             "node. Some files may already have been withdrawn. Restore host access and save again."
+        ) from None
+
+
+async def withdraw_route_delivery(
+    session: AsyncSession, node: Node, listener_id: str, *, keep_owner: str | None = None,
+) -> None:
+    keep = await delivery.unaffected_artifact_hashes(session, node, listener_id, keep_owner)
+    try:
+        async with NodeConnection(_pinned_delivery_target(node)) as connection:
+            await delivery.prune_published(connection, keep)
+    except _NOT_PER_NODE:
+        raise
+    except Exception:
+        raise NodeOperationFailed(
+            "Could not confirm withdrawal of this route's delivery files."
         ) from None
 
 

@@ -414,6 +414,9 @@ async def create_hop(
     """
     entry, leaf = await relay.establish_hop(
         session,
+        dedicated=payload.dedicated,
+        template_id=payload.template_id,
+        listener_port=payload.listener_port,
         entry_node_id=payload.entry_node_id,
         leaf_node_id=payload.leaf_node_id,
         transport_name=payload.transport_name,

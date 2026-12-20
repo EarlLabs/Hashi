@@ -22,6 +22,7 @@ HOW:  the arithmetic that proves the contract: adding a transport adds ZERO line
 """
 
 import base64
+import dataclasses
 import io
 import logging
 import secrets as secrets_module
@@ -33,9 +34,10 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from control.app.models import Credential, NodeTransport, Subscription, User
-from control.app.services import addresses, keymaterial, nodes
+from control.app.services import addresses, keymaterial, nodes, relay
 from edge.egress import EgressNotRenderable
 from edge.node import Credential as EdgeCredential
+from edge.node import NodeView
 from edge.registry import ClientConfig, ClientEntry, SubscriptionFormat, profile
 
 logger = logging.getLogger(__name__)
@@ -192,6 +194,24 @@ async def _selected_link(
     )
 
 
+async def _subscriber_view(
+    session: AsyncSession, row: NodeTransport, user: User,
+) -> NodeView | None:
+    # A link issuer can retain these nodes across a concurrent ownership commit.
+    await session.refresh(row.node, ["owner_user_id"])
+    view = nodes.node_view(row.node)
+    if row.node.owner_user_id not in (None, user.id):
+        return None
+    if not row.dedicated and row.bound_hop_id is None:
+        return view
+    far = await relay.eligible_far_node(session, row)
+    if far is None or far.owner_user_id not in (None, user.id):
+        return None
+    return dataclasses.replace(
+        view, display_name=f"{far.name} via {row.node.name}", location_label=far.location_label,
+    )
+
+
 async def entries_for(
     session: AsyncSession, user: User, *, over: Sequence[NodeTransport] | None = None,
     subscription_id: str | None = None
@@ -219,6 +239,9 @@ async def entries_for(
             continue
 
         node_transport = credential.node_transport
+        view = await _subscriber_view(session, node_transport, user)
+        if view is None:
+            continue
         transport = profile(node_transport.transport_name)
         if SubscriptionFormat.V1_URI_LIST not in transport.meta.subscription_formats:
             # Not this shape. Necessary since item 27 and not before it: until the
@@ -231,7 +254,7 @@ async def entries_for(
 
         rendered.append(
             transport.profile.render_client(
-                nodes.node_view(node_transport.node),
+                view,
                 nodes.render_params(node_transport),
                 EdgeCredential(subject=credential.subject),
             )
@@ -286,6 +309,9 @@ async def config_files_for(
             continue
 
         node_transport = credential.node_transport
+        view = await _subscriber_view(session, node_transport, user)
+        if view is None:
+            continue
         transport = profile(node_transport.transport_name)
         if SubscriptionFormat.CLIENT_CONFIG_FILE not in transport.meta.subscription_formats:
             # Not this shape. Skipped rather than refused: a user with one URI
@@ -325,7 +351,7 @@ async def config_files_for(
             produced.append(
                 transport.serialise(
                     SubscriptionFormat.CLIENT_CONFIG_FILE,
-                    nodes.node_view(node_transport.node),
+                    view,
                     nodes.render_params(node_transport),
                     # THE SAME BUILDER the node's own config is rendered from — M17. This
                     # file's ``Address`` line and that config's ``AllowedIPs`` are two

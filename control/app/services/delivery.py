@@ -74,6 +74,7 @@ from control.app.models import (
     Credential,
     Node,
     NodeTransport,
+    PendingWithdrawal,
     Subscription,
     TransportPurpose,
 )
@@ -404,6 +405,26 @@ async def owner_artifact_hashes(session: AsyncSession, node: Node, owner_id: str
     """Only hashes of allowed filenames travel to the host, never a new fetch credential."""
     tokens = await session.scalars(select(Subscription.token).where(
         Subscription.user_id == owner_id, Subscription.revoked_at.is_(None)
+    ))
+    return [
+        hashlib.sha256((artifact_name(node.id, token) + suffix).encode()).hexdigest()
+        for token in tokens for suffix in delivery.ARTIFACT_EXTENSION.values()
+    ]
+
+
+async def unaffected_artifact_hashes(
+    session: AsyncSession, node: Node, listener_id: str, keep_owner: str | None,
+) -> list[str]:
+    held = select(Credential.subscription_id).where(Credential.node_transport_id == listener_id)
+    if keep_owner is not None:
+        held = held.where(Credential.user_id != keep_owner)
+    pending = select(PendingWithdrawal.subscription_id).where(PendingWithdrawal.node_id == node.id)
+    local = select(Credential.subscription_id).join(
+        NodeTransport, NodeTransport.id == Credential.node_transport_id
+    ).where(NodeTransport.node_id == node.id)
+    tokens = await session.scalars(select(Subscription.token).where(
+        Subscription.id.in_(local), Subscription.revoked_at.is_(None), Subscription.id.not_in(held),
+        Subscription.id.not_in(pending),
     ))
     return [
         hashlib.sha256((artifact_name(node.id, token) + suffix).encode()).hexdigest()

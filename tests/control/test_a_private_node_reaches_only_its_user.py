@@ -290,6 +290,9 @@ async def test_pn_3_link_issuance_and_ownership_finish_in_user_first_order(
         finally:
             change.cancel()
             await asyncio.gather(change, return_exceptions=True)
+    assert await session.scalar(select(Credential.id).where(
+        Credential.subscription_id == link.id, Credential.user_id == user_id,
+    ))
     user = await users.get_user(session, user_id)
     assert len(await subscriptions.entries_for(session, user, subscription_id=link.id)) == 1
     assert await _entries(session, other_id) == int(publish)

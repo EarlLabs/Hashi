@@ -308,6 +308,13 @@ async def grant_link_on(
         if owners[node_transport.node_id] not in (None, user.id):
             continue
 
+        if node_transport.dedicated or node_transport.bound_hop_id is not None:
+            from control.app.services import relay  # noqa: PLC0415
+
+            far = await relay.eligible_far_node(session, node_transport)
+            if far is None or far.owner_user_id not in (None, user.id):
+                continue
+
         meta = installed.get(node_transport.transport_name)
         if meta is None:
             # The node runs a transport this image does not ship. Skipped rather

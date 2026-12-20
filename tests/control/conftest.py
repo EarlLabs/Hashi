@@ -557,7 +557,8 @@ def accepting_nodes(monkeypatch: pytest.MonkeyPatch) -> None:
     async def place_config(
         connection, *, transport_name: str, config: str, path: str | None = None
     ) -> None:
-        connection.placed[transport_name] = node_stack.digest_of(config)
+        placed_path = path or node_stack.config_path(transport_name)
+        connection.placed[pathlib.PurePosixPath(placed_path).stem] = node_stack.digest_of(config)
 
     async def place_compose(connection, *, compose: str) -> None:
         return None

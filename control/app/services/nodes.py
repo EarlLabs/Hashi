@@ -494,8 +494,11 @@ async def set_owner(session: AsyncSession, *, node_id: str, owner_user_id: str |
     previous_owner_id = node.owner_user_id
     host_key = node.ssh_host_key
     while True:
+        if await _dedicated_listeners(session, node.id):
+            return await _set_bound_owner(session, node, owner_user_id)
         owner = None
         if owner_user_id is not None:
+            await _require_public_entry(session, node_id)
             owner = await session.scalar(
                 select(User).where(User.id == owner_user_id).with_for_update(of=User)
                 .execution_options(populate_existing=True)
@@ -592,8 +595,125 @@ async def set_owner(session: AsyncSession, *, node_id: str, owner_user_id: str |
     return node
 
 
-async def _lock_owner_assignment(session: AsyncSession, node_id: str) -> Node:
+async def _dedicated_listeners(session: AsyncSession, leaf_id: str) -> list[NodeTransport]:
+    far = select(NodeTransport.id).where(
+        NodeTransport.node_id == leaf_id, NodeTransport.purpose == TransportPurpose.RELAY_LEAF,
+        NodeTransport.dedicated.is_(True),
+    )
+    near = select(NodeTransport.id).where(NodeTransport.peer_node_transport_id.in_(far))
+    return list((await session.scalars(
+        select(NodeTransport).where(NodeTransport.bound_hop_id.in_(near))
+    )).unique())
+
+
+async def _set_bound_owner(
+    session: AsyncSession, node: Node, owner_id: str | None,
+) -> Node:
+    """Reconcile both paths together. Checkpoint each SSH pin before touching snapshots."""
+    from control.app.models import Credential, User  # noqa: PLC0415
+    from control.app.services import apply, users  # noqa: PLC0415
+
+    leaf_id = node.id
+    original = node.owner_user_id
+    pins = {}
+    while True:
+        leaf = await _lock_owner_assignment(session, leaf_id)
+        if leaf.owner_user_id != original:
+            raise DomainError("Ownership changed again. Reopen the dialog before saving.")
+        owner = await session.get(User, owner_id, populate_existing=True) if owner_id else None
+        if owner_id and (owner is None or not owner.is_active):
+            raise DomainError(OWNER_INACTIVE)
+        if owner_id:
+            await _require_public_entry(session, leaf_id)
+        if owner_id and await session.scalar(select(NodeTransport.id).where(
+            NodeTransport.node_id == leaf_id, NodeTransport.purpose == TransportPurpose.RELAY_LEAF,
+            NodeTransport.dedicated.is_(False),
+        ).limit(1)):
+            raise DomainError(PRIVATE_NODE_IS_NO_EXIT.format(name=leaf.name))
+        listeners = await _dedicated_listeners(session, leaf_id)
+        hosts = [await _lock_owner_assignment(session, host_id) for host_id in
+                 sorted({leaf_id, *(row.node_id for row in listeners)})]
+        if pins and set(pins) != {host.id for host in hosts}:
+            raise DomainError("The route changed. Reopen the dialog before saving.")
+        for host in hosts:
+            if host.id in pins and host.ssh_host_key != pins[host.id]:
+                raise DomainError("The SSH host identity changed. Reopen the dialog before saving.")
+        pins = {host.id: host.ssh_host_key for host in hosts}
+        if original == owner_id and not any(host.owner_delivery_pending for host in hosts):
+            return leaf
+        for host in hosts:
+            if await apply.pin_owner_delivery(session, host):
+                pins[host.id] = host.ssh_host_key
+                break
+        else:
+            unmarked = [host for host in hosts if not host.owner_delivery_pending
+                        and await apply.prepare_owner_delivery(session, host, None)]
+            if not unmarked:
+                break
+            for host in unmarked:
+                host.owner_delivery_pending = True
+            await session.commit()
+        session.expire_all()
+
+    listener_ids = {row.id for row in listeners}
+    affected = (NodeTransport.node_id == leaf_id) | NodeTransport.id.in_(listener_ids)
+    for host in hosts:
+        if host.owner_delivery_pending and owner_id is not None:
+            if host.id == leaf_id:
+                await apply.prepare_owner_delivery(session, host, owner_id)
+            else:
+                for listener in listeners:
+                    if listener.node_id == host.id:
+                        await apply.withdraw_route_delivery(
+                            session, host, listener.id, keep_owner=owner_id
+                        )
+    if owner_id is not None:
+        others = (select(Credential).join(NodeTransport,
+                  Credential.node_transport_id == NodeTransport.id)
+                  .where(affected, Credential.user_id != owner_id))
+        locations = others.with_only_columns(Credential.subscription_id, NodeTransport.node_id)
+        await session.execute(insert(PendingWithdrawal).from_select(
+            ["subscription_id", "node_id"], locations.distinct()).on_conflict_do_nothing())
+        for credential in (await session.scalars(others)).unique():
+            await session.delete(credential)
+    leaf.owner_user_id = owner_id
+    await session.flush()
+    rows = [row for row in await serving_transports(session)
+            if row.node_id == leaf_id or row.id in listener_ids]
+    for user in ([owner] if owner is not None else await users.list_users(session)):
+        if user.is_active:
+            await users.grant_on(session, user, rows)
+    pending = [host.id for host in hosts if host.owner_delivery_pending]
+    if original != owner_id:
+        audit.record(session, AuditAction.NODE_OWNER_SET, first_label=leaf.name,
+                     second_label=owner.nickname if owner else "everyone")
+    await session.commit()
+    for host_id in pending:
+        session.expire_all()
+        host = await _lock_owner_assignment(session, host_id)
+        if (await _lock_owner_assignment(session, leaf_id)).owner_user_id != owner_id:
+            raise DomainError("Ownership changed again before publication.")
+        if host.ssh_host_key != pins[host_id]:
+            raise DomainError("The SSH host identity changed before publication.")
+        if host.owner_delivery_pending:
+            await _finish_owner_delivery(session, host)
+    return await get_node(session, leaf_id)
+
+
+async def lock_topology(session: AsyncSession) -> None:
     await session.execute(text("LOCK TABLE users IN EXCLUSIVE MODE"))
+
+
+async def _require_public_entry(session: AsyncSession, node_id: str) -> None:
+    if await session.scalar(select(NodeTransport.id).where(
+        NodeTransport.node_id == node_id, NodeTransport.dedicated.is_(True),
+        NodeTransport.purpose == TransportPurpose.RELAY_ENTRY,
+    ).limit(1)):
+        raise DomainError("An entry with a dedicated hop must remain public.")
+
+
+async def _lock_owner_assignment(session: AsyncSession, node_id: str) -> Node:
+    await lock_topology(session)
     await session.execute(select(Node.id).where(Node.id == node_id).with_for_update())
     return await _node_to_write(
         session, node_id, "owner_user_id", "owner_delivery_pending", "ssh_host_key",
@@ -1289,6 +1409,16 @@ REMOVE_IS_FOR_AN_OFFER = (
 )
 
 
+async def remember_withdrawals(session: AsyncSession, listener: NodeTransport) -> None:
+    from control.app.models import Credential  # noqa: PLC0415
+
+    locations = (select(Credential.subscription_id, NodeTransport.node_id)
+                 .join(NodeTransport, Credential.node_transport_id == NodeTransport.id)
+                 .where(NodeTransport.id == listener.id).distinct())
+    await session.execute(insert(PendingWithdrawal).from_select(
+        ["subscription_id", "node_id"], locations).on_conflict_do_nothing())
+
+
 async def remove_transport(session: AsyncSession, *, node_transport_id: str) -> str:
     """Delete one user-facing transport, and everything minted under it — M15.2.
 
@@ -1325,6 +1455,8 @@ async def remove_transport(session: AsyncSession, *, node_transport_id: str) -> 
     await lock_grant_population(session)
     node_transport = await get_node_transport(session, node_transport_id)
 
+    if node_transport.bound_hop_id is not None:
+        raise DomainError("Remove the dedicated hop to withdraw this listener.")
     if node_transport.purpose != TransportPurpose.USERS:
         raise Conflict(
             REMOVE_IS_FOR_AN_OFFER.format(node_transport_id=node_transport_id)

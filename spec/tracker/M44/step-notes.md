@@ -15,3 +15,11 @@ Integrated the direct-ownership work from `30fff9b` in the current branch. Migra
 AI Kit used the same Codex CLI model for the implementer and two review rounds. Round 2 confirmed that WireGuard and AmneziaWG place the unreachable default and source rule in PreUp before the source address can bind. PostUp enables the live route. PostDown leaves the guard in place. The reviewer returned CLEAN. No agents remain running for this step. Linux passed 1,312 edge tests with three upstream AmneziaWG checks skipped. Live traffic testing belongs to M44.5.
 
 Use `edge.relay.hop_routes(entries, shared=shared_id)` once per entry with near-side HopEnd values keyed by hop ID. Pass the selected table to `render_hop` as `route_table`. Use `render_bound_server(..., hop=hop_id, routes=routes, direct=...)` for a bound transport. Missing bindings raise HopNotRenderable. Ordinary single-hop rendering retains its defaults.
+
+## M44.3 — 2026-12-20
+
+Migration 0018 adds dedicated bindings. For a private exit use `POST /api/hops` with `dedicated: true`, an entry, a private leaf and a tunnel transport. Specify `template_id` if several entry listeners are eligible. `listener_port` is optional. The ordinary request stays shared and refuses private far ends. A dedicated entry must stay public. `NodeTransport.bound_hop_id` refers to its near end. `relay.eligible_far_node()` distinguishes an unavailable route from a public far node. The display name is `<far node> via <entry node>`. The client dials the entry's placed port.
+
+Ownership, grants and removal serialize before locking nodes. A publication failure retains the hop IDs for retry. Removing a surviving half returns its own node ID. Missing or disabled peer bindings withhold only the affected route. Health checks use the bound peer for dedicated listeners and ignore disabled shared hops.
+
+AI Kit used the same CLI model for the implementer and four independent review rounds. Round 4 returned CLEAN after confirming the dedicated and ordinary health checks, shared entry protection, removal contention, retry and both half-hop cases. No agents remain running for this step. Linux passed 55 focused tests and 1,562 control checks with two WireGuard skips.

@@ -65,7 +65,8 @@ def hop_params() -> dict[str, object]:
 
 
 async def entry_node_serving_users(
-    client, session, reality_params, *, resolver: str | None = RESOLVER
+    client, session, reality_params, *, resolver: str | None = RESOLVER,
+    transport: str = USER_TRANSPORT
 ) -> str:
     """A Russian entry node with a user-facing transport and no hop yet.
 
@@ -85,7 +86,7 @@ async def entry_node_serving_users(
     node_id = created.json()["id"]
     enabled = await client.post(
         f"/api/nodes/{node_id}/transports",
-        json={"transport_name": USER_TRANSPORT, "params": reality_params},
+        json={"transport_name": transport, "params": reality_params},
     )
     assert enabled.status_code == 201, enabled.text
     await nodes.set_node_state(session, node_id=node_id, state=NodeState.ACTIVE)
@@ -343,3 +344,245 @@ def test_a_user_facing_row_on_a_node_with_a_hop_exits_through_it() -> None:
     assert nodes.egress_for(NodeTransport(purpose="something-later"), ENTRY_EXIT_ADDRESS) is (
         Egress.NONE
     )
+
+
+@pytest.mark.parametrize(("transport", "survivor"), [
+    (USER_TRANSPORT, None), ("vless-xhttp", None),
+    (USER_TRANSPORT, "entry"), (USER_TRANSPORT, "leaf"),
+])
+async def test_pn_5_pn_6_pn_7_pn_8_owner_route_survives_reload(
+    client, session, settings, reality_params, hop_params, accepting_nodes, transport, monkeypatch,
+    survivor
+):
+    """PN-5, PN-6, PN-7, PN-8: dedicated grants and source isolation survive reload."""
+    from unittest.mock import AsyncMock
+
+    from sqlalchemy import delete, select
+
+    from control.app.models import Credential, NodeTransport
+    from control.app.services import health_checks, probe_credentials, subscriptions, users
+
+    from .conftest import GENERATED_SSH_KEY
+
+    entry_id = await entry_node_serving_users(client, session, reality_params, transport=transport)
+    await nodes.set_ssh_key(session, node_id=entry_id, ssh_private_key=GENERATED_SSH_KEY)
+    shared_id = await hop_to_a_leaf(client, hop_params, entry_id)
+    owner = (await client.post("/api/users", json={"nickname": "owner"})).json()["id"]
+    other = (await client.post("/api/users", json={"nickname": "other"})).json()["id"]
+    far = (await client.post("/api/nodes", json={
+        "name": "private", "address": "192.0.2.77", "location_label": "Private",
+    })).json()["id"]
+    await nodes.set_owner(session, node_id=far, owner_user_id=owner)
+    near_addr, far_addr = "10.45.0.1/24", "10.45.0.2/24"
+    params = {**hop_params, "port": hop_params["port"] + 1}
+    request = {
+        "entry_node_id": entry_id, "leaf_node_id": far, "dedicated": True,
+        "transport_name": HOP_TRANSPORT,
+        "entry_params": {**params, "tunnel_address": near_addr, "peer_tunnel_address": far_addr},
+        "leaf_params": {**params, "tunnel_address": far_addr, "peer_tunnel_address": near_addr},
+    }
+    created = await client.post("/api/hops", json=request)
+    assert created.status_code == 201
+    near_id = created.json()["entry"]["id"]
+    session.expire_all()
+    listener = await session.scalar(select(NodeTransport).where(
+        NodeTransport.bound_hop_id == near_id))
+    listener_id = listener.id
+    listener_name = listener.config_name
+    held = select(Credential.user_id).where(Credential.node_transport_id == listener_id)
+    assert set(await session.scalars(held)) == {owner}
+    await probe_credentials.ensure_for_node(session, entry_id)
+    assert await probe_credentials.find(session, listener_id)
+    await session.commit()
+    for _ in range(2):
+        await apply.apply_node(session, node_id=entry_id)
+        session.expire_all()
+        entry = await nodes.get_node(session, entry_id)
+        rendered = await apply.render_for_node(session, entry)
+        for name, source in ((transport, ENTRY_EXIT_ADDRESS), (listener_name, "10.45.0.1")):
+            outbounds = json.loads(rendered[name])["outbounds"]
+            assert {item.get("sendThrough") for item in outbounds} == {source}
+        assert await health_checks._expected_exit(session, entry) == (
+            await nodes.get_node(session, shared_id)).address
+    probes = await health_checks._rows(session, entry, settings=settings, want_tunnels=True)
+    assert {row.config_name: row.expected_exit for row in probes}[listener_name] == "192.0.2.77"
+    for person, expected in ((owner, 2), (other, 1)):
+        entries = await subscriptions.entries_for(session, await users.get_user(session, person))
+        assert len(entries) == expected
+        assert any("via" in route.display_label for route in entries) == (person == owner)
+    shared = next(end for end in await relay.hop_ends(session, entry_id) if not end.dedicated)
+    shared.enabled = False
+    await session.flush()
+    disabled = await health_checks._rows(session, entry, settings=settings, want_tunnels=True)
+    expected = {row.config_name: row.expected_exit for row in disabled}
+    assert expected[transport] == entry.address
+    assert expected[listener_name] == "192.0.2.77"
+    await session.rollback()
+
+    from control.app.errors import DomainError
+
+    with pytest.raises(DomainError, match="remain public"):
+        await nodes.set_owner(session, node_id=entry_id, owner_user_id=other)
+    await session.rollback()
+    assert set(await session.scalars(held)) == {owner}
+    for end_id in (near_id, created.json()["leaf"]["id"]):
+        end = await session.get(NodeTransport, end_id)
+        end.enabled = False
+        await session.flush()
+        subscriber = await users.get_user(session, owner)
+        assert len(await subscriptions.entries_for(session, subscriber)) == 1
+        bound = await session.get(NodeTransport, listener_id)
+        assert await relay.eligible_far_node(session, bound) is None
+        await session.rollback()
+    await nodes.set_owner(session, node_id=far, owner_user_id=None)
+    assert set(await session.scalars(held)) == {owner, other}
+    async def has_snapshot(session, node, owner_id):
+        return node.id == entry_id
+
+    with monkeypatch.context() as delivery:
+        delivery.setattr(apply, "prepare_owner_delivery", has_snapshot)
+        withdrawal = AsyncMock(side_effect=NodeOperationFailed("delivery unavailable"))
+        delivery.setattr(apply, "withdraw_route_delivery", withdrawal)
+        with pytest.raises(NodeOperationFailed):
+            await nodes.set_owner(session, node_id=far, owner_user_id=other)
+        await session.rollback()
+        assert (await nodes.get_node(session, entry_id)).owner_delivery_pending
+        assert (await nodes.get_node(session, far)).owner_user_id is None
+        assert set(await session.scalars(held)) == {owner, other}
+        withdrawal.side_effect = None
+        publication = AsyncMock()
+        delivery.setattr(apply, "publish_owner_delivery", publication)
+        await nodes.set_owner(session, node_id=far, owner_user_id=other)
+        assert withdrawal.await_count == 2
+        publication.assert_awaited_once()
+        assert not (await nodes.get_node(session, entry_id)).owner_delivery_pending
+    assert set(await session.scalars(held)) == {other}
+    delete_id = near_id
+    if survivor:
+        leaf_id = created.json()["leaf"]["id"]
+        delete_id, lost = (near_id, leaf_id) if survivor == "entry" else (leaf_id, near_id)
+        await session.execute(delete(NodeTransport).where(NodeTransport.id == lost))
+        await session.commit()
+        session.expire_all()
+        remaining = await session.get(NodeTransport, delete_id)
+        assert remaining.dedicated and remaining.peer_node_transport_id is None
+        assert set(await session.scalars(held)) == ({other} if survivor == "entry" else set())
+        entries = await subscriptions.entries_for(session, await users.get_user(session, other))
+        assert not any("via" in route.display_label for route in entries)
+        if survivor == "leaf":
+            assert await session.get(NodeTransport, listener_id) is None
+            response = await client.delete(f"/api/hops/{delete_id}")
+            assert response.status_code == 200 and response.json()["needs_apply"] == [far]
+            assert (await client.delete(f"/api/hops/{delete_id}")).status_code == 404
+            return
+        from control.app.services import links
+
+        added = await client.post("/api/users", json={"nickname": "ordinary"})
+        assert added.status_code == 201
+        ordinary = added.json()["id"]
+        await links.set_limit(session, other, 2)
+        issued = await client.post(f"/api/users/{other}/links", json={"label": "second"})
+        assert issued.status_code == 201
+        for person, link_id in ((ordinary, None), (other, issued.json()["id"])):
+            routes = await subscriptions.entries_for(
+                session, await users.get_user(session, person), subscription_id=link_id
+            )
+            assert len(routes) == 1 and "via" not in routes[0].display_label
+        assert list(await session.scalars(held)) == [other]
+        table = await client.get("/panel/users/table")
+        assert table.status_code == 200
+        for nickname in ("ordinary", "other"):
+            table_row = table.text.split(f">{nickname}</td>", 1)[1].split("</tr>", 1)[0]
+            coverage = table_row.split('class="mono nowrap">')[-1].split("</td>", 1)[0]
+            assert coverage.strip() == "1 / 1"
+        with pytest.raises(DomainError):
+            await apply.render_for_node(session, await nodes.get_node(session, entry_id))
+        with pytest.raises(DomainError):
+            await relay.exit_through_hop(session, await nodes.get_node(session, entry_id),
+                                         await session.get(NodeTransport, listener_id))
+    with monkeypatch.context() as delivery:
+        delivery.setattr(apply, "prepare_owner_delivery", has_snapshot)
+        delivery.setattr(apply, "withdraw_route_delivery", AsyncMock())
+        publish = AsyncMock(side_effect=NodeOperationFailed("delivery unavailable"))
+        delivery.setattr(apply, "publish_owner_delivery", publish)
+        failed = await client.delete(f"/api/hops/{near_id}")
+        assert failed.status_code == 502
+        assert not list(await session.scalars(held))
+        publish.side_effect = None
+        response = await client.delete(f"/api/hops/{near_id}")
+        assert publish.await_count == 2
+        assert response.json()["needs_apply"] == ([entry_id] if survivor else [entry_id, far])
+        assert (await client.delete(f"/api/hops/{delete_id}")).status_code == 404
+    assert response.status_code == 200
+    session.expire_all()
+    assert await session.get(NodeTransport, listener_id) is None
+    assert not list(await session.scalars(held))
+    assert await relay.exit_through_hop(session, await nodes.get_node(session, entry_id)) == (
+        ENTRY_EXIT_ADDRESS)
+
+
+async def test_pn_5_pn_8_two_private_hops_need_unambiguous_listener_placement(
+    client, session, app, reality_params, hop_params
+):
+    """PN-5, PN-8: an ambiguous template writes nothing; each selected route has its own exit."""
+    import asyncio
+
+    from sqlalchemy import select, text
+    from sqlalchemy.ext.asyncio import AsyncSession
+
+    from control.app.models import Credential, NodeTransport
+
+    entry_id = await entry_node_serving_users(client, session, reality_params)
+    chosen = await client.post(f"/api/nodes/{entry_id}/transports", json={
+        "transport_name": "vless-xhttp", "params": {**reality_params, "port": 8444},
+    })
+    assert chosen.status_code == 201
+    template_id = chosen.json()["id"]
+    near_ids = []
+    for number in (1, 2):
+        user = (await client.post("/api/users", json={"nickname": f"user-{number}"})).json()["id"]
+        far = (await client.post("/api/nodes", json={
+            "name": f"exit-{number}", "address": f"192.0.2.{number}", "location_label": "Private",
+        })).json()["id"]
+        await nodes.set_owner(session, node_id=far, owner_user_id=user)
+        near_address, far_address = (f"10.45.{number}.{host}/24" for host in (1, 2))
+        params = {**hop_params, "port": hop_params["port"] + number}
+        body = {
+            "entry_node_id": entry_id, "leaf_node_id": far, "dedicated": True,
+            "transport_name": HOP_TRANSPORT,
+            "entry_params": {**params, "tunnel_address": near_address,
+                             "peer_tunnel_address": far_address},
+            "leaf_params": {**params, "tunnel_address": far_address,
+                            "peer_tunnel_address": near_address},
+        }
+        ambiguous = await client.post("/api/hops", json=body)
+        assert 400 <= ambiguous.status_code < 500
+        created = await client.post("/api/hops", json={**body, "template_id": template_id})
+        assert created.status_code == 201
+        near_ids.append(created.json()["entry"]["id"])
+        session.expire_all()
+        listener = await session.scalar(select(NodeTransport).where(
+            NodeTransport.bound_hop_id == created.json()["entry"]["id"]))
+        assert set(await session.scalars(select(Credential.user_id).where(
+            Credential.node_transport_id == listener.id))) == {user}
+        entry = await nodes.get_node(session, entry_id)
+        assert await relay.exit_through_hop(session, entry, listener) == near_address.split("/")[0]
+        assert await relay.exit_through_hop(session, entry) is None
+        routes = await relay.routes_for_entry(session, entry)
+        assert len({route.table for route in routes.values()}) == number
+
+    await nodes.lock_grant_population(session)
+    async with AsyncSession(app.state.database.engine, expire_on_commit=False) as second:
+        pid = await second.scalar(text("select pg_backend_pid()"))
+        removal = asyncio.create_task(relay.dissolve_hop(second, node_transport_id=near_ids[1]))
+        try:
+            async with asyncio.timeout(10):
+                while not await session.scalar(
+                    text("select pg_backend_pid() = ANY(pg_blocking_pids(:pid))"), {"pid": pid}
+                ):
+                    await asyncio.sleep(0.01)
+                assert entry_id in await relay.dissolve_hop(session, node_transport_id=near_ids[0])
+                assert entry_id in await removal
+        finally:
+            removal.cancel()
+            await asyncio.gather(removal, return_exceptions=True)
