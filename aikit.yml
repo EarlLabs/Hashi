@@ -13,12 +13,8 @@
 # three. A change touching only unzoned files runs `verify_all`.
 version: 1
 
-# The installed plugin, pinned. ADDED 2026-12-13, at the move to aikit 0.8.0. The skills
-# find aikit's binaries through a cache glob over ~/.claude/plugins/cache, and on this
-# machine that directory holds only 0.6.0 and 0.7.0 — the session's 0.8.0 is installed
-# under ~/.claude-veripack — so the glob resolved to the wrong release and every binary
-# call would have run 0.7.0's code. Update this path on the next plugin upgrade.
-plugin_root: /Users/earl/.claude-veripack/plugins/cache/aikit/aikit/0.8.0
+# Codex resolves the v0.10.0 tools relative to the installed skill. Setting
+# plugin_root here would override that location for every checkout and runtime.
 
 # Every document in this repository — the charter, the plan, the runbook, the
 # research — is written in English, so aikit's owner-facing output is too. This
@@ -110,6 +106,46 @@ zones:
 # one that closes the loop. Steps gate on their zone's own verify; this is for a
 # multi-zone change and for closing a milestone.
 verify_all: "make verify"
+
+# Step checks use the same commands as the zone gates above. A control-plane
+# consumer imports edge, so a change to the library also runs control's suite.
+# Test changes select their own zone. The e2e scenarios need the full stand.
+adaptive:
+  enabled: true
+  strict_paths:
+    - "tests/e2e/**"
+    - ".e2e/**"
+    - "Makefile"
+    - "scripts/acceptance/**"
+    - "**/AGENTS.md"
+    - "control/app/api/**"
+    - "control/app/panel/routes.py"
+    - "control/app/crypto.py"
+    - "control/app/services/keymaterial.py"
+    - "control/app/services/revocation.py"
+    - "edge/bootstrap/**"
+  capabilities:
+    edge:
+      paths: ["edge/**"]
+    control:
+      paths: ["control/**"]
+      depends_on: [edge]
+
+checks:
+  control:
+    capabilities: [control]
+    paths: ["tests/control/**", "tests/e2e/control/**"]
+    command: "make test-control"
+  edge:
+    capabilities: [edge]
+    paths: ["tests/edge/**", "tests/e2e/edge/**"]
+    command: "make test-edge"
+  infra:
+    paths: ["deploy/**", ".github/**", "Makefile", "scripts/**", ".e2e/**", ".env.example", "tests/infra/**", "tests/e2e/infra/**"]
+    command: "make test-infra"
+  full:
+    command: "make verify"
+    timeout: 3600
 
 review:
   # This project's own persona, not aikit's shipped one. Both are edit-incapable
