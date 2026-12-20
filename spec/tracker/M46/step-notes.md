@@ -23,3 +23,9 @@ AI Kit used Codex CLI model `gpt-6.2-astra` for the implementer and two review r
 Both approved users and the owner receive the current active count and effective limit on personal link commands. A capacity refusal reports the admission check values and lets the user immediately free a slot.
 
 Linux Ruff and 62 focused tests passed on disposable PostgreSQL. AI Kit used Codex CLI model `gpt-6.2-astra` for the implementer and one independent review round. The verdict was CLEAN. No agents remain running for this step.
+
+## M46.4 — 2026-12-20
+
+The dedicated scenario exercises real panel forms and fake Telegram. It checks existing links across a lowered override and a control restart, and confirms that the control process changed. Only the reserved local verification stack opts into the restart. Ordinary fleet tests skip this case before Docker access. The old environment input has been removed from the templates and deployment configuration.
+
+Linux passed 803 infra tests and the dedicated reserved restart scenario. AI Kit used Codex CLI model `gpt-6.2-astra` for the implementer and two review rounds. Round 2 returned CLEAN. No agents remain running for this step.
