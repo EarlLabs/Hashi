@@ -7,11 +7,22 @@ HOW: real PostgreSQL and rendering; node I/O uses the existing accepting-node fi
 
 import asyncio
 import base64
+import re
 
 import pytest
 from sqlalchemy import delete, select, update
 
 from control.app.models import Credential
+
+
+async def _submit_limit(client, url, *, data, htmx=True):
+    screen = url.removesuffix("/link-limit")
+    if screen != "/panel/settings":
+        screen += "/links"
+    page = await client.get(screen)
+    token = re.search(r'name="csrf_token" value="([^"]+)"', page.text)[1]
+    return await client.post(url, data={**data, "csrf_token": token},
+                             headers={"HX-Request": "true"} if htmx else {})
 
 
 async def test_default_limit_and_revocation_free_a_slot_ll_8(client):
@@ -111,8 +122,9 @@ async def test_panel_manages_links_without_exposing_urls_in_inventory(client):
     assert response.status_code == 200, response.text
     assert "&lt;phone&gt;" in response.text
     assert "users-changed" in response.headers["HX-Trigger"]
-    assert (await client.post(f"{path}/link-limit", data={"link_limit": "1"})).status_code == 200
-    assert (await client.post(f"{path}/link-limit", data={"link_limit": "4"})).status_code == 200
+    for value in ("1", "4"):
+        saved = await _submit_limit(client, f"{path}/link-limit", data={"link_limit": value})
+        assert saved.status_code == 200
     second = (await client.get(api_path)).json()[1]
     page = await client.get(f"{path}/subscription", params={"link_id": second["id"]})
     assert second["url"] in page.text
@@ -300,7 +312,7 @@ async def test_partial_link_revocation_is_a_persistent_warning(
 async def test_refused_panel_values_are_preserved(client):
     user = (await client.post("/api/users", json={"nickname": "alice"})).json()
     path = f"/panel/users/{user['id']}"
-    refused = await client.post(f"{path}/link-limit", data={"link_limit": "0"})
+    refused = await _submit_limit(client, f"{path}/link-limit", data={"link_limit": "0"})
     assert refused.status_code == 422
     assert 'value="0"' in refused.text
     assert 'id="link-limit-error"' in refused.text
@@ -333,3 +345,84 @@ async def test_ll_7_missing_default_refuses_initial_and_later_links(client, sess
     path = f"/api/users/{existing['id']}/links"
     assert (await client.post(path, json={"label": "second"})).status_code == 409
     assert len((await client.get(path)).json()) == 1
+
+
+def test_panel_limit_integer_syntax_ll_3():
+    """LL-3: reject empty and malformed numeric input."""
+    from control.app.errors import DomainError
+    from control.app.panel.routes import _parse_link_limit
+
+    for value in ("", "2.5", "1_5", "1e2", "1" * 100):
+        with pytest.raises(DomainError):
+            _parse_link_limit(value)
+    assert _parse_link_limit("2147483647") == 2147483647
+
+
+async def test_panel_default_requires_session_ll_2(anonymous):
+    """LL-2: a default edit requires an operator session."""
+    result = await anonymous.post("/panel/settings/link-limit", data={"link_limit": "4"})
+    assert result.status_code == 303
+    assert result.headers["location"] == "/panel/login"
+
+
+async def test_panel_limits_ll_3_ll_4_ll_5_ll_6_ll_8(client):
+    """LL-3, LL-4, LL-5, LL-6, LL-8: edits preserve links and distinguish equal overrides."""
+    user = (await client.post("/api/users", json={"nickname": "example"})).json()
+    path = f"/panel/users/{user['id']}"
+    default = "/panel/settings/link-limit"
+    saved = await _submit_limit(client, default, data={"link_limit": "2"}, htmx=False)
+    assert saved.status_code == 303 and saved.headers["location"] == "/panel/settings"
+    await client.post(f"{path}/links", data={"label": "tablet"})
+    equal = await _submit_limit(client, f"{path}/link-limit", htmx=True, data={"link_limit": "2"})
+    assert "2 / 2" in equal.text and "(override)" in equal.text
+    for url in (default, f"{path}/link-limit"):
+        for rejected in ({}, {"csrf_token": "invalid"}):
+            result = await client.post(url, data={**rejected, "link_limit": "9"})
+            assert result.status_code == 403
+    assert 'value="2"' in (await client.get("/panel/settings")).text
+    retained = await client.get(f"{path}/links")
+    assert "2 / 2" in retained.text and "(override)" in retained.text
+    assert "over limit" not in equal.text
+    await _submit_limit(client, default, data={"link_limit": "1"})
+    invalid = await _submit_limit(client, default, data={"link_limit": "2147483648"})
+    assert invalid.status_code == 422
+    assert 'role="alert"' in invalid.text and 'value="1"' in invalid.text
+    retained = await client.get(f"{path}/links")
+    assert "2 / 2" in retained.text and "use the default" in retained.text
+    cleared = await _submit_limit(client, f"{path}/link-limit", data={})
+    assert "2 / 1" in cleared.text and "(default)" in cleared.text
+    assert "over limit" in cleared.text
+    table = await client.get("/panel/users/table")
+    assert "2 / 1" in table.text and "over limit" in table.text
+
+
+@pytest.mark.parametrize("count,over", [(1, False), (2, False), (3, True)])
+def test_dialog_marks_only_excess_links_ll_8(count, over):
+    """LL-8: equality is at capacity and only a larger count is over limit."""
+    from control.app.panel.routes import TEMPLATES
+
+    dialog = TEMPLATES.get_template("panel/user_links_dialog.html").render(
+        active_count=count,
+        user={"nickname": "example", "link_limit": 2, "effective_link_limit": 2},
+        issued=[],
+    )
+    assert f"{count} / 2" in dialog
+    assert "(override)" in dialog
+    assert ("over limit" in dialog) is over
+
+
+def test_limit_form_token_belongs_to_one_session_ll_2():
+    """LL-2: a second session's valid form token cannot authorize a limit edit."""
+    from fastapi import HTTPException, Request
+
+    from control.app.panel.routes import _limit_form_token, _verify_limit_form
+
+    first = Request({"type": "http", "session": {}})
+    second = Request({"type": "http", "session": {}})
+    first_token = _limit_form_token(first)
+    second_token = _limit_form_token(second)
+    _verify_limit_form(first, first_token)
+    for invalid in ("", "é", second_token):
+        with pytest.raises(HTTPException) as refused:
+            _verify_limit_form(first, invalid)
+        assert refused.value.status_code == 403

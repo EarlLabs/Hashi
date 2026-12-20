@@ -9,3 +9,11 @@ Link admission holds the user row and reads the inherited value under a shared l
 The first Linux control gate had 1,567 passes, two skips and the HW-13 failure. Linux Ruff and all 75 affected PostgreSQL tests passed after correction. The integrated gate remains for final verification. Retire deployment settings and update the runbook in the integration step.
 
 AI Kit used Codex CLI model `gpt-6.2-astra` for the implementer and two review rounds. Round 2 returned CLEAN. No agents remain running for this step.
+
+## M46.2 — 2026-12-20
+
+Settings saves the stored default. Users and Manage links display the active count, effective limit and inheritance state. Only a count above the limit is marked over. A new session requires a fresh form. All three forms use a session-bound token. Missing, invalid and cross-session tokens are refused without changing saved values.
+
+Linux Ruff and 250 focused control tests passed against disposable PostgreSQL. Verify the browser forms on the stand, including a count of three under a temporary override of two and after clearing it.
+
+AI Kit used Codex CLI model `gpt-6.2-astra` for the implementer and two review rounds. Round 2 returned CLEAN. No agents remain running for this step.

@@ -1,38 +1,7 @@
-{#
-  Settings — what this control plane is running with, stated rather than offered.
-
-  design/README.md §9 draws two-up: an Admins table (user / role / last login) and a
-  Panel form (mesh name, subscription base URL, log retention days) with a primary
-  "save". Both halves are departures, both recorded in docs/decisions.md (2026-09-11)
-  rather than quietly made:
-
-  * THE FORM IS GONE, not drawn-and-refused. Every value this process has comes from
-    the environment and is read once, at boot. A save button over one of them would
-    write somewhere nothing reads, and the operator would leave believing they had
-    changed the running service — which is the lie M10's own prose is written about.
-    Drawing the boxes and refusing the save is the same lie with a worse message, so
-    the boxes go. There is no <form>, no <input> and no POST anywhere on this screen.
-    `mesh name` is absent for a second reason on top: nothing in this process reads
-    one, so the field's only reader would have been itself.
-  * `last login` is gone from the Admins row, dropped rather than blanked. It is a
-    per-person temporal record — the person being the owner — and a cell that exists
-    to say "we do not keep this" is where somebody later keeps it, which is the same
-    reasoning decision 6 dropped the Traffic screen with.
-
-  One value from that form did survive: how long the audit log keeps an entry. It is
-  here because M10.3 built the trail it bounds and the hourly sweep that enforces it —
-  a retention figure on a control plane with no trail, or with no sweep behind it,
-  would have been this screen's own lie in a different field. It is a row like every
-  other row: stated, not offered, and changed in the environment.
-
-  Every string below arrives already composed in `configuration` and `admins` from
-  services/console.py, which reads each one off the live Settings object. Nothing here
-  reads the environment, and nothing here formats a value — so there is no branch in
-  this file that could decide to print more of a secret than the word it is given.
-#}
 {% include "panel/console_header.html" %}
 <div class="panel">
   <div class="stack-8">
+    {% include "panel/default_link_limit.html" %}
     <section class="card blueprint stack-6">
       <div class="card-head">
         <h4>This control plane</h4>

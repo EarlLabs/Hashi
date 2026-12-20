@@ -49,8 +49,9 @@ panel is the operator's screen and was never the second API it was being read as
 import dataclasses
 import logging
 import pathlib
+import secrets
 
-from fastapi import APIRouter, Depends, Form, Request, Response, status
+from fastapi import APIRouter, Depends, Form, HTTPException, Request, Response, status
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 from pydantic import ValidationError
@@ -124,6 +125,7 @@ async def login_submit(
             status_code=status.HTTP_401_UNAUTHORIZED,
         )
     auth.log_in(request, username)
+    request.session["limit_form_token"] = secrets.token_urlsafe(32)
     return RedirectResponse(url="/panel/", status_code=status.HTTP_303_SEE_OTHER)
 
 
@@ -2981,6 +2983,7 @@ async def _user_links_dialog(
     context = {
         "user": user, "issued": issued,
         "active_count": sum(link.is_active for link in issued),
+        "csrf_token": _limit_form_token(request),
         "default_limit": await links.default_limit(session),
         "warning": wording.for_the_page(warning) if warning else None,
         "error": wording.for_the_page(error) if error else None,
@@ -3028,16 +3031,26 @@ async def add_user_link(
     )
 
 
-@router.post("/users/{user_id}/link-limit", response_class=HTMLResponse)
+def _limit_form_token(request: Request) -> str:
+    if "limit_form_token" not in request.session:
+        request.session["limit_form_token"] = secrets.token_urlsafe(32)
+    return request.session["limit_form_token"]
+
+
+def _verify_limit_form(request: Request, csrf_token: str = Form("")) -> None:
+    expected = request.session.get("limit_form_token")
+    if not expected or not csrf_token.isascii() or not secrets.compare_digest(expected, csrf_token):
+        raise HTTPException(status_code=403, detail="Reopen the link limit form and try again.")
+
+
+@router.post("/users/{user_id}/link-limit", response_class=HTMLResponse,
+             dependencies=[Depends(_verify_limit_form)])
 async def set_user_link_limit(
     user_id: str, request: Request, link_limit: str = Form(""),
     session: AsyncSession = Depends(session_dependency),
 ):
     try:
-        try:
-            limit = int(link_limit) if link_limit.strip() else None
-        except ValueError as exc:
-            raise DomainError("the link limit must be a positive whole number") from exc
+        limit = _parse_link_limit(link_limit) if link_limit.strip() else None
         await links.set_limit(session, user_id, limit)
     except DomainError as exc:
         await session.rollback()
@@ -3045,6 +3058,8 @@ async def set_user_link_limit(
             request, session, user_id, error=exc.message,
             error_field="link_limit", values={"link_limit": link_limit},
         )
+    if not request.headers.get("HX-Request"):
+        return RedirectResponse("/panel/users", status_code=303)
     user = await users.get_user(session, user_id)
     return await _user_links_dialog(
         request, session, user_id, toast=f"link limit saved for {user.nickname}", changed=True,
@@ -3180,6 +3195,33 @@ async def audit_screen(request: Request, session: AsyncSession = Depends(session
 
 # --- Settings (M10.2) --------------------------------------------------------
 
+def _parse_link_limit(value: str) -> int:
+    digits = value.strip()
+    if not digits.isascii() or not digits.isdecimal() or len(digits.lstrip("0")) > 10:
+        raise DomainError("the link limit must be a whole number from 1 to 2147483647")
+    return int(digits.lstrip("0") or "0")
+
+
+@router.post("/settings/link-limit", response_class=HTMLResponse,
+             dependencies=[Depends(_verify_limit_form)])
+async def save_default_link_limit(
+    request: Request, link_limit: str = Form(""),
+    session: AsyncSession = Depends(session_dependency),
+):
+    error = None
+    try:
+        await links.set_default_limit(session, _parse_link_limit(link_limit))
+    except DomainError as exc:
+        await session.rollback()
+        error = exc.message
+    if not error and not request.headers.get("HX-Request"):
+        return RedirectResponse("/panel/settings", status_code=303)
+    return TEMPLATES.TemplateResponse(request, "panel/default_link_limit.html", {
+        "csrf_token": _limit_form_token(request),
+        "default_limit": await links.default_limit(session), "error": error, "saved": not error,
+    }, status_code=422 if error else 200)
+
+
 @router.get("/settings", response_class=HTMLResponse)
 async def settings_screen(
     request: Request, session: AsyncSession = Depends(session_dependency)
@@ -3195,7 +3237,9 @@ async def settings_screen(
             "what this control plane is running with, and where each value is changed"
         ),
         context={
-            "configuration": console.settings_rows(settings, await links.default_limit(session)),
+            "configuration": console.settings_rows(settings),
+            "csrf_token": _limit_form_token(request),
+            "default_limit": await links.default_limit(session),
             "admins": console.admin_rows(settings),
             # The screen's three standing sentences, handed over rather than written
             # in the template, for the reason every other console sentence lives in

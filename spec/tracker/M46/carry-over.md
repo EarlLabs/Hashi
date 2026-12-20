@@ -3,3 +3,7 @@
 ## M46.1
 
 Round 2 confirmed the Medium cooldown finding resolved. A user refused at capacity can immediately remove a link.
+
+## M46.2
+
+No open Medium or Low findings.

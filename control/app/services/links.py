@@ -87,6 +87,16 @@ async def default_limit(session: AsyncSession, *, lock: bool = False) -> int:
     return value
 
 
+async def set_default_limit(session: AsyncSession, limit: int) -> None:
+    if not 1 <= limit <= MAX_USER_LINK_LIMIT:
+        raise DomainError(f"the link limit must be a whole number from 1 to {MAX_USER_LINK_LIMIT}")
+    row = await session.get(LinkDefault, 1, with_for_update=True)
+    if row is None:
+        raise Conflict("the default link limit is unavailable")
+    row.link_limit = limit
+    await session.commit()
+
+
 async def check_capacity(session: AsyncSession, user: User) -> None:
     """Caller owns the user row (newly inserted or locked until commit)."""
     effective = user.link_limit
