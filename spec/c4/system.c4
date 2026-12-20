@@ -39,6 +39,18 @@ model {
         description 'Jinja2 + HTMX screens, behind the operator session'
         metadata { path 'control/app/panel' }
 
+        settingsScreen = component 'Settings' {
+          metadata { path 'control/app/templates/panel/screens/settings.html' }
+          link ./screens/settings.png 'Screen'
+        }
+        usersScreen = component 'Users' {
+          metadata { path 'control/app/templates/panel/screens/users.html' }
+          link ./screens/users.png 'Screen'
+        }
+        manageLinks = component 'Manage links' {
+          metadata { path 'control/app/templates/panel/user_links_dialog.html' }
+          link ./screens/manage-links.png 'Screen'
+        }
         nodesScreen = component 'Nodes screen' {
           description 'Every node of the fleet as a row: state, transports, what the last probe found'
           metadata { path 'control/app/templates/panel/screens/nodes.html' }
