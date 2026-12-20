@@ -13,8 +13,8 @@
 # three. A change touching only unzoned files runs `verify_all`.
 version: 1
 
-# Codex resolves the v0.10.0 tools relative to the installed skill. Setting
-# plugin_root here would override that location for every checkout and runtime.
+# Codex resolves the v0.11.0 tools relative to the installed plugin. Keep the
+# local cache path out of this shared config.
 
 # Every document in this repository — the charter, the plan, the runbook, the
 # research — is written in English, so aikit's owner-facing output is too. This
@@ -107,12 +107,22 @@ zones:
 # multi-zone change and for closing a milestone.
 verify_all: "make verify"
 
-# Step checks use the same commands as the zone gates above. A control-plane
-# consumer imports edge, so a change to the library also runs control's suite.
-# Test changes select their own zone. The e2e scenarios need the full stand.
+# The Python controller runs the zone gates below. An edge library change also
+# selects control because it imports edge. The E2E scenarios need the full stand.
 adaptive:
   enabled: true
+  controller:
+    # Run-wide budgets. The build cap applies to each step.
+    max_calls: 48
+    max_tokens: 3000000
+    seconds: 10800
+    classifier_seconds: 90
+    role_seconds: 1200
+    max_builds: 3
+    jobs: 2
   strict_paths:
+    - "aikit.yml"
+    - "CLAUDE.md"
     - "tests/e2e/**"
     - ".e2e/**"
     - "Makefile"
@@ -135,11 +145,21 @@ checks:
   control:
     capabilities: [control]
     paths: ["tests/control/**", "tests/e2e/control/**"]
-    command: "make test-control"
+    command: 'PYTEST_ADDOPTS="${PYTEST_ADDOPTS:+$PYTEST_ADDOPTS }-o cache_dir=.pytest_cache/control" make test-control'
+    parallel: true
+    timeout: 900
   edge:
     capabilities: [edge]
     paths: ["tests/edge/**", "tests/e2e/edge/**"]
-    command: "make test-edge"
+    command: 'PYTEST_ADDOPTS="${PYTEST_ADDOPTS:+$PYTEST_ADDOPTS }-o cache_dir=.pytest_cache/edge" make test-edge'
+    parallel: true
+    timeout: 900
+  panel-graph:
+    paths: ["control/app/static/graph.js", "tests/control/test_panel_graph.cjs"]
+    command: "node --test tests/control/test_panel_graph.cjs"
+    cache: true
+    parallel: true
+    timeout: 60
   infra:
     paths: ["deploy/**", ".github/**", "Makefile", "scripts/**", ".e2e/**", ".env.example", "tests/infra/**", "tests/e2e/infra/**"]
     command: "make test-infra"

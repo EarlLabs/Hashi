@@ -1,5 +1,19 @@
 # M49 — step notes
 
+## AIKit 0.11.0 handoff · 2026-12-20
+
+The approved prototype and the panel implementation are checkpointed at
+`dd43870`. The existing M49 spec freeze remains active. Round 3 reached the
+configured acceptance cap with a blocked verdict. The two visual findings
+were corrected and retested locally before the checkpoint. An independent
+acceptance pass on the corrected candidate and the final spec and release
+gates remain pending. Keep the existing evidence under `.acceptance/M49/`.
+
+The Python controller starts at the first numbered step for a new milestone
+run. Continue from this checkpoint with a scoped standalone controller task
+if further implementation is needed. The next acceptance round needs an
+owner decision because the existing cap has been reached.
+
 ## Current owner approval · 2026-12-20
 
 The owner explicitly approved **only the [final clickable prototype](../../../docs/design/m49-approved/index.html)** for implementation. This snapshot includes its own styles, fonts and scripts. Use it as the visual and interaction reference for M49, including work already drafted. Compare the panel to this snapshot before accepting it.
