@@ -108,7 +108,7 @@ cat <<'RUNNER'
 # hashi VPN for macOS without Happ's tunnel — installed by scripts/client-setup-macos.sh.
 #   sudo bash ~/hashi-vpn.sh                 connect (vpnon does this in the background)
 #   sudo bash ~/hashi-vpn.sh ROUTE           connect pinned to one route: a tag or a unique
-#                                            part of one ("8443", "leaf-ams2:443")
+#                                            part of one ("8443", "leaf-ams2:443", "xhttp")
 #   bash ~/hashi-vpn.sh --check              build the config from the subscription and validate it
 #   sudo bash ~/hashi-vpn.sh --sing-box [ROUTE]   sing-box speaks VLESS itself instead of Xray
 #   bash ~/hashi-vpn.sh --check              build the configs from the subscription and validate them
@@ -172,8 +172,11 @@ build_config() {   # build_config <base64 subscription> [xray config file] -> si
     host=${hostport%:*}; port=${hostport##*:}
     # The route's node name, from a fragment like "Amsterdam%20%C2%B7%20leaf-ams2".
     name=${frag##*%C2%B7%20}; { [ -n "$name" ] && [ "$name" != "$frag" ]; } || name=$host
-    tag="$name:$port"
     flow=$(field "$query" flow); fp=$(field "$query" fp); net=$(field "$query" type)
+    # The tag names the stream when it is not plain TCP ("entry-ru:443/xhttp"), so a route
+    # can be picked by its kind - `vpnon xhttp` - and not only by node and port, which two
+    # routes can share across nodes (three of today's end in ":443").
+    tag="$name:$port"; case "$net" in ''|tcp) ;; *) tag="$tag/$net";; esac
     # XHTTP (M45) is Xray's alone: sing-box has no client for it, so under --sing-box such a
     # route is left out, said once, and the rest still connect.
     if [ "$net" = xhttp ] && [ "$ENGINE" != xray ]; then

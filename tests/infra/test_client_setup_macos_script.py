@@ -348,13 +348,21 @@ def test_both_routes_reach_the_auto_group_under_xray(tmp_path) -> None:
     result = xhttp_run(tmp_path, mode="--config-from")
     assert result.returncode == 0, result.stderr
     auto = next(o for o in json.loads(result.stdout)["outbounds"] if o["tag"] == "auto")
-    assert auto["outbounds"] == ["entry-one:443", "leaf-two:443"]
+    assert auto["outbounds"] == ["entry-one:443/xhttp", "leaf-two:443"]
+
+
+def test_an_xhttp_route_is_picked_by_its_kind(tmp_path) -> None:
+    """`vpnon xhttp`: the stream type is part of the tag, so it alone picks the route."""
+    result = xhttp_run(tmp_path, "xhttp", mode="--config-from")
+    assert result.returncode == 0, result.stderr
+    pick = next(o for o in json.loads(result.stdout)["outbounds"] if o["tag"] == "pick")
+    assert pick["default"] == "entry-one:443/xhttp"
 
 
 def test_sing_box_mode_leaves_an_xhttp_route_out_and_says_so(tmp_path) -> None:
     result = xhttp_run(tmp_path, "--sing-box", mode="--config-from")
     assert result.returncode == 0, result.stderr
-    assert "skipped entry-one:443: XHTTP needs Xray" in result.stderr
+    assert "skipped entry-one:443/xhttp: XHTTP needs Xray" in result.stderr
     config = json.loads(result.stdout)
     auto = next(o for o in config["outbounds"] if o["tag"] == "auto")
     assert auto["outbounds"] == ["leaf-two:443"]
