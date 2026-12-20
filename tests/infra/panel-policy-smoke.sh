@@ -24,7 +24,7 @@ export HOME="$tmp" XDG_CONFIG_HOME="$tmp/config" XDG_DATA_HOME="$tmp/data"
 export HASHI_PUBLIC_HOST=sub.example.test HASHI_PRIVATE_HOST=127.0.0.2
 export HASHI_PRIVATE_PORT=9443 HASHI_PUBLIC_TLS=internal CADDY_ACME_EMAIL=test@example.test
 export NO_PROXY='*' no_proxy='*'
-trap 'kill ${pid:-} ${upstream:-} 2>/dev/null || true; cd /; rm -rf "$tmp"' EXIT
+trap 'kill ${pid:-} ${upstream:-} ${xray_pid:-} 2>/dev/null || true; cd /; rm -rf "$tmp"' EXIT
 umask 077
 for ca in issuer other; do
     openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj "/CN=$ca" \
@@ -38,10 +38,24 @@ for device in active spare foreign; do
     openssl x509 -req -in request -CA "$ca.pem" -CAkey "$ca.key" -CAcreateserial \
         -days 1 -out "$device.pem" 2>/dev/null
 done
-mkdir sub panel
-echo delivery > sub/sample
-echo login > panel/login
-python3 -m http.server 8000 --bind 127.0.0.1 > upstream.log 2>&1 &
+mkdir -p www/sub www/panel
+echo delivery > www/sub/sample
+echo login > www/panel/login
+python3 - <<'SERVER' >/dev/null 2>&1 &
+from functools import partial
+from http.server import HTTPServer, SimpleHTTPRequestHandler
+
+class Probe(SimpleHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+
+    def do_GET(self):
+        with open("upstream.log", "a") as count:
+            count.write("1\n")
+        super().do_GET()
+
+HTTPServer(("127.0.0.1", 8000), partial(Probe, directory="www")).serve_forever()
+SERVER
 upstream=$!
 # Only replace the Compose upstream address for this standalone fixture.
 mkdir fixture
@@ -56,11 +70,23 @@ for i in $(seq 1 50); do
     curl -fsS http://127.0.0.1:2019/config/ >loaded 2>/dev/null && break
     sleep .1
 done
-fetch() { curl -kfsS --resolve "$1:443:127.0.0.1" "https://$1/$2" "${@:3}"; }
+port=443
+if [ "${1:-}" = "--shared" ]; then
+    xray version | grep -q '^Xray 26\.11\.9 '
+    PYTHONPATH="$repo" python3 "$repo/tests/infra/test_panel_shared_listener.py" listener.json
+    xray run -config listener.json >/dev/null 2>&1 &
+    xray_pid=$!
+    port=10443
+    for i in $(seq 1 50); do
+        ss -ltn "sport = :$port" | grep -q LISTEN && break
+        sleep .1
+    done
+fi
+fetch() { curl -kfsS --connect-to "$1:443:127.0.0.1:$port" "https://$1/$2" "${@:3}"; }
 public() {
     [ "$(fetch sub.example.test sub/sample)" = delivery ]
-    openssl s_client -connect 127.0.0.1:443 -servername sub.example.test -msg </dev/null >trace 2>&1
-    ! grep -q CertificateRequest trace || exit 1
+    openssl s_client -connect "127.0.0.1:$port" -servername sub.example.test -msg </dev/null 2>/dev/null |
+        awk '/CertificateRequest/ { requested=1 } /ServerHello/ { hello=1 } END { exit requested || !hello }'
     [ "$(curl -kfsS https://127.0.0.2:9443/panel/login)" = login ]
     [ "$(curl -kfsS https://127.0.0.1:9443/panel/login)" = login ]
 }
@@ -76,19 +102,21 @@ load() {
 }
 deny() {
     before=$(wc -l < upstream.log)
-    if fetch "$host" panel/login "$@" > /dev/null 2>error; then exit 1; else rc=$?; fi
-    case "$rc" in 35|56) ;; *) exit 1 ;; esac
+    # Send HTTP so an accepted connection would reach the request counter.
+    printf 'GET /panel/login HTTP/1.1\r\nHost: %s\r\nConnection: close\r\n\r\n' "$host" |
+        timeout 10 openssl s_client -connect "127.0.0.1:$port" -servername "$host" \
+            -msg -ign_eof "$@" 2>/dev/null | awk -f "$repo/tests/infra/panel-peer-alert.awk"
     [ "$before" = "$(wc -l < upstream.log)" ]
 }
 load
-deny --cert active.pem --key active.key
+deny -cert active.pem -key active.key
 load --leaf active.pem --leaf foreign.pem
 public
 [ "$(fetch "$host" panel/login --cert active.pem --key active.key)" = login ]
 deny
-deny --cert spare.pem --key spare.key
-deny --cert foreign.pem --key foreign.key
-status=$(curl -ksS --resolve sub.example.test:443:127.0.0.1 -H "Host: $host" \
+deny -cert spare.pem -key spare.key
+deny -cert foreign.pem -key foreign.key
+status=$(curl -ksS --connect-to "sub.example.test:443:127.0.0.1:$port" -H "Host: $host" \
     -o /dev/null -w '%{http_code}' https://sub.example.test/panel/login)
 [ "$status" = 421 ]
 # Invalid candidates must leave both the output path and the running policy untouched.
@@ -104,7 +132,7 @@ reject_candidate replaceable/issuer.pem
 reject_candidate active.pem
 reject_candidate issuer.pem --leaf issuer.key
 load --leaf spare.pem
-deny --cert active.pem --key active.key
+deny -cert active.pem -key active.key
 [ "$(fetch "$host" panel/login --cert spare.pem --key spare.key)" = login ]
 public
 echo 'Panel policy smoke passed'
@@ -155,9 +183,9 @@ for name in phone mac; do
     [ "$(fetch "$host" panel/login --cert "$name.identity")" = login ]
 done
 devices revoke phone
-deny --cert phone.identity
+deny -cert phone.identity -key phone.identity
 [ "$(fetch "$host" panel/login --cert mac.identity)" = login ]
 devices revoke mac
-deny --cert mac.identity
+deny -cert mac.identity -key mac.identity
 public
 echo 'Panel device lifecycle smoke passed'

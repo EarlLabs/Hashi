@@ -15,3 +15,9 @@ Use `make panel-devices ARGS=--help`. The [operator notes](../../../deploy/caddy
 The CLI serializes updates. Revocation changes only the confirmed device set. A pending journal records unfinished work. Recover online with `devices recover`. When Caddy is down, use the same opt-in publication target. The target validates policy and membership before startup, saves the new policy before accepting connections, then confirms running and mounted state. After interrupted warm recovery it still runs the requested Compose startup for every selected service.
 
 AI Kit used Codex CLI model `gpt-6.2-astra` for the implementer and five independent review rounds. Round 5 returned CLEAN. No agents remain running for this step. Linux passed 828 infra tests. The stock Caddy lifecycle smoke and the [isolated Docker Compose smoke](../../../tests/infra/panel-device-compose-smoke.sh) passed. The latter exercised a real startup after interrupted issuance and revocation. A test double covered the additional stopped service in warm recovery.
+
+## M48.3 — 2026-12-20
+
+The existing M45 listener can forward the device handshake. Keep the public socket on Xray and point it at the private Caddy binding. The panel overlay adds no published ports. The [smoke](../../../tests/infra/panel-policy-smoke.sh) accepts `--shared` to exercise the production XHTTP renderer with a synthetic upstream. Each refused identity must produce a fatal certificate alert from the peer with no new upstream request. A generic reset is insufficient.
+
+AI Kit used Codex CLI model `gpt-6.2-astra` for the implementer and two review rounds. Round 2 returned CLEAN. No agents remain running for this step. Linux passed 831 infra tests. The isolated lifecycle smoke passed directly on stock Caddy 2.8.4 and through Xray 26.11.9. M48.5 covers the full app and Compose integration.

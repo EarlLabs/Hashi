@@ -105,3 +105,15 @@ overlay, and a cold start through the activation CLI. The fixture uses an
 internal network, an internal server issuer, and no published ports.
 
     DISPOSABLE_PANEL_DAEMON=yes bash tests/infra/panel-device-compose-smoke.sh
+
+On an M45 entry, retain the existing HASHI_PUBLIC_TLS_PUBLISH loopback
+mapping when enabling the overlay. Xray retains the public socket and uses
+the existing Caddy mapping as its Reality target for ordinary TLS. The
+panel hostname must resolve to that entry. The overlay adds no port mapping.
+
+For MT-9, run from the checkout on disposable Linux with the project Python
+environment active, stock Caddy 2.8.4 and Xray 26.11.9 on PATH. The shared
+listener uses namespace port 10443 and forwards to Caddy on 443. The private
+listener probes still connect directly.
+
+    unshare --user --map-root-user --net bash tests/infra/panel-policy-smoke.sh --shared

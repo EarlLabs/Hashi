@@ -9,3 +9,7 @@ This implementation decision under delegated execution adds a full handshake for
 ## M48.2
 
 No additional deviations. The public panel stays disabled until explicit activation.
+
+## M48.3
+
+No deviations. The existing handoff preserves client authentication. The tests exercise it with an internal server issuer.
