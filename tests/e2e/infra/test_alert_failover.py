@@ -12,8 +12,11 @@ import httpx
 def test_hw_30_bot_starts_and_delivers_through_the_second_leaf(
     compose, telegram_url, telegram_owner_id
 ):
+    """HW-30: fail over on both boots. HW-19, HW-21, HW-23: announce each transition once."""
     node_id = str(uuid.uuid4())
     name = f"watch-{node_id}"
+    recovery_id = str(uuid.uuid4())
+    recovery_name = f"watch-{recovery_id}"
     message = f"{name} down: tunnel (inside)"
 
     def run(*args):
@@ -33,14 +36,20 @@ def test_hw_30_bot_starts_and_delivers_through_the_second_leaf(
             statement,
         )
 
-    def matches(endpoint):
+    def matches(endpoint, expected):
         response = httpx.get(f"{telegram_url}/_test/{endpoint}", trust_env=False)
         response.raise_for_status()
-        return [
+        receipts = [
             (row["chat_id"], row["text"])
             for row in response.json()["result"]
-            if name in row.get("text", "")
+            if any(n in row.get("text", "") for n in (name, recovery_name))
         ]
+        return receipts == expected
+
+    def check_receipts(expected):
+        for endpoint in ("sent", "secondary-sent"):
+            receipts_match = matches(endpoint, expected)
+            assert receipts_match, "unexpected alert receipts"
 
     probe = """
 import os
@@ -59,10 +68,35 @@ with httpx.Client(proxy=os.environ["HASHI_TELEGRAM_ALERT_PRIMARY_PROXY"],
             == 0
         )
 
-    def wait_for(predicate, seconds):
+    def recreate_bot():
+        previous = run("ps", "--all", "-q", "telegram-bot")
+        run("up", "-d", "--no-deps", "--force-recreate", "telegram-bot")
+        current = run("ps", "--status", "running", "-q", "telegram-bot")
+        replaced = bool(previous and current and previous != current)
+        assert replaced, "bot container was not replaced"
+
+    marker = "/tmp/hashi-alerts.deadline"
+
+    def worker_state():
+        # Return only fixed categories, including when exec itself fails.
+        probe = f"""
+from pathlib import Path
+heartbeat = Path("/tmp/hashi-telegram-bot.alive").is_file()
+marker = Path("{marker}").is_file()
+running = Path("/proc/1/comm").read_text().strip().startswith("python")
+print(int(running), int(heartbeat), int(marker))
+"""
+        result = compose("exec", "-T", "telegram-bot", "python", "-c", probe)
+        bits = result.stdout.split()
+        if result.returncode or len(bits) != 3 or any(bit not in ("0", "1") for bit in bits):
+            return "worker state unavailable"
+        return f"bot process={bits[0]}, heartbeat={bits[1]}, marker={bits[2]}"
+
+    def wait_for(predicate, seconds, failure="stand condition timed out"):
         end = time.monotonic() + seconds
         while not predicate():
-            assert time.monotonic() < end, "stand condition timed out"
+            if time.monotonic() >= end:
+                raise AssertionError(f"{failure} ({worker_state()})")
             time.sleep(1)
 
     wait_for(route_ready, 60)
@@ -85,28 +119,58 @@ with httpx.Client(proxy=os.environ["HASHI_TELEGRAM_ALERT_PRIMARY_PROXY"],
             truth = "SELECT attempts, delivered_at IS NOT NULL FROM health_alerts "
             truth += f"WHERE id='{node_id}'"
             assert sql(truth) == "0|f"
-            run("up", "-d", "--no-deps", "--force-recreate", "telegram-bot")
-            wait_for(lambda: sql(truth) == "1|t", 120)
+            recreate_bot()
+            wait_for(lambda: sql(truth) == "1|t", 120, "down delivery timed out")
             assert not route_ready()
-            # A second bot startup exercises replay against the committed delivery marker.
-            run("up", "-d", "--no-deps", "--force-recreate", "telegram-bot")
+            expected = [(telegram_owner_id, message)]
+            check_receipts(expected)
+            # Queue a recovery while PID 1 is stopped. Only the next bot process
+            # can deliver it. Leave the first node down through the replay.
+            run("stop", "telegram-bot")
+            sql(f"""
+                BEGIN;
+                INSERT INTO nodes (id,name,address,location_label,state,ssh_port,ssh_user)
+                VALUES ('{recovery_id}','{recovery_name}','127.0.0.2',
+                        'fixture','active',22,'fixture');
+                INSERT INTO node_health (node_id,status,failing_streak,passing_streak,
+                                         checked_at,changed_at)
+                VALUES ('{recovery_id}','up',0,1,now(),now());
+                INSERT INTO health_alerts (id,node_id,kind,attempts)
+                VALUES ('{recovery_id}','{recovery_id}','up',0);
+                COMMIT;
+            """)
+            recovery = (
+                "SELECT attempts, delivered_at IS NOT NULL FROM health_alerts "
+                f"WHERE id='{recovery_id}'"
+            )
+            assert sql(recovery) == "0|f"
+            recreate_bot()
+            wait_for(lambda: sql(recovery) == "1|t", 120, "recovery delivery timed out")
+            # The new container has a private /tmp. Its first completed scan
+            # includes the recovery queued before boot.
             wait_for(
                 lambda: (
                     compose(
-                        "exec", "-T", "telegram-bot", "test", "-s", "/tmp/hashi-alerts.deadline"
+                        "exec",
+                        "-T",
+                        "telegram-bot",
+                        "python",
+                        "-c",
+                        f"import os; raise SystemExit(os.path.getsize('{marker}') == 0)",
                     ).returncode
                     == 0
                 ),
                 120,
+                "alert pass did not finish",
             )
-            assert matches("sent") == [(telegram_owner_id, message)]
-            assert matches("secondary-sent") == [(telegram_owner_id, message)]
+            check_receipts([*expected, (telegram_owner_id, f"{recovery_name} recovered")])
+            assert sql(recovery) == "1|t"
             assert sql(truth) == "1|t"
         finally:
             run("exec", "-T", "leaf", "awg-quick", "up", "/etc/amneziawg/leaf.conf")
     finally:
         try:
-            sql(f"DELETE FROM nodes WHERE id='{node_id}'")
+            sql(f"DELETE FROM nodes WHERE id IN ('{node_id}','{recovery_id}')")
         finally:
             run("up", "-d", "--no-deps", "telegram-bot")
             wait_for(route_ready, 90)
