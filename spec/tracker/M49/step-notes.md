@@ -1,5 +1,13 @@
 # M49 — step notes
 
+## Independent acceptance · round 4 · 2026-12-20
+
+The owner authorized one additional round. The [independent verdict](acceptance-verdict.md) passed all seven checklist items on the disposable stand, including the phone layout after Reset and the folded backup guidance. A listener label can sit away from its line on a phone when both legs terminate at the same leaf. The walk confirmed saved hop configuration, scoped links, draft node registration and protocol enablement. Physical handset operation, remote application and delivery to a client remain owner checks.
+
+The final Linux zone test archive matches the candidate's product source and tests. The earlier Linux E2E run passed 278 general cases and the separate health and private-node scenarios. Its later panel-only changes were covered by the final acceptance walk and eight backup overview E2E tests. The full suite was not repeated.
+
+The PR targets `main`. A read-only merge preview found conflicts in the user and link-limit code and related tests. Integration and its verification remain pending. The M48 branch and its PR were not changed.
+
 ## AIKit 0.11.0 handoff · 2026-12-20
 
 The approved prototype and the panel implementation are checkpointed at
