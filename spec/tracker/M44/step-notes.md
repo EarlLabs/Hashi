@@ -31,3 +31,11 @@ Nodes shows each private route and its apply state. A dedicated route becomes av
 Keep ownership labels independent of subscription decryption. Read the nickname and revocation time directly. Show pending delivery on the affected host even after a partial withdrawal left the node public. Saving the current assignment again retries delivery. The panel regressions cover the ownership POST, reloading Nodes, refreshing subscriptions for both users and checking the shared exit.
 
 AI Kit used Codex CLI model `gpt-6.2-astra` for the implementer and six independent review rounds. Round 6 returned CLEAN. No agents remain running for this step. Linux passed 41 focused tests and 1,564 control tests with two WireGuard skips.
+
+## M44.5 — 2026-12-20
+
+The private stand uses three isolated nodes, an isolated device and an exit observer. The control plane applies via synthetic SSH and SFTP. Xray and AmneziaWG carry real traffic within the stand. Each node has separate job storage. The merged Compose model must pass the mount check before startup. See `.e2e/private-stand.md` for prewarming and the browser walk. The dedicated command is `make e2e-private-nodes` and runs at the end of `make e2e-verify`.
+
+Use `subscription_document` for anonymous refresh from the originally issued link. Check publication and restriction before apply. After apply, try every previously working configuration for each non-owner link against both paths. The stand uses the bound listener's assigned port and the hop's interface name. The outage phase checks shared traffic, private denial and unchanged audit state. Apply again to prove recovery. Internal diagnostics expose only fixed categories.
+
+AI Kit used Codex CLI model `gpt-6.2-astra` for the implementer and five independent review rounds. Round 5 returned CLEAN. No agents remain running for this step. Linux `make verify` passed 1,564 control, 1,312 edge, 791 infra, 273 regular end-to-end and two isolated scenarios. Five static checks and ten MinIO cases skipped. The two empty-stand scenarios skipped in the regular suite and passed separately. The early observer syntax failure and the Compose loader failure were fixed before this run.

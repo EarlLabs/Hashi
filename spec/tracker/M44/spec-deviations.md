@@ -15,3 +15,7 @@ The request for a dedicated hop must be explicit to preserve existing shared-hop
 ## M44.4
 
 No deviations. The panel retains the dedicated entry path on publication per ADR 0004.
+
+## M44.5
+
+No deviations. The stand uses isolated networks and synthetic management hosts. It proves the subscription, credentials and exit behavior on that stand only.

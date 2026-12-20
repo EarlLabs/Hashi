@@ -10,3 +10,7 @@
 
 - Closed both M44.1 follow-ups. An unreadable subscription can no longer hide the ownership recovery dialog or prevent Nodes from reopening. Audit entries distinguish an assignment to a subscriber named `everyone` from publication.
 - Resolved during review. The panel regression refreshes subscriptions after each ownership change and checks the shared exit. Removal and ownership dialogs for incomplete hops identify the surviving hosts, including the listener that will be removed when only the entry remains.
+
+## M44.5
+
+- Resolved during review. Storage is isolated by node. The privacy check covers the bare observer address and audit changes. The single ordered scenario stops on a failed phase. The outage action takes its interface name from placement.
