@@ -1,61 +1,195 @@
 views {
   dynamic view pm1 {
     title 'PM1. Find a node or a leg on the fleet map'
+    description 'Overview keeps the nine panel tabs. The map and the ordered list open the same details below the map.'
     variant sequence
-    owner -> hashi.controlPlane.panel 'GET /panel/'
-    hashi.controlPlane.panel -> owner 'Shows entry, leaves and private nodes with addresses. Each way in and each hop has its own transport and port label · PM-1'
+    owner -> hashi.controlPlane.panel 'GET /panel/ · Open Overview'
+    hashi.controlPlane.panel -> owner 'Shows node addresses, including private entries and leaves. Labels hops and enabled listeners, even direct ways into leaves, with transport and port · PM-1'
+    hashi.controlPlane.panel -> owner 'Shows configuration and node health. No screen shows live connections, per-user traffic or observed routes · PM-2'
     alt {
-      when 'The owner selects a node' {
-        hashi.controlPlane.panel -> owner 'Shows addresses, ports, transports, apply and enable actions, and health when available · PM-1'
-      }
-      when 'The owner selects a line' {
-        hashi.controlPlane.panel -> owner 'Names both ends, transport, port and configuration state. No live sessions, traffic or user-to-route activity on any screen · PM-2'
+      when 'The fleet has no nodes' {
+        hashi.controlPlane.panel -> owner 'Offers Add node · PM-1'
       }
       when 'Using a phone, keyboard or screen reader' {
-        hashi.controlPlane.panel -> owner 'Offers the same named nodes, legs and actions in an ordered HTML list with visible focus and text state labels · PM-3'
+        hashi.controlPlane.panel -> owner 'Offers touch and keyboard selection, visible focus and text states. The ordered list also includes disabled listeners · PM-3'
+      }
+      when 'The owner hovers over a node' {
+        hashi.controlPlane.panel -> owner 'Shows name, provider, country, health and the latest check time in UTC when available · PM-1'
+      }
+    }
+    alt {
+      when 'Select a node on the map or in the list' {
+        owner -> hashi.controlPlane.panel 'GET /panel/ · Inspect the selected node'
+        hashi.controlPlane.panel -> owner 'Shows role, address, health, listeners, hops and ports. Details offers transport management and Apply · PM-1'
+        hashi.controlPlane.panel -> owner 'Shows configured grants even on drafts. The issued link count reflects serving eligibility · PM-2'
+      }
+      when 'Open the node page' {
+        owner -> hashi.controlPlane.panel 'GET /panel/nodes/{node_id}/profile · Open the same profile with a return to the map · PM-3'
+      }
+      when 'Edit the selected node' {
+        owner -> hashi.controlPlane.panel 'GET /panel/nodes/{node_id}/edit · Open node settings'
+        owner -> hashi.controlPlane.panel 'POST /panel/nodes/{node_id}/edit · Save details, access or service separately'
+        hashi.controlPlane.panel -> owner 'Requires confirmation for a draft address, access or service change. A stale version requires reopening the editor · PM-1'
+      }
+      when 'Select a line' {
+        owner -> hashi.controlPlane.panel 'GET /panel/ · Inspect the selected leg'
+        hashi.controlPlane.panel -> owner 'Names both ends, transport, ports and configuration state. Identifies a missing end on an incomplete hop · PM-1'
+        hashi.controlPlane.panel -> owner 'Offers Edit hop for a hop or View transports for a client listener · PM-1'
+      }
+      when 'Follow a client listener to its node' {
+        owner -> hashi.controlPlane.panel 'GET /panel/nodes/{node_id}/transports · View the listener and its available actions · PM-1'
+      }
+      when 'The selected item has gone' {
+        hashi.controlPlane.panel -> owner 'Reports that the selection is no longer configured · PM-2'
+      }
+      when 'Select Clients or turn on client devices' {
+        hashi.controlPlane.panel -> owner 'Shows “No device reports available.” · PM-2'
+      }
+      when 'Place the admin panel on the map' {
+        owner -> hashi.controlPlane.panel 'POST /panel/overview/panel-host · Choose a registered node, separate host or undeclared placement'
+        hashi.controlPlane.panel -> owner 'Updates the diagram only. The panel stays on its host · PM-1'
+      }
+      when 'Use the Routing tab to change a saved destination' {
+        owner -> hashi.controlPlane.panel 'GET /panel/routing/entries/{entry_id}/edit · Open the saved rule'
+        owner -> hashi.controlPlane.panel 'POST /panel/routing/entries/{entry_id}/edit · Switch between Direct and Tunnel. Apply the entries separately'
+        hashi.controlPlane.panel -> owner 'Keeps the same tabs and actions available on a phone · PM-3'
       }
     }
   }
+
   dynamic view pm2 {
     title 'PM2. Review the effect on this leg before applying'
+    description 'Apply hop saves configuration. Each host has its own Apply action. Replacing the transport on an existing hop still depends on M47.'
     variant sequence
-    owner -> hashi.controlPlane.panel 'Select the entry-to-leaf line'
+    owner -> hashi.controlPlane.panel 'GET /panel/hops/{hop_id}/edit · Edit the selected entry-to-leaf line'
+    hashi.controlPlane.panel -> owner 'Shows the entry and leaf, both ports and the fixed transport · PM-4'
     alt {
-      when 'M47 provides the requested change' {
-        hashi.controlPlane.panel -> owner 'Choose another eligible leaf or transport. Preview the old and new leg and who is affected in one sentence before confirming · PM-4'
+      when 'The hop is dedicated, incomplete, disabled or applied at either end' {
+        hashi.controlPlane.panel -> owner 'Explains why the leg is read-only. Hop operations and tear-down remain reachable · PM-4'
       }
-      when 'The operation is unavailable' {
-        hashi.controlPlane.panel -> owner 'Show the configured leg read-only and keep existing hop operations reachable · PM-4'
+      when 'A host is retired or degraded, the shared exit is private or the transport is unavailable' {
+        hashi.controlPlane.panel -> owner 'Shows the restriction and keeps the configured leg read-only · PM-4'
       }
-      when 'Configuration changed since preview or a request failed' {
-        hashi.controlPlane.panel -> owner 'Show the error or unknown outcome. Refresh current state and review the effect again before retrying · PM-5'
+      when 'The shared hop is eligible and neither end has been applied' {
+        owner -> hashi.controlPlane.panel 'POST /panel/hops/{hop_id}/edit · Choose another eligible public leaf or change the leaf port'
+        hashi.controlPlane.panel -> owner 'Checks the pair and port. A valid review compares the old and new endpoints and ports in one sentence for links using the shared entry listeners · PM-4'
+      }
+    }
+    alt {
+      when 'The proposed edit is invalid, unchanged or conflicts with another placement' {
+        hashi.controlPlane.panel -> owner 'Shows the error for correction without changing either end · PM-5'
+      }
+      when 'The owner goes back or cancels the review' {
+        hashi.controlPlane.panel -> owner 'Returns to editing or closes the dialog without saving · PM-4'
+      }
+      when 'The owner confirms a current review' {
+        owner -> hashi.controlPlane.panel 'POST /panel/hops/{hop_id}/edit · Apply hop'
+        hashi.controlPlane.panel -> owner 'Saves and reselects the hop. Apply the entry and the chosen leaf separately to put it into service · PM-4'
+      }
+      when 'The ten-minute review expires or the configuration changes before confirmation' {
+        hashi.controlPlane.panel -> owner 'Refuses the stale change. Review the current configuration again · PM-5'
+      }
+      when 'The confirmation loses its reply, times out or returns a server error' {
+        hashi.controlPlane.panel -> owner 'Marks the outcome unknown and removes the confirmation. Reload configuration and review again before retrying · PM-5'
       }
     }
   }
+
   dynamic view pm3 {
     title 'PM3. Add a user and hand over their link'
     variant sequence
-    owner -> hashi.controlPlane.panel 'Open Users, add a user and select their links'
-    hashi.controlPlane.panel -> owner 'Copy the chosen link for the owner to send. Keep revocation reachable and longer explanations under Details · PM-6'
+    owner -> hashi.controlPlane.panel 'GET /panel/users · Open Users'
+    hashi.controlPlane.panel -> owner 'Shows configured access and link counts. Presence and reported routes are unavailable · PM-2'
+    owner -> hashi.controlPlane.panel 'GET /panel/users/new · Add user'
+    owner -> hashi.controlPlane.panel 'POST /panel/users/new · Enter a unique name, choose all or individual public nodes and optionally add private nodes'
     alt {
-      when 'M46 provides the limit operation' {
-        hashi.controlPlane.panel -> owner 'Offer the supported limit on the user detail screen · PM-6'
+      when 'The name or selection is invalid or a chosen pool is full' {
+        hashi.controlPlane.panel -> owner 'Explains the refusal and keeps the form available for correction · PM-6'
       }
-      when 'The limit operation is unavailable' {
-        hashi.controlPlane.panel -> owner 'Keep link creation available independently · PM-6'
+      when 'The user is saved' {
+        hashi.controlPlane.panel -> owner 'Opens Manage links with the first link already issued. Warns if any host update is unconfirmed · PM-6'
+      }
+    }
+    hashi.controlPlane.panel -> owner 'For a saved user, Details holds longer explanations, the limit and actions to revoke a link or the user · PM-6'
+    alt {
+      when 'Reopen the dialog later' {
+        owner -> hashi.controlPlane.panel 'GET /panel/users/{user_id}/links · Manage issued links · PM-6'
+      }
+      when 'Open an issued link' {
+        owner -> hashi.controlPlane.panel 'GET /panel/users/{user_id}/subscription · Request the chosen link by its ID'
+        hashi.controlPlane.panel -> owner 'Shows the active link and included nodes. Copy confirms success or selects the URL for manual copying. The owner sends it · PM-6'
+      }
+      when 'The link has been revoked' {
+        hashi.controlPlane.panel -> owner 'Returns to Manage links with an inactive link warning · PM-6'
+      }
+      when 'Change user access' {
+        owner -> hashi.controlPlane.panel 'GET /panel/users/{user_id}/access · Edit access'
+        owner -> hashi.controlPlane.panel 'POST /panel/users/{user_id}/access · Save the public and private node selection · PM-6'
+      }
+      when 'Add a link below the limit' {
+        owner -> hashi.controlPlane.panel 'GET /panel/users/{user_id}/links/new · Add link'
+        owner -> hashi.controlPlane.panel 'POST /panel/users/{user_id}/links/new · Inherit user access or pick a subset of eligible nodes · PM-6'
+      }
+      when 'Narrow an existing link or restore inherited access' {
+        owner -> hashi.controlPlane.panel 'GET /panel/users/{user_id}/links/{link_id}/access · Edit link'
+        owner -> hashi.controlPlane.panel 'POST /panel/users/{user_id}/links/{link_id}/access · Save access for this link · PM-6'
+      }
+      when 'The active link limit is reached' {
+        hashi.controlPlane.panel -> owner 'Blocks new links until the owner revokes a link or raises the limit · PM-6'
+      }
+      when 'Change the limit' {
+        owner -> hashi.controlPlane.panel 'POST /panel/users/{user_id}/link-limit · Set an override in Details or clear it to use the default · PM-6'
+      }
+      when 'Change the default in Settings' {
+        owner -> hashi.controlPlane.panel 'POST /panel/settings/link-limit · Save the limit for users without an override · PM-6'
       }
     }
   }
+
   dynamic view pm4 {
     title 'PM4. Add a node and enable a transport'
     variant sequence
-    owner -> hashi.controlPlane.panel 'Open Add node, supply its details and review each check'
+    owner -> hashi.controlPlane.panel 'GET /panel/nodes/new · Add node'
+    owner -> hashi.controlPlane.panel 'POST /panel/nodes · Check the address and name. Choose Entry or Leaf and public access or a private owner'
     alt {
       when 'A check fails' {
-        hashi.controlPlane.panel -> owner 'Name the failed check and allow correction · PM-7'
+        hashi.controlPlane.panel -> owner 'Names the problem and allows correction. Re-enter any supplied SSH key · PM-7'
       }
-      when 'The node is ready' {
-        hashi.controlPlane.panel -> owner 'Open node details, choose a transport and review the one-sentence effect before apply · PM-7'
+      when 'The owner supplied a key and login succeeded' {
+        hashi.controlPlane.panel -> owner 'Reviews the node and SSH login. Confirmation will pin the host identity · PM-7'
+      }
+      when 'The owner left the key blank' {
+        hashi.controlPlane.panel -> owner 'Marks SSH unchecked. The owner can register a draft and add the key later · PM-7'
+      }
+    }
+    owner -> hashi.controlPlane.panel 'POST /panel/nodes/confirm · After a successful check, confirm the reviewed details'
+    alt {
+      when 'The review expired, details changed or the name or address was taken' {
+        hashi.controlPlane.panel -> owner 'Refuses registration and asks for a fresh check · PM-7'
+      }
+      when 'Registration succeeds' {
+        hashi.controlPlane.panel -> owner 'Registers a draft. The node serves nobody yet · PM-7'
+        owner -> hashi.controlPlane.panel 'GET /panel/nodes/{node_id}/profile · Follow the redirect to the new node · PM-7'
+      }
+    }
+    owner -> hashi.controlPlane.panel 'GET /panel/transports/new · Open Enable transport from the saved profile'
+    alt {
+      when 'No protocol is available for user links' {
+        hashi.controlPlane.panel -> owner 'Explains why the owner cannot enable a listener · PM-7'
+      }
+      when 'The owner selects a node and protocol' {
+        hashi.controlPlane.panel -> owner 'Describes which links qualify, how many and how clients receive the transport · PM-7'
+        owner -> hashi.controlPlane.panel 'POST /panel/transports/new · Submit the port and required settings'
+      }
+    }
+    alt {
+      when 'The transport settings or placement are invalid' {
+        hashi.controlPlane.panel -> owner 'Shows the refusal in the form for correction · PM-7'
+      }
+      when 'The owner enables a valid transport' {
+        hashi.controlPlane.panel -> owner 'Shows the one-sentence effect on configured users and hop partners in Details before Apply · PM-7'
+        owner -> hashi.controlPlane.panel 'POST /panel/nodes/{node_id}/apply · Push the configuration to this host'
+        hashi.controlPlane.panel -> owner 'Reports success, an unverified result, a refusal or a failed apply · PM-7'
       }
     }
   }

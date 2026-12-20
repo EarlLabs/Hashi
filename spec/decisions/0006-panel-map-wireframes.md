@@ -1,8 +1,27 @@
-# Fleet map and panel wireframes
+# 0006 — Drawing the fleet on Overview
 
-**Context.** The owner needs to distinguish an entry listener from an inter-node hop at a glance and repeat the same tasks on a phone.
+**Approved design · 2026-12-20.** Before implementation, the owner approved only the [final clickable prototype](../../docs/design/m49-approved/index.html). The [design record](../../docs/design/m49.md) and [approval notes](../tracker/M49/step-notes.md#current-owner-approval--2026-12-20) identify that version. The sketches below are historical.
 
-**Decision proposed for owner review.** Use server-rendered SVG with Jinja2 and HTMX. Named HTML links and forms offer the same selections and actions. This avoids a graph-library dependency. Use configuration for labels and impact previews. Omit activity and usage counts.
+## Context
+
+The owner needs to distinguish a client listener from an entry-to-leaf hop, inspect either leg and review a change on desktop or phone. The existing nine tabs keep the other panel operations within reach.
+
+## Decision
+
+Jinja2 renders the SVG elements and the ordered **Named nodes and legs** list from the same fleet records. Both use the same selection links. HTMX loads the selected details below the map. A node can also open on its own page and return to the map.
+
+The panel’s own JavaScript positions the nodes, draws the curves and places the transport and port labels for the available width. It handles drag, pan, zoom, fit and reset without changing fleet configuration. This keeps the drawing interactive without adding a graph library or any other dependency.
+
+## Consequences
+
+- The map draws configured hops and every enabled listener, including direct access to private leaves. The list also exposes disabled listeners. Keyboard users can follow named links to the same controls.
+- Node health comes from checks. Grants and eligible link counts come from configuration. The prototype uses sample device reports. The panel shows presence and reported routes as unavailable and displays no live connections or per-user activity.
+- An eligible shared draft hop can change its public leaf or leaf port. Transport replacement depends on M47. **Apply hop** saves the reviewed configuration. The owner applies both nodes separately.
+- The panel maintains its own label placement. [Round 4](../tracker/M49/acceptance-verdict.md) found that on a phone a direct listener label can sit below the leaf address when two lines converge. The label remains identifiable.
+
+## Historical wireframes
+
+These earlier proposals were never approved for implementation. The [final prototype](../../docs/design/m49-approved/index.html) is the reference for navigation, layout and interaction.
 
 **Desktop sketch.** Illustrative configuration only.
 
@@ -19,7 +38,7 @@ Every user on the shared entry hop will exit through Leaf B.
 [Apply] [Cancel]                  Edit controls depend on M47.
 ```
 
-**Phone and accessible list.** Stack the same navigation, selection and detail below one another. Each row opens by touch or keyboard. Keep focus on the selected detail and return it to the originating row on close.
+**Phone and accessible list sketch.**
 
 ```text
 Fleet  | Users | More
@@ -30,12 +49,3 @@ Entry  192.0.2.1
 Leaves and private nodes     ›
 Selected leg / state / actions
 ```
-
-**Task screens**
-
-- Users → Add user → user details → Links → Copy. Show revoke actions, limits when supported by M46, and an expandable Details section.
-- Fleet → Add node → checks → node details → enable transport → effect → Apply.
-- All operations retains overview, nodes, users, hops, transports, keys, routing, reachability, audit, settings and sign-out, including their existing detail actions.
-- Empty fleet offers Add node. A load failure offers retry. Stale selection or uncertain apply outcome returns to current configuration before a fresh preview.
-
-**Consequence.** The owner must review the desktop and phone sketches and explicitly approve them before any panel build. Approval is pending. These sketches introduce no operational endpoints.
