@@ -348,11 +348,11 @@ def test_both_routes_reach_the_auto_group_under_xray(tmp_path) -> None:
     result = xhttp_run(tmp_path, mode="--config-from")
     assert result.returncode == 0, result.stderr
     auto = next(o for o in json.loads(result.stdout)["outbounds"] if o["tag"] == "auto")
+    # The XHTTP route's name carries its kind, so `vpnon xhttp` picks it.
     assert auto["outbounds"] == ["entry-one:443/xhttp", "leaf-two:443"]
 
 
-def test_an_xhttp_route_is_picked_by_its_kind(tmp_path) -> None:
-    """`vpnon xhttp`: the stream type is part of the tag, so it alone picks the route."""
+def test_vpnon_xhttp_pins_the_xhttp_route(tmp_path) -> None:
     result = xhttp_run(tmp_path, "xhttp", mode="--config-from")
     assert result.returncode == 0, result.stderr
     pick = next(o for o in json.loads(result.stdout)["outbounds"] if o["tag"] == "pick")
