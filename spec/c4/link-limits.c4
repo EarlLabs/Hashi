@@ -1,0 +1,74 @@
+views {
+  dynamic view ll1 {
+    title 'L-1. Set the default for everyone who inherits it'
+    variant sequence
+    hashi.controlPlane -> hashi.database 'Migration initializes one default at 15 on new and existing installations, preserving every override and live link · LL-1'
+    owner -> hashi.controlPlane.panel.settingsScreen 'GET /panel/settings'
+    owner -> hashi.controlPlane.panel 'POST /panel/settings/link-limit'
+    alt {
+      when 'The operator session is missing' {
+        hashi.controlPlane.panel -> owner 'Requires sign-in before changing a limit · LL-2'
+      }
+      when 'The form token is missing, invalid or belongs to another session' {
+        hashi.controlPlane.panel -> owner 'Refuses the save and asks the owner to reopen the form · LL-2'
+      }
+      when 'The default is empty or outside the valid integer range' {
+        hashi.controlPlane.panel -> owner 'Requires a whole number from 1 through 2147483647 and retains the saved value · LL-3'
+      }
+      when 'The owner saves a valid default' {
+        hashi.controlPlane.panel -> hashi.database 'Saves the default for the next creation by any inheriting user · LL-4'
+      }
+    }
+  }
+  dynamic view ll2 {
+    title 'L-2. Set or clear one user’s override'
+    variant sequence
+    owner -> hashi.controlPlane.panel.manageLinks 'GET /panel/users/{user_id}/links'
+    owner -> hashi.controlPlane.panel 'POST /panel/users/{user_id}/link-limit'
+    alt {
+      when 'The form does not carry the current session token' {
+        hashi.controlPlane.panel -> owner 'Refuses the edit and asks the owner to reopen the form · LL-2'
+      }
+      when 'The owner saves a number in range' {
+        hashi.controlPlane.panel -> hashi.database 'Stores an explicit override even when equal to today’s default. Future default edits leave it in force · LL-5'
+      }
+      when 'The owner chooses Use the default' {
+        hashi.controlPlane.panel -> hashi.database 'Clears the override. This user follows the current and future defaults · LL-6'
+      }
+      when 'The number is invalid' {
+        hashi.controlPlane.panel -> owner 'Shows the field error and retains the prior setting · LL-3'
+      }
+    }
+    owner -> hashi.controlPlane.api 'PATCH /api/users/{user_id}'
+    hashi.controlPlane.api -> hashi.database 'The existing operator API supports the same numeric override and explicit null to clear · LL-6'
+  }
+  dynamic view ll3 {
+    title 'L-3. Check each new link against the current limit'
+    variant sequence
+    hashi.controlPlane.services -> hashi.database 'For each creation from panel, bot or any other caller, read the current override or stored default and active count together under the user creation lock · LL-7'
+    alt {
+      when 'An inheriting user has no stored default to read' {
+        hashi.controlPlane.services -> hashi.database 'Refuses creation without substituting a limit · LL-7'
+      }
+      when 'Below the limit' {
+        hashi.controlPlane.services -> hashi.database 'Creates one link. Concurrent requests each check the count in turn · LL-7'
+      }
+      when 'At or above the limit' {
+        hashi.controlPlane.services -> hashi.database 'Refuses creation and keeps all live links usable. Creation resumes below the limit · LL-8'
+      }
+    }
+    hashi.controlPlane.panel.usersScreen -> owner 'Users and Manage links show the source, active count and effective limit, marking over-limit only when the count exceeds it · LL-8'
+    hashi.bot -> user 'For the authorized account, link commands report the same current limit as the panel, including the count and limit at refusal from /addlink. The user can immediately remove a link · LL-9'
+  }
+  dynamic view ll4 {
+    title 'L-4. Change limits and restart on the stand'
+    variant sequence
+    owner -> hashi.controlPlane.panel 'Raise the saved default from 5 to 15 for a user holding five active links · LL-4'
+    user -> hashi.bot 'Add the sixth straight away with /addlink · LL-7'
+    owner -> hashi.controlPlane.panel 'Give a second user holding three links an override of 2. See three of two marked over limit · LL-8'
+    hashi.bot -> user 'Refuse the fourth link with limit 2. All three still work · LL-9'
+    owner -> hashi.controlPlane.panel 'Clear the override. The second user inherits 15 and can add a fourth · LL-6'
+    owner -> hashi.controlPlane 'Set the first user’s override to 15, raise the default to 17, then restart the control plane · LL-10'
+    hashi.database -> hashi.controlPlane 'Panel and bot show the first user at 6 / 15 and the second at 4 / 17. All issued links still work · LL-10'
+  }
+}

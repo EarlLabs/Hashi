@@ -11,10 +11,30 @@ HOW: users own many subscriptions, with a configurable active-link limit; each
 
 import datetime
 
-from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Integer, String, UniqueConstraint
-from sqlalchemy.orm import Mapped, mapped_column, relationship
+from sqlalchemy import (
+    CheckConstraint,
+    DateTime,
+    ForeignKey,
+    Integer,
+    String,
+    UniqueConstraint,
+    select,
+)
+from sqlalchemy.orm import Mapped, column_property, mapped_column, relationship
 
 from control.app.models.base import Base, EncryptedText, TimestampMixin, new_id
+
+
+class LinkDefault(Base):
+    """The one stored default used by users with a NULL override."""
+
+    __tablename__ = "link_defaults"
+    __table_args__ = (
+        CheckConstraint("id = 1", name="ck_link_defaults_singleton"),
+        CheckConstraint("link_limit > 0", name="ck_link_defaults_positive"),
+    )
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=False)
+    link_limit: Mapped[int] = mapped_column(Integer)
 
 
 class User(Base, TimestampMixin):
@@ -33,12 +53,12 @@ class User(Base, TimestampMixin):
     # NULL follows the configured default; an override belongs to this person.
     link_limit: Mapped[int | None] = mapped_column(Integer, nullable=True)
 
+    stored_limit = column_property(select(LinkDefault.link_limit).scalar_subquery())
+
     @property
     def effective_link_limit(self) -> int:
-        from control.app.settings import bound_settings
-
         return (self.link_limit if self.link_limit is not None
-                else bound_settings().default_user_link_limit)
+                else self.stored_limit)
 
     # Set when access was withdrawn. A timestamp rather than a delete so the
     # operator can see that a revocation happened and that it completed — and so a

@@ -87,7 +87,6 @@ services:
       HASHI_NODE_SSH_TIMEOUT: ${HASHI_NODE_SSH_TIMEOUT:-}
       HASHI_NODE_CONNECT_TIMEOUT: ${HASHI_NODE_CONNECT_TIMEOUT:-}
       HASHI_SESSION_MAX_AGE: ${HASHI_SESSION_MAX_AGE:-}
-      HASHI_DEFAULT_USER_LINK_LIMIT: ${HASHI_DEFAULT_USER_LINK_LIMIT:-}
       HASHI_AUDIT_RETENTION_DAYS: ${HASHI_AUDIT_RETENTION_DAYS:-}
       # The node health watch's inputs — M43.1. Every one blank-tolerant: unset means the
       # default in control/app/settings.py, and for the two URLs it means "not configured".

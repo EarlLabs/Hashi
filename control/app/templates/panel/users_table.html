@@ -103,7 +103,9 @@
               </span>
             </td>
             <td class="text-muted nowrap">{{ user.added.strftime("%d %b %Y") }}</td>
-            <td class="mono nowrap">{{ user.active_links }} / {{ user.link_limit }}</td>
+            <td class="mono nowrap">{{ user.active_links }} / {{ user.link_limit }}
+              <div>{{ "default" if user.inherits_limit else "override" }}{% if user.active_links > user.link_limit %} · over limit{% endif %}</div>
+            </td>
             {#
               Coverage, not activity: how many of the serving node-transports this
               person holds a credential on. It is a fact about OUR configuration —

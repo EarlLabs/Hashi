@@ -187,6 +187,8 @@ async def create_users(
     serving = await nodes.serving_transports(session)
     created: list[User] = []
     granted_on: set[str] = set()
+    from control.app.services import links
+
     for nickname in wanted:
         user = User(nickname=nickname)
         session.add(user)
@@ -195,6 +197,8 @@ async def create_users(
         # operator believes has access.
         await session.flush()
 
+        await links.check_capacity(session, user)
+        await session.refresh(user, ["stored_limit"])
         subscriptions.issue(session, user)
         await session.flush()
         granted = await grant_on(session, user, serving)

@@ -28,7 +28,7 @@ the owner's approval to start them in sequence.
 5. **M49** — the panel redesign: the fleet as a map.
 6. **M47** — the entry's hop over TCP instead of AmneziaWG.
 7. **M35** — one link, a page with plain and with-rules configs per app.
-8. **M46** — link limits set live in the panel.
+8. **M46** — link limits set live in the panel. Stand acceptance passed on 2026-12-20.
 
 Moving the entry's hop off `leaf-ams` is **not** to be done until the owner asks for it
 (the owner's decision, 2026-12-13).
@@ -225,7 +225,6 @@ One file per milestone since 2026-12-13: open ones in `milestones/`, closed and 
 - → M49 — The panel, redesigned: the fleet as a map, everyday tasks in a few clicks · [M49](milestones/M49.md)
 - → M48 — The panel opens from anywhere, but only on the owner's own devices (mTLS) · [M48](milestones/M48.md)
 - → M47 — The entry leaves the country over TCP, not AmneziaWG · [M47](milestones/M47.md)
-- → M46 — The link limit is set in the panel, for everyone or for one user, and applies at once · [M46](milestones/M46.md)
 - → M45 — XHTTP becomes the Russian entry's one way in, on 443 · [M45](milestones/M45.md)
 - → M35 — Russian destinations bypass the tunnel on the user's device, by rules the subscription delivers · [M35](milestones/M35.md)
 
@@ -255,6 +254,7 @@ One file per milestone since 2026-12-13: open ones in `milestones/`, closed and 
 - ✅ M26 — "Everything is deployed by one script" is not what ships · [M26](milestones/done/M26.md)
 - ✅ M29 — One word for the person who uses this, and the product already picked a different one than the code did · [M29](milestones/done/M29.md)
 - ✅ M28 — The control plane must be restorable on a machine it has never run on · [M28](milestones/done/M28.md)
+- ✅ M46 — The link limit is set in the panel, for everyone or for one user, and applies at once · verified 2026-12-20 · [M46](milestones/done/M46.md)
 - ✅ M44 — A node for one user, reachable directly and through the entry · verified 2026-12-20 · [M44](milestones/done/M44.md)
 - ✅ M43 — The owner hears about a dead node from Telegram, not from a user · verified 2026-12-20 · [M43](milestones/done/M43.md)
 - ✅ M42 — Approved Telegram users manage their own links · [M42](milestones/done/M42.md)

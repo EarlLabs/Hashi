@@ -72,9 +72,9 @@ ssh -L PORT:127.0.0.1:PORT USER@SERVER
   нодах сразу и сами. Вернуть доступ — добавить под **новым** именем (старое
   занято, панель откажет) и выдать новую ссылку.
 - **Несколько устройств:** **Users → manage links**. У пользователя по умолчанию
-  до 5 активных ссылок, каждая со своими ключами и адресом в туннеле. Здесь можно
+  до 15 активных ссылок, каждая со своими ключами и адресом в туннеле. Здесь можно
   добавить ссылку, отозвать одну или изменить лимит пользователя. Пустой лимит
-  использует `HASHI_DEFAULT_USER_LINK_LIMIT` (по умолчанию `5`).
+  следует текущему значению в **Settings → Default links per user**.
 
 ### Где смотреть
 
@@ -1194,10 +1194,8 @@ entry↔leaf tunnel would route straight past the entry the topology exists to h
 
 **One user can own several independent links.** Adding a user creates their first
 link. **Users → manage links** adds a labelled link for another device, shows each
-link on demand, revokes one link, and sets a per-user limit. The default is **5 active
-links**, configured with `HASHI_DEFAULT_USER_LINK_LIMIT`; a blank per-user override
-follows that setting. Revoked links do not count toward the limit. Lowering a user's
-limit below their active-link count is refused; lowering the global default keeps
+link on demand, revokes one link, and sets a per-user limit. The initial default is **15 active links**. Change it in **Settings → Default links per user**.
+A blank per-user override follows that saved setting. Revoked links do not count toward the limit. Lowering either limit keeps
 existing links working and prevents further additions until there is room.
 
 Each link gets separate credentials on every serving transport and its own address
@@ -1913,8 +1911,8 @@ messages cannot act. Owner authority comes from `HASHI_TELEGRAM_OWNER_ID`.
 | `/addlink phone` | Add a labelled independent link and push it to the nodes |
 | `/removelink <link-id>` | Revoke that link; sibling links keep working |
 
-The configured default is five active links, with the same per-user override as
-the panel. Removing a link frees a slot. Personal link changes are limited to six
+The bot uses the saved panel default (initially 15 active links) and any
+explicit per-user override. Removing a link frees a slot. Personal link changes are limited to six
 per minute per User in the running bot process; restarting the bot resets this
 short cooldown. Link URLs are credentials: keep them private. A failed node push
 is reported without exposing node diagnostics to a regular user.

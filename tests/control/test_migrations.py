@@ -105,7 +105,8 @@ async def test_upgrade_head_succeeds_from_an_empty_database(empty_database) -> N
     )
 
 
-async def test_independent_links_keep_existing_tokens_credentials_and_addresses(empty_database):
+async def test_ll_1_upgrade_preserves_existing_links_and_credentials(empty_database):
+    """LL-1: upgrades seed the default while preserving existing link data."""
     assert run_alembic("upgrade", "0011").returncode == 0
     engine = create_async_engine(DATABASE_URL)
     async with engine.begin() as connection:
@@ -125,10 +126,17 @@ async def test_independent_links_keep_existing_tokens_credentials_and_addresses(
             "'encrypted-address', 'address-digest')",
         ]:
             await connection.execute(text(statement))
+    assert run_alembic("upgrade", "0018").returncode == 0
+    async with engine.begin() as connection:
+        await connection.execute(text(
+            "INSERT INTO users (id, nickname, link_limit) VALUES ('v', 'override', 15)"
+        ))
     result = run_alembic("upgrade", "head")
     assert result.returncode == 0, result.stderr
     async with engine.connect() as connection:
-        assert await connection.scalar(text("SELECT version_num FROM alembic_version")) == "0018"
+        assert await connection.scalar(text("SELECT version_num FROM alembic_version")) == "0019"
+        assert await connection.scalar(text("SELECT link_limit FROM link_defaults")) == 15
+        assert await connection.scalar(text("SELECT link_limit FROM users WHERE id = 'v'")) == 15
         binding = (await connection.execute(text(
             "SELECT dedicated, bound_hop_id FROM node_transports WHERE id = 't'"
         ))).one()

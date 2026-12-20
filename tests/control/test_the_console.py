@@ -5146,24 +5146,16 @@ async def test_no_console_surface_shows_a_settings_secret_in_any_form(
                 )
 
 
-async def test_nothing_on_the_settings_screen_offers_to_save_anything(
+async def test_only_the_stored_default_on_the_settings_screen_offers_a_form(
     client, settings
 ) -> None:
-    """M10's second "done when": nothing here claims to save a value the process would
-    not then use.
-
-    The design's Panel form is dropped WHOLE rather than drawn and refused — a form
-    that saves a value the process only reads from the environment at boot is a lie
-    told in a text field, and drawing the boxes and refusing the save is the same lie
-    with a worse message. So the assertion is about markup that does not exist rather
-    than about a refusal that does.
-
-    Read as the FRAGMENT, because the console shell carries one form on every screen —
-    the sidebar's log-out button — and that form is not this screen's.
-    """
+    """Boot configuration remains read-only beside the stored default."""
     fragment = (
         await client.get("/panel/settings", headers={"HX-Request": "true"})
     ).text
+    assert fragment.count("<form") == 1
+    assert 'hx-post="/panel/settings/link-limit"' in fragment
+    fragment = re.sub(r"<form\b.*?</form>", "", fragment, flags=re.S)
     reads = _reading(fragment).lower()
 
     for markup in ("<form", "<input", "<textarea", "<select", "hx-post", "hx-put"):

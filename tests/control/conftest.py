@@ -124,6 +124,8 @@ async def clean_database() -> None:
         # next run fail on a stale constraint instead of on its own behaviour.
         await connection.run_sync(Base.metadata.drop_all)
         await connection.run_sync(Base.metadata.create_all)
+        await connection.execute(Base.metadata.tables["link_defaults"].insert(),
+                                 {"id": 1, "link_limit": 15})
     await engine.dispose()
 
 

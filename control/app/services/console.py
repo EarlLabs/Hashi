@@ -486,6 +486,7 @@ class UserRow:
     transports_serving: int
     active_links: int
     link_limit: int
+    inherits_limit: bool = True
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -2547,6 +2548,7 @@ async def user_rows(session: AsyncSession) -> list[UserRow]:
                 transports_serving=len(serving_ids),
                 active_links=sum(link.is_active for link in user.subscriptions),
                 link_limit=user.effective_link_limit,
+                inherits_limit=user.link_limit is None,
             )
         )
     return result
@@ -3950,13 +3952,8 @@ SETTING_CONFIGURED = "configured"
 # with rather than about a particular file, because how the container is started is
 # not something this code knows.
 SETTINGS_READ_AT_BOOT = (
-    "Nothing here can be edited, and nothing on this screen is stored in the "
-    "database. Each value is read from the environment variable beside it when this "
-    "control plane starts, so a change means setting that variable in the environment "
-    "this process is actually handed — and a value still at its default is usually one "
-    "nothing passes in yet, so it has to be added there rather than edited somewhere "
-    "the process never reads. Then restart this control plane; until it restarts, what "
-    "is printed here is what the running process is using."
+    "The values in this table are read at startup. Change the environment variable "
+    "beside a value and restart this control plane to apply it."
 )
 
 # The footnote under the table, stating the rule the screen keeps in every secret cell
@@ -4083,7 +4080,7 @@ def _how_often(seconds: int) -> str:
     return f"every {seconds} seconds"
 
 
-def settings_rows(settings: Settings) -> list[SettingRow]:
+def settings_rows(settings: Settings, default_limit: int | None = None) -> list[SettingRow]:
     """Everything the Settings screen states, read off the live configuration object.
 
     ``settings`` is the object the application was built with
@@ -4101,14 +4098,15 @@ def settings_rows(settings: Settings) -> list[SettingRow]:
     that enforces it — a retention figure with no sweep behind it would be the same
     lie in a different field. It is still a statement and not a field.
     """
-    return [
+    stored = [] if default_limit is None else [
         SettingRow(
             label="default links per user",
-            value=str(settings.default_user_link_limit),
-            variables=("HASHI_DEFAULT_USER_LINK_LIMIT",),
-            note=("Maximum active links for a user without an override. "
-                  "Each link has its own credentials."),
-        ),
+            value=str(default_limit),
+            variables=(),
+            note="Maximum active links for a user without an override.",
+        )
+    ]
+    return stored + [
         SettingRow(
             label="subscription base URL",
             value=settings.public_base_url,

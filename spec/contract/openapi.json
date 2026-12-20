@@ -224,6 +224,22 @@
         "title": "Body_routing_switch_source_panel_routing_sources__source_id__switch_post",
         "type": "object"
       },
+      "Body_save_default_link_limit_panel_settings_link_limit_post": {
+        "properties": {
+          "csrf_token": {
+            "default": "",
+            "title": "Csrf Token",
+            "type": "string"
+          },
+          "link_limit": {
+            "default": "",
+            "title": "Link Limit",
+            "type": "string"
+          }
+        },
+        "title": "Body_save_default_link_limit_panel_settings_link_limit_post",
+        "type": "object"
+      },
       "Body_set_node_direct_panel_nodes__node_id__direct_post": {
         "properties": {
           "on": {
@@ -280,6 +296,11 @@
       },
       "Body_set_user_link_limit_panel_users__user_id__link_limit_post": {
         "properties": {
+          "csrf_token": {
+            "default": "",
+            "title": "Csrf Token",
+            "type": "string"
+          },
           "link_limit": {
             "default": "",
             "title": "Link Limit",
@@ -4403,7 +4424,7 @@
     },
     "/panel/settings": {
       "get": {
-        "description": "Settings \u2014 what this control plane is running with, and where each value changes.\n\nREAD-ONLY, and there is no POST beside it. ``docs/decisions.md`` (2026-09-11): the\ndesign's Panel form is dropped whole rather than drawn and refused, because a form\nthat saves a value the process only reads from the environment at boot is a lie\ntold in a text field, and the narrower reading \u2014 draw it, refuse the save \u2014 is the\nsame lie with a worse error message.\n\nIt renders ``request.app.state.settings``: the live object this application was\nbuilt with, never ``os.environ`` and never a file. That is what makes the screen\ntrue of the process the operator is signed into rather than of an env file that\nmay have been edited since boot \u2014 and it is what stops the screen going stale,\nsince there is no second copy of a value here to drift from the one in use.\n\nThe SECOND console screen with no session dependency (the Transports screen was\nthe first, and M9.3's note calling it \"the only\" one is superseded here). Nothing\non it is a fact about the fleet, so there is no query to make; it is on ``router``,\nso it is still operator-only. A later step wanting a fleet fact on this screen adds\nthe session back \u2014 and at that point *\"does it move when a user connects?\"*\napplies to whatever it wants to put here.\n\nNo self-swapping fragment and no ``-changed`` trigger, for the Transports screen's\nreason: nothing this panel can do changes what this process was started with, so a\n``/panel/settings/table`` URL would exist only to be listed.",
+        "description": "Show the stored link default alongside the running process configuration.",
         "operationId": "settings_screen_panel_settings_get",
         "responses": {
           "200": {
@@ -4418,6 +4439,43 @@
           }
         },
         "summary": "Settings Screen"
+      }
+    },
+    "/panel/settings/link-limit": {
+      "post": {
+        "operationId": "save_default_link_limit_panel_settings_link_limit_post",
+        "requestBody": {
+          "content": {
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_save_default_link_limit_panel_settings_link_limit_post"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Save Default Link Limit"
       }
     },
     "/panel/transports": {
