@@ -1,0 +1,81 @@
+views {
+  dynamic view mt1 {
+    title 'MT-1. Choose whether to open the public panel'
+    variant sequence
+    owner -> hashi.caddy 'Configure a separate panel hostname and private CA paths · MT-1'
+    alt {
+      when 'Public panel disabled (default)' {
+        hashi.caddy -> owner 'Panel remains reachable through the management tunnel or loopback SSH forward with the existing password · MT-1'
+      }
+      when 'Names collide or trust material is unsafe or missing' {
+        hashi.caddy -> owner 'Refuse activation and retain the working configuration · MT-2'
+      }
+      when 'Public panel enabled' {
+        hashi.caddy -> owner 'Disable TLS session tickets across this Caddy instance. Keep both private entry paths including IP access without a device certificate · MT-1'
+      }
+    }
+  }
+  dynamic view mt2 {
+    title 'MT-2. Open the public panel or refresh a subscription'
+    variant sequence
+    alt {
+      when 'Panel hostname, active set empty or certificate missing, expired, wrong issuer or revoked' {
+        hashi.caddy -> owner 'Abort TLS before HTTP. The application receives zero requests · MT-3'
+      }
+      when 'Panel hostname, active device signed by the dedicated issuer' {
+        hashi.caddy -> hashi.controlPlane.panel 'Forward to the existing password login · MT-4'
+        hashi.controlPlane.panel -> owner 'Require the existing authenticated session to change a setting · MT-4'
+      }
+      when 'Subscription hostname' {
+        user -> hashi.caddy 'Open a fresh TLS connection to sub.hashi.win without a certificate request or session resumption while the public panel is enabled · MT-5'
+        hashi.caddy -> hashi.controlPlane.delivery 'GET /sub/{token}'
+        hashi.controlPlane.delivery -> user 'Return the existing subscription without advertising the panel hostname · MT-5'
+      }
+      when 'Subscription connection requests panel content or changes HTTP authority' {
+        hashi.caddy -> user 'Deny access before the panel. Keep access logs off for every host and error path · MT-6'
+      }
+    }
+  }
+  dynamic view mt3 {
+    title 'MT-3. Give a device access and withdraw it'
+    variant sequence
+    owner -> hashi.deviceIssuer 'Issue one identity per device. Keep the dedicated CA private key on this host alone · MT-7'
+    hashi.deviceIssuer -> owner 'Create a password-protected .p12 for the owner to transfer by authenticated tunnel or SSH and import on the device · MT-7'
+    owner -> hashi.deviceIssuer 'List identities and select the lost device · MT-8'
+    hashi.deviceIssuer -> hashi.caddy 'Remove its leaf from the active set and reload without restarting · MT-8'
+    alt {
+      when 'Reload succeeds' {
+        hashi.caddy -> owner 'Reject subsequent connections from that device immediately. Existing connections can finish. Other active devices still connect · MT-8'
+      }
+      when 'Reload fails' {
+        hashi.deviceIssuer -> owner 'Keep the pending change for recovery until the running and saved policies confirm the new device set · MT-8'
+      }
+    }
+  }
+  dynamic view mt4 {
+    title 'MT-4. Disposable stand checks both public listeners'
+    variant sequence
+    alt {
+      when 'Existing deployment' {
+        owner -> hashi.caddy 'Connect directly on 443 with disposable device identities · MT-9'
+      }
+      when 'M45 shared deployment' {
+        owner -> hashi.shared443 'Connect on the same public port · MT-9'
+        hashi.shared443 -> hashi.caddy 'Pass non-Xray TLS through unchanged so Caddy authenticates the original device · MT-9'
+      }
+    }
+    hashi.caddy -> owner 'In each layout verify valid login page and handshake rejection for missing or revoked identity with zero upstream requests · MT-9'
+    owner -> hashi.controlPlane.panel 'Log in, change a link limit and read it back. Check private access at both addresses and continued access after a stale hostname is refused · MT-9'
+    user -> hashi.caddy 'Compare the same certificate-free subscription before activation, after activation and after revocation in both layouts · MT-9'
+  }
+  dynamic view mt5 {
+    title 'MT-5. Owner field acceptance on Mac and iPhone'
+    description 'Reserved to the owner on real devices and an ordinary network.'
+    variant sequence
+    owner -> hashi.deviceIssuer 'Follow the owner guide to issue and install separate Mac and iPhone identities · MT-7'
+    owner -> hashi.controlPlane.panel 'Through public mTLS on mobile data, log in and change a user link limit · MT-4'
+    hashi.caddy -> user 'A friend opening the panel sees a connection error · MT-3'
+    owner -> hashi.deviceIssuer 'From the Mac revoke the iPhone. Confirm the phone loses access and the Mac keeps it · MT-8'
+    user -> hashi.caddy 'Refresh the same subscription throughout · MT-5'
+  }
+}

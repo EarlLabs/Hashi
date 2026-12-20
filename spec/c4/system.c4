@@ -111,6 +111,14 @@ model {
       metadata { path 'control/app/models' }
     }
 
+    deviceIssuer = component 'Device certificate tools on the panel host' {
+      metadata { path 'deploy/caddy/panel_devices.py' }
+    }
+
+    shared443 = component 'M45 Xray listener on public 443' {
+      metadata { path 'edge/transports' }
+    }
+
     caddy = container 'Caddy' {
       description 'TLS in front of the control plane; access logging discarded'
       metadata { path 'deploy/caddy' }

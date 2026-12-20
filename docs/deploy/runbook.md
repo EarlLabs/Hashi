@@ -392,6 +392,8 @@ an operator re-running a command has no reason to open.
 
 ## Reaching the panel
 
+For Safari access outside the management tunnel, follow the [owner’s device certificate guide](device-certificates.md).
+
 **The console is not on your public hostname.** As of M7 Caddy serves two sites out of
 one container:
 
