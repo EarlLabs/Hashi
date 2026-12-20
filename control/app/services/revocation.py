@@ -19,7 +19,7 @@ from dataclasses import dataclass, field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from control.app.models import AuditAction, Node, Subscription
+from control.app.models import AuditAction, Node, PendingWithdrawal, Subscription
 from control.app.services import apply, audit, users
 from control.app.services.apply import NotUpdated
 
@@ -47,6 +47,9 @@ _WHY_NOT_UPDATED: dict[NotUpdated, str] = {
     NotUpdated.REFUSED: (
         "{node} could not be given a configuration: it was refused before anything was "
         "pushed, and retrying will not change that — apply it from {where} to read why"
+    ),
+    NotUpdated.UNCONFIRMED: (
+        "{node} received its configuration but serving could not be verified — retry from {where}"
     ),
     NotUpdated.NOT_SERVING: (
         "{node} was reached and its configuration WAS replaced on it, but it did not come "
@@ -203,7 +206,7 @@ class RevocationOutcome:
         output, which is known to quote that node's private key, and this sentence has no
         safe place for it. The name is the only text in it the operator did not read here.
         """
-        if not self.withdrew:
+        if not self.withdrew and not (self.nodes_updated or self.nodes_failed):
             # Said before ``complete`` is consulted, because ``complete`` is TRUE here:
             # nothing was affected, so nothing failed. M23.
             return ALREADY_WITHDRAWN.format(where=apply.WHERE_TO_RETRY)
@@ -212,6 +215,11 @@ class RevocationOutcome:
             if self.unconfirmed_prior_links else ""
         )
         if self.complete:
+            if not self.withdrew:
+                return (
+                    f"Access was already withdrawn. Retried {len(self.nodes_updated)} "
+                    "node(s) with pending configuration withdrawals." + prior
+                )
             if prior:
                 return (
                     "remaining access withdrawn in the database; "
@@ -286,14 +294,31 @@ async def revoke_user(session: AsyncSession, *, user_id: str) -> RevocationOutco
     return await push_withdrawal(session, affected, outcome)
 
 
-async def push_withdrawal(session: AsyncSession, affected: list, outcome: RevocationOutcome):
-    """Apply the nodes affected by a committed user or link withdrawal."""
-    if not affected:
-        # A user who held no credentials — never granted, or already revoked.
-        # Complete by definition, and worth returning as such rather than as an error.
+async def push_withdrawal(
+    session: AsyncSession, affected: list, outcome: RevocationOutcome, *, link_id: str | None = None
+):
+    """Push both current credential locations and ownership withdrawals awaiting full apply."""
+    pending = select(PendingWithdrawal.node_id).join(Subscription).where(
+        Subscription.user_id == outcome.user_id
+    )
+    if link_id is not None:
+        pending = pending.where(PendingWithdrawal.subscription_id == link_id)
+    pending = pending.distinct()
+    outstanding = list(await session.scalars(pending))
+    node_ids = [row.node_id for row in affected] + outstanding
+    if not node_ids:
         return outcome
 
-    results = await apply.apply_many(session, affected)
+    results = await apply.apply_nodes(session, node_ids)
+    # A full push may return with unmeasured services. Only confirmed configuration
+    # replacement clears the pending rows, including on an operator's later apply.
+    remaining = await session.scalars(pending) if outstanding else ()
+    for node_id in remaining:
+        if node_id in results and results[node_id] is None:
+            results[node_id] = apply.NodeNotUpdated(
+                reason="The host configuration withdrawal could not be confirmed.",
+                why=NotUpdated.UNCONFIRMED,
+            )
     for node_id, failure in results.items():
         if failure is None:
             outcome.nodes_updated.append(node_id)

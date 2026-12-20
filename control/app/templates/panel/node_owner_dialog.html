@@ -1,0 +1,44 @@
+{#
+  Who receives a node: everyone (the fleet's ordinary node) or one user (a private node).
+  The consequence is said where it is decided: a private node leaves every other link now
+  and stops accepting everyone else at the next apply.
+#}
+<div class="dialog-backdrop">
+  <div class="dialog blueprint" role="dialog" aria-modal="true" aria-labelledby="node-owner-title">
+    <div class="dialog-title" id="node-owner-title">Who gets {{ node.name }}</div>
+    <form class="dialog-form" hx-post="/panel/nodes/{{ node.id }}/owner"
+          hx-target="#dialog-slot" hx-swap="innerHTML">
+      <div class="field">
+        <label for="node-owner">receives this node</label>
+        <select class="input" id="node-owner" name="owner" required
+                aria-describedby="node-owner-hint{% if error %} node-owner-error{% endif %}"
+                {% if error %}aria-invalid="true"{% endif %}>
+          {% if revoked_owner %}
+          <option value="" selected disabled>only {{ revoked_owner.nickname }} (revoked) — choose a replacement</option>
+          {% endif %}
+          <option value="everyone"{% if not node.owner_user_id %} selected{% endif %}>everyone</option>
+          {% for user in users %}
+          <option value="{{ user.id }}"{% if node.owner_user_id == user.id %} selected{% endif %}>only {{ user.nickname }}</option>
+          {% endfor %}
+        </select>
+        <div class="field-hint" id="node-owner-hint">
+          Choose everyone to give this serving node to all active users. It can be a shared exit.
+          Choose one user to give the serving node only to that user's active links.
+          A shared exit cannot be assigned to one user while the hop exists.
+          {% if revoked_owner %}The assigned user is revoked, so nobody receives this node.{% endif %}
+        </div>
+        {% if error %}<div class="field-error" id="node-owner-error" role="alert">{{ error }}</div>{% endif %}
+      </div>
+      <div class="dialog-body">
+        Changing it changes the links at once and the host at the next apply of
+        {{ node.name }}. Give a new node its user before the first apply and nobody else
+        ever holds it.
+      </div>
+      <div class="dialog-actions">
+        <button class="btn btn-secondary" type="button" data-close-dialog>cancel</button>
+        <button class="btn btn-primary" type="submit"{% if revoked_owner %} disabled{% endif %}>save</button>
+      </div>
+    </form>
+    {% include "panel/corners.html" %}
+  </div>
+</div>

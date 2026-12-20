@@ -81,6 +81,9 @@ class AuditAction(enum.StrEnum):
     # fingerprint, not whether it replaced one, because a credential for every host in the
     # fleet has no safe shape in a durable record.
     NODE_SSH_KEY_SET = "node-ssh-key-set"
+    # A node given to one user or back to everyone. Labels: the node name, then the
+    # user's nickname or the word "everyone".
+    NODE_OWNER_SET = "node-owner-set"
     # M36. The node record pointed at the host that replaced its old one: SSH host,
     # account and port, optionally its address, and the host-key pin replaced. Recorded
     # by the node's NAME only — the new host and the new address are both addresses, and

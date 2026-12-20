@@ -1,0 +1,5 @@
+# M44 — spec deviations
+
+## M44.1
+
+No behavior changed against the approved scenarios. The pre-existing ownership migration numbered 0014 on the feature branch becomes 0017 after M43. ADR 0004 records the decision to preserve a dedicated route upon publication.

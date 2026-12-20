@@ -356,6 +356,23 @@ async def test_an_add_no_node_is_serving_says_the_link_resolves_to_nothing(
     assert "no node is serving" in reply, reply
 
 
+async def test_pn_1_pn_3_bot_add_with_only_another_users_serving_node(
+    client, session, settings, api, telegram, reality_params, hosts_down
+) -> None:
+    """PN-1, PN-3: The owner learns why a new link is empty on a private-only fleet."""
+    owner = await a_user_no_node_was_told_about(session, "anna")
+    node = await a_node_with_a_transport(
+        client, reality_params, name="private", address=ENTRY_ADDRESS
+    )
+    await nodes.set_owner(session, node_id=node, owner_user_id=owner)
+    assert (await client.post(f"/api/nodes/{node}/apply")).status_code == 200
+
+    await the_bot_gets(session, api, settings, an_update("/adduser boris"))
+    reply = telegram.texts[-1]
+    assert len(links_in(reply, settings.public_base_url)) == 1
+    assert "no node is serving these users" in reply
+
+
 # --- refusals, and everything that is not an add ---------------------------------------
 
 

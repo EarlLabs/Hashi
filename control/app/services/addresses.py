@@ -462,23 +462,22 @@ def edge_credential(
     return EdgeCredential(subject=credential.subject, secrets=secrets)
 
 
-async def fleet_size(session: AsyncSession, *, extra: int = 0) -> int:
+async def fleet_size(session: AsyncSession, *, extra: int = 0, owner_id: str | None = None) -> int:
     """How many active links every serving pool must hold, plus proposed additions.
 
     Count links even before they have credentials on a node: applying or enabling
     that node grants every active link. A revoked user contributes no links.
     """
-    return (
-        await session.execute(
-            select(func.count()).select_from(Subscription).join(User).where(
-                User.revoked_at.is_(None), Subscription.revoked_at.is_(None)
-            )
-        )
-    ).scalar_one() + extra
+    query = select(func.count()).select_from(Subscription).join(User).where(
+        User.revoked_at.is_(None), Subscription.revoked_at.is_(None)
+    )
+    if owner_id is not None:
+        query = query.where(User.id == owner_id)
+    return (await session.execute(query)).scalar_one() + extra
 
 
 async def shortfalls_among(
-    session: AsyncSession, rows: list[NodeTransport], *, extra: int = 0
+    session: AsyncSession, rows: list[NodeTransport], *, extra: int = 0, user_id: str | None = None
 ) -> list[Shortfall]:
     """Which of THESE rows cannot hold everybody they would have to — M17.2.
 
@@ -498,7 +497,7 @@ async def shortfalls_among(
     is not allowed to have. ``serving_transports`` already filters the same way, so this
     is not a change to what ``shortfalls`` answers.
     """
-    people = await fleet_size(session, extra=extra)
+    public_size = await fleet_size(session, extra=extra)
 
     short: list[Shortfall] = []
     for row in rows:
@@ -506,10 +505,16 @@ async def shortfalls_among(
             continue
         if spec_for(row.transport_name) is None:
             continue
+        node = await session.get(Node, row.node_id)
+        people = public_size
+        if node and node.owner_user_id:
+            people = await fleet_size(
+                session, owner_id=node.owner_user_id,
+                extra=extra if node.owner_user_id == user_id else 0,
+            )
         size = row.pool_size or 1
         if size >= people:
             continue
-        node = await session.get(Node, row.node_id)
         short.append(
             Shortfall(
                 row=row.id,
@@ -523,7 +528,9 @@ async def shortfalls_among(
     return short
 
 
-async def shortfalls(session: AsyncSession, *, extra: int = 0) -> list[Shortfall]:
+async def shortfalls(
+    session: AsyncSession, *, extra: int = 0, user_id: str | None = None
+) -> list[Shortfall]:
     """Every serving pool whose size is below the users it would have to hold.
 
     ``extra`` is how many people are about to be added — one, for a user being
@@ -539,7 +546,7 @@ async def shortfalls(session: AsyncSession, *, extra: int = 0) -> list[Shortfall
     from control.app.services import nodes  # noqa: PLC0415
 
     return await shortfalls_among(
-        session, await nodes.serving_transports(session), extra=extra
+        session, await nodes.serving_transports(session), extra=extra, user_id=user_id
     )
 
 

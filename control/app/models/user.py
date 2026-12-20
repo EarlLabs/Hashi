@@ -111,6 +111,19 @@ class Subscription(Base, TimestampMixin):
         return self.revoked_at is None and self.user.revoked_at is None
 
 
+class PendingWithdrawal(Base):
+    """A link whose former credentials may still be configured on this node."""
+
+    __tablename__ = "pending_withdrawals"
+
+    subscription_id: Mapped[str] = mapped_column(
+        ForeignKey("subscriptions.id", ondelete="CASCADE"), primary_key=True
+    )
+    node_id: Mapped[str] = mapped_column(
+        ForeignKey("nodes.id", ondelete="CASCADE"), primary_key=True
+    )
+
+
 class Credential(Base, TimestampMixin):
     """One link's material for one node × one transport."""
 

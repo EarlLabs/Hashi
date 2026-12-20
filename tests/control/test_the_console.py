@@ -5344,6 +5344,7 @@ EVENT_SENTENCES = {
     AuditAction.USER_ADDED: f"user {TRAIL_NODE} added",
     AuditAction.USER_REVOKED: f"user {TRAIL_NODE} revoked — all links are dead",
     AuditAction.NODE_ADDED: f"node {TRAIL_NODE} added",
+    AuditAction.NODE_OWNER_SET: f"{TRAIL_NODE} given to {TRAIL_TRANSPORT}",
     AuditAction.NODE_STATE_CHANGED: f"{TRAIL_NODE} is now {TRAIL_TRANSPORT}",
     AuditAction.NODE_APPLIED: f"config applied to {TRAIL_NODE}",
     AuditAction.NODE_RESOLVER_SET: f"resolver set for {TRAIL_NODE}",

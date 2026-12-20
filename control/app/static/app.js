@@ -246,6 +246,9 @@
   // ONLY — the server filters the submitted fields to the chosen transport's own
   // list, so a browser with this script dead still establishes the right hop.
   document.body.addEventListener("change", (event) => {
+    if (event.target.matches("#node-owner")) {
+      event.target.form.querySelector('[type="submit"]').disabled = !event.target.value;
+    }
     const select = event.target.closest("[data-transport-select]");
     if (!select) return;
     const form = select.closest("form");

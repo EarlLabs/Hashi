@@ -89,7 +89,7 @@ async def create_link(
         raise Conflict(
             f"this user has reached their limit of {user.effective_link_limit} active links"
         )
-    short = await addresses.shortfalls(session, extra=1)
+    short = await addresses.shortfalls(session, extra=1, user_id=user_id)
     if short:
         raise Conflict(addresses.too_small(short))
     serving = await nodes.serving_transports(session)
@@ -124,5 +124,6 @@ async def revoke_link(session: AsyncSession, user_id: str, link_id: str):
         audit.record(session, AuditAction.LINK_REVOKED, first_label=user.nickname)
     await session.commit()
     return await revocation.push_withdrawal(
-        session, affected, revocation.RevocationOutcome(user_id=user_id, withdrew=withdrew)
+        session, affected, revocation.RevocationOutcome(user_id=user_id, withdrew=withdrew),
+        link_id=link_id,
     )

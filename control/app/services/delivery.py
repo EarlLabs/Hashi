@@ -383,6 +383,57 @@ async def artifacts_for_node(
     return artifacts
 
 
+async def has_published_directory(connection: NodeConnection) -> bool:
+    """Distinguish a missing publication tree from an inaccessible one."""
+    root = delivery.NODE_ROOT
+    result = await connection.run(f"""set -eu
+[ -x "$(dirname {root})" ]
+if [ -d {root} ]; then
+    [ -x {root} ]
+    for dir in {delivery.DELIVERY_DIR} {delivery.INCOMING_DIR} {delivery.REPLACED_DIR}; do
+        if [ -d "$dir" ]; then echo present; exit 0; fi
+    done
+fi
+echo absent""")
+    if result.stdout.strip() not in ("absent", "present"):
+        raise DomainError("Could not verify the delivery directory.")
+    return result.stdout.strip() == "present"
+
+
+async def owner_artifact_hashes(session: AsyncSession, node: Node, owner_id: str) -> list[str]:
+    """Only hashes of allowed filenames travel to the host, never a new fetch credential."""
+    tokens = await session.scalars(select(Subscription.token).where(
+        Subscription.user_id == owner_id, Subscription.revoked_at.is_(None)
+    ))
+    return [
+        hashlib.sha256((artifact_name(node.id, token) + suffix).encode()).hexdigest()
+        for token in tokens for suffix in delivery.ARTIFACT_EXTENSION.values()
+    ]
+
+
+async def prune_published(connection: NodeConnection, keep: list[str]) -> None:
+    """Unlink disallowed snapshots without replacing the listener's bind-mounted directory."""
+    manifest = f"{delivery.DELIVERY_DIR}.keep"
+    await connection.write_file(manifest, "\n".join(keep) + "\n", mode=0o600)
+    # Check every regular file, including material left by an interrupted directory swap.
+    # Suppress filesystem diagnostics: a filename is a fetch credential.
+    command = f"""set -eu
+exec 2>/dev/null
+trap 'rm -f {manifest}' EXIT
+[ -x {delivery.NODE_ROOT} ]
+for dir in {delivery.DELIVERY_DIR} {delivery.INCOMING_DIR} {delivery.REPLACED_DIR}; do
+    [ -d "$dir" ] || continue
+    find "$dir" -type f -exec sh -ec '
+        for file do
+            digest=$(printf %s "${{file##*/}}" | sha256sum)
+            if grep -Fxq "${{digest%% *}}" {manifest}; then continue; else [ "$?" -eq 1 ]; fi
+            rm -f -- "$file"
+        done
+    ' sh {{}} +
+done"""
+    await connection.run(command)
+
+
 @dataclass(frozen=True)
 class DeliveryCertificate:
     """The certificate every delivery host is served under, as this control plane holds it.

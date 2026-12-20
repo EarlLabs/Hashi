@@ -35,7 +35,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from control.app.errors import Conflict, DomainError, NotFound
-from control.app.models import AuditAction, Credential, NodeTransport, Subscription, User
+from control.app.models import AuditAction, Credential, Node, NodeTransport, Subscription, User
 from control.app.services import addresses, audit, keymaterial, nodes, subscriptions
 from edge.registry import KeyScope, discover
 
@@ -295,8 +295,17 @@ async def grant_link_on(
     )
     held = set(existing.scalars())
 
+    # The caller holds the user lock, so ownership cannot change during this grant.
+    owners = dict((await session.execute(
+        select(Node.id, Node.owner_user_id)
+        .where(Node.id.in_({row.node_id for row in rows}))
+    )).all())
+
     for node_transport in rows:
         if node_transport.id in held:
+            continue
+
+        if owners[node_transport.node_id] not in (None, user.id):
             continue
 
         meta = installed.get(node_transport.transport_name)
@@ -446,6 +455,7 @@ async def revoke(session: AsyncSession, *, user_id: str) -> list[NodeTransport]:
     and the next step that gives a node a record of what it was last applied WITH is the
     one that can shut it — not the next step that touches addresses.
     """
+    await session.execute(select(User.id).where(User.id == user_id).with_for_update())
     user = await get_user(session, user_id)
     now = datetime.datetime.now(datetime.UTC)
 

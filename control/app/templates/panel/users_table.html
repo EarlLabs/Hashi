@@ -5,8 +5,7 @@
   paint and every refresh, so there is no second rendering that could disagree with
   this one about what a row says.
 
-  `serving` is how many node-transports are currently serving. It is the denominator
-  of the coverage column and it is also what decides the "no node is serving yet"
+  `serving` is how many node-transports are currently serving. It decides the "no node is serving yet"
   warning — a link handed out with nothing serving resolves to an empty config, and
   the user reports a broken client rather than a fleet with no nodes.
 #}
@@ -42,7 +41,7 @@
       <span class="banner-label">note</span>
       <span>
         No node is serving yet, so every link below resolves to an empty
-        configuration. Put a node into service and the same links start working —
+        configuration. Put a node for everyone into service and the same links start working —
         nobody re-imports anything.
       </span>
     </div>
@@ -178,7 +177,7 @@
       <div class="empty-title">No users yet</div>
       <p class="empty-body text-muted">
         {% if serving %}
-        Use "add user" in the header. You give them a nickname; they get a first link covering every serving node. Use "manage links" to add
+        Use "add user" in the header. You give them a nickname; they get a first link covering the serving nodes available to them. Use "manage links" to add
         separate links for their devices or change their limit.
         {% else %}
         Nothing is serving yet, so a link issued now would resolve to an empty

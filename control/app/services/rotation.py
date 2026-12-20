@@ -212,6 +212,7 @@ async def rotate_keys(
     Refused rather than half-done, before anything is written: a far end that is gone
     (``relay.peer_of``), and a pair that would not render.
     """
+    await nodes.lock_grant_population(session)
     node_transport = await get_node_transport(session, node_transport_id)
 
     installed = discover()
@@ -393,6 +394,7 @@ async def replace_params(
     because the pin and the store are writes in this transaction and "Nothing has been
     changed" has to be true of the database rather than of the intent.
     """
+    await nodes.lock_grant_population(session)
     node_transport = await get_node_transport(session, node_transport_id)
 
     if node_transport.transport_name not in discover():

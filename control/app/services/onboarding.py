@@ -180,8 +180,8 @@ class AddOutcome(ReachOutcome):
         added = f"{len(self.users)} user(s) added"
         if not self.nodes_updated and not self.nodes_failed:
             return (
-                f"{added}; no node is serving, so nothing was pushed and their link "
-                "resolves to an empty configuration until one is"
+                f"{added}; no node is serving these users, so nothing was pushed and their link "
+                "resolves to an empty configuration until a serving node is available to them"
             )
         if self.complete:
             return (

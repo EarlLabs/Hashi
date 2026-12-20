@@ -128,6 +128,12 @@ async def test_independent_links_keep_existing_tokens_credentials_and_addresses(
     result = run_alembic("upgrade", "head")
     assert result.returncode == 0, result.stderr
     async with engine.connect() as connection:
+        assert await connection.scalar(text("SELECT version_num FROM alembic_version")) == "0017"
+        owner = await connection.scalar(text("SELECT owner_user_id FROM nodes WHERE id = 'n'"))
+        assert owner is None
+        assert await connection.scalar(text(
+            "SELECT owner_delivery_pending FROM nodes WHERE id = 'n'"
+        )) is False
         row = (await connection.execute(text(
             "SELECT c.subscription_id, c.subject, c.secrets, c.tunnel_address, "
             "c.tunnel_address_digest, s.token, s.token_digest, s.label, u.link_limit "

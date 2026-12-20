@@ -18,7 +18,8 @@ import logging
 
 import asyncssh
 from pydantic import ValidationError
-from sqlalchemy import select
+from sqlalchemy import select, text
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from control.app.errors import (
@@ -35,6 +36,7 @@ from control.app.models import (
     Node,
     NodeState,
     NodeTransport,
+    PendingWithdrawal,
     TransportPurpose,
 )
 from control.app.services import addresses, audit, keymaterial, placement, transports
@@ -450,6 +452,164 @@ async def create_node(
     return node
 
 
+# Said where a private node would become a hop's far end — from either side.
+PRIVATE_NODE_IS_NO_EXIT = (
+    "{name} belongs to one user, so it cannot be a hop's far end: everyone on the entry "
+    "would leave through it. Make it everyone's first, or keep it private and direct."
+)
+OWNER_INACTIVE = "that user is revoked or does not exist, so a node cannot be given to them"
+
+
+async def lock_grant_population(session: AsyncSession) -> None:
+    """Take the same compatible lock as a user grant before writing node or transport rows.
+
+    Ownership reconciliation takes EXCLUSIVE on this table to include concurrent admissions.
+    Taking ROW SHARE first keeps it from holding EXCLUSIVE while waiting on our writes.
+    """
+    await session.execute(text("LOCK TABLE users IN ROW SHARE MODE"))
+
+
+async def set_owner(session: AsyncSession, *, node_id: str, owner_user_id: str | None) -> Node:
+    """Give a node to one user (``owner_user_id``) or back to everyone (``None``).
+
+    Ownership and grants commit together. Published subscription files use those committed
+    grants; transport configuration changes on the next apply.
+
+    * everyone else's credentials on this node's rows are deleted, so the node leaves
+      their subscription now and leaves the node's own config at the next apply;
+    * if the node is serving, whoever may now hold it (the owner, or every active user)
+      is granted on its user-facing rows, so the change needs no unrelated event to show.
+
+    Refused while the node is a hop's far end, for ``PRIVATE_NODE_IS_NO_EXIT``'s reason.
+    Saving the current selection retries unfinished delivery without recording another change.
+    """
+    # Deferred for the cycle ``apply`` names: ``users`` imports this module.
+    from control.app.models import Credential, User  # noqa: PLC0415
+    from control.app.services import apply, users  # noqa: PLC0415
+
+    # Grants lock their user before minting. Wait for those transactions before
+    # taking the node, including admissions whose new user is not yet visible.
+    # Ordinary user lookups can continue during reconciliation.
+    node = await _lock_owner_assignment(session, node_id)
+    previous_owner_id = node.owner_user_id
+    host_key = node.ssh_host_key
+    while True:
+        owner = None
+        if owner_user_id is not None:
+            owner = await session.scalar(
+                select(User).where(User.id == owner_user_id).with_for_update(of=User)
+                .execution_options(populate_existing=True)
+            )
+            if owner is None or not owner.is_active:
+                raise DomainError(OWNER_INACTIVE)
+        unchanged = node.owner_user_id == owner_user_id
+        if unchanged and not node.owner_delivery_pending:
+            return node
+
+        if owner is not None and not unchanged:
+            leaf_end = await session.scalar(
+                select(NodeTransport.id)
+                .where(NodeTransport.node_id == node.id)
+                .where(NodeTransport.purpose == TransportPurpose.RELAY_LEAF)
+                .limit(1)
+            )
+            if leaf_end is not None:
+                raise DomainError(PRIVATE_NODE_IS_NO_EXIT.format(name=node.name))
+
+        # First contact and the pre-unlink recovery marker each need a durable
+        # checkpoint. Revalidate under both locks before doing any ownership work.
+        if await apply.pin_owner_delivery(session, node):
+            host_key = node.ssh_host_key
+        else:
+            if unchanged:
+                await _finish_owner_delivery(session, node)
+                return node
+            needs_preparation = owner is None or node.owner_delivery_pending
+            if needs_preparation or not await apply.prepare_owner_delivery(session, node, None):
+                break
+            node.owner_delivery_pending = True
+            await session.commit()
+        session.expire_all()
+        node = await _lock_owner_assignment(session, node_id)
+        if node.ssh_host_key != host_key:
+            raise DomainError("The SSH host identity changed. Reopen the dialog before saving.")
+        if node.owner_user_id not in (previous_owner_id, owner_user_id):
+            raise DomainError("Ownership changed again. Reopen the dialog to see who receives it.")
+
+    if owner is not None:
+        others = (
+            select(Credential)
+            .join(NodeTransport, Credential.node_transport_id == NodeTransport.id)
+            .where(NodeTransport.node_id == node.id)
+            .where(Credential.user_id != owner_user_id)
+        )
+        locations = others.with_only_columns(Credential.subscription_id, NodeTransport.node_id)
+        await session.execute(
+            insert(PendingWithdrawal)
+            .from_select(["subscription_id", "node_id"], locations.distinct())
+            .on_conflict_do_nothing()
+        )
+        for credential in (await session.scalars(others)).unique():
+            await session.delete(credential)
+
+    node.owner_user_id = owner_user_id
+    await session.flush()
+
+    rows = [row for row in await serving_transports(session) if row.node_id == node.id]
+    if rows:
+        for user in [owner] if owner is not None else await users.list_users(session):
+            if user.is_active:
+                await users.grant_on(session, user, rows)
+
+    try:
+        pending = needs_preparation and await apply.prepare_owner_delivery(
+            session, node, owner_user_id
+        )
+    except Exception:
+        await session.rollback()
+        raise
+    node.owner_delivery_pending = pending
+    audit.record(
+        session,
+        AuditAction.NODE_OWNER_SET,
+        first_label=node.name,
+        second_label=owner.nickname if owner is not None else "everyone",
+    )
+    await session.commit()
+    if pending:
+        # Apply, admission and a competing Save can run across the commit. Re-read
+        # under the same lock before rendering any files from the durable grant set.
+        session.expire_all()
+        node = await _lock_owner_assignment(session, node_id)
+        if node.ssh_host_key != host_key:
+            raise DomainError(
+                "Ownership was saved. The SSH host identity changed before publication."
+            )
+        if node.owner_user_id != owner_user_id:
+            raise DomainError("Ownership changed again. Reopen the dialog to see who receives it.")
+        if node.owner_delivery_pending:
+            await _finish_owner_delivery(session, node)
+    return node
+
+
+async def _lock_owner_assignment(session: AsyncSession, node_id: str) -> Node:
+    await session.execute(text("LOCK TABLE users IN EXCLUSIVE MODE"))
+    await session.execute(select(Node.id).where(Node.id == node_id).with_for_update())
+    return await _node_to_write(
+        session, node_id, "owner_user_id", "owner_delivery_pending", "ssh_host_key",
+        "ssh_host", "ssh_port", "ssh_user", "ssh_private_key", "address",
+        "delivery_placed_digest", "delivery_placed_until",
+    )
+
+
+async def _finish_owner_delivery(session: AsyncSession, node: Node) -> None:
+    from control.app.services import apply  # noqa: PLC0415
+
+    await apply.publish_owner_delivery(session, node)
+    node.owner_delivery_pending = False
+    await session.commit()
+
+
 async def set_resolver(session: AsyncSession, *, node_id: str, resolver: str) -> Node:
     """Name the resolver a node's lookups are sent to through its hop — after registration.
 
@@ -650,6 +810,7 @@ async def _enable(
     validated without one, so validating the operator's input alone would reject
     every correct request.
     """
+    await lock_grant_population(session)
     installed = discover()
     if transport_name not in installed:
         # Names the installed set, which is safe: it is a property of our own image,
@@ -869,7 +1030,7 @@ POOL_SIZE_NOT_TAKEN = (
     "address, so there is no pool to size on it."
 )
 POOL_SIZE_BELOW_THE_FLEET = (
-    "a pool of {size} cannot hold the {people} active links this control plane already has, "
+    "a pool of {size} cannot hold the {people} active links eligible for this node, "
     "and every one of them is granted a credential here the moment this node serves. "
     "Nothing has been changed — size the pool for the fleet."
 )
@@ -961,7 +1122,7 @@ async def sized_pool(
     if not against_the_fleet:
         return
 
-    people = await addresses.fleet_size(session)
+    people = await addresses.fleet_size(session, owner_id=node.owner_user_id)
     if pool_size < people:
         short = POOL_SIZE_BELOW_THE_FLEET.format(size=pool_size, people=people)
         raise ParamsRefused(
@@ -985,7 +1146,7 @@ async def sized_pool(
 # the phrase under the withheld button and the refusal a stale page gets name the same
 # pool the same way: a pool IS SIZED FOR n, a person HOLDS an address.
 POOL_SHORT_TO_OFFER = (
-    "{pool}. Offering it gives every active user an address on it the moment this node "
+    "{pool}. Offering it gives each eligible active link an address on it the moment this node "
     "serves, so as it stands nobody can be. Nothing has been changed — make the pool "
     "bigger on that transport first, or take somebody off the fleet."
 )
@@ -1022,6 +1183,7 @@ async def set_transport_enabled(
     withdraw a person's access; use ``remove_transport`` to take the row away
     altogether, which is also the only thing that frees its port and its config name.
     """
+    await lock_grant_population(session)
     node_transport = await get_node_transport(session, node_transport_id)
     # THE FLAG IS RE-READ, for the reason ``_node_to_write`` gives about the three node
     # writes above: the value this compares against is whatever the calling session last
@@ -1160,6 +1322,7 @@ async def remove_transport(session: AsyncSession, *, node_transport_id: str) -> 
     removal that failed because the host is down would leave the operator unable to free a
     port on a machine that no longer exists — which is exactly when they need to.
     """
+    await lock_grant_population(session)
     node_transport = await get_node_transport(session, node_transport_id)
 
     if node_transport.purpose != TransportPurpose.USERS:
@@ -1215,6 +1378,7 @@ async def set_node_state(
     # answered with a sentence on either instead of arriving at the database and coming
     # back as an opaque 500 — ``STATE_DETAIL_MAX_LENGTH`` is the column's own width, and
     # the two must not drift.
+    await lock_grant_population(session)
     if detail is not None and len(detail) > STATE_DETAIL_MAX_LENGTH:
         raise DomainError(STATE_DETAIL_TOO_LONG)
 

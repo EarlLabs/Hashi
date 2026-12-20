@@ -382,6 +382,7 @@ async def establish_hop(
     would leave the operator with a node that looks configured and an exit that is
     unreachable — which is the failure mode this whole module is shaped around.
     """
+    await nodes.lock_grant_population(session)
     installed = discover()
     if transport_name not in installed:
         raise NotFound(
@@ -394,6 +395,13 @@ async def establish_hop(
 
     entry_node = await nodes.get_node(session, entry_node_id)
     leaf_node = await nodes.get_node(session, leaf_node_id)
+
+    # A private node is never a hop's far end: every user on the entry would exit through
+    # it, which hands one person's node to the whole fleet behind the entry. The reverse
+    # check lives in ``nodes.set_owner``.
+    await session.refresh(leaf_node, ["owner_user_id"], with_for_update=True)
+    if leaf_node.owner_user_id is not None:
+        raise DomainError(nodes.PRIVATE_NODE_IS_NO_EXIT.format(name=leaf_node.name))
 
     # THE SECOND DOOR — M25, and the same rule as ``nodes._enable``'s approached from the
     # other side. Giving a node a hop is giving its users ``Egress.HOP``, so every
@@ -573,6 +581,7 @@ async def dissolve_hop(session: AsyncSession, *, node_transport_id: str) -> list
     that is no longer configured — a node still holding a tunnel interface for an exit
     that has been decommissioned.
     """
+    await nodes.lock_grant_population(session)
     end = await session.get(NodeTransport, node_transport_id)
     if end is None:
         raise NotFound("no such transport on any node")
