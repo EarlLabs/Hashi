@@ -43,6 +43,9 @@ Table = {{ table }}
 # No interface name appears: `%i` is wg-quick's own substitution for the interface it is
 # bringing up, and the masquerade matches "left by anything that is NOT the tunnel"
 # rather than naming an egress device that is not called the same thing on every host.
+{% if hooks.pre_up %}
+PreUp = {{ hooks.pre_up }}
+{% endif %}
 PostUp = {{ hooks.up }}
 PostDown = {{ hooks.down }}
 {% endif %}
