@@ -62,8 +62,8 @@
       Whatever {{ offer.node }} is already serving it keeps serving, and a configuration
       somebody has already fetched keeps working while it does.
       {%- endif %}
-      The way out is to offer this transport again — which puts it back in every user's
-      link — and apply; nothing else in this panel stops a node serving what it was last
+      The way out is to offer this transport again — {% if offer.private %}which makes it available to the assigned user while active
+      and the node is serving{% else %}which puts it back in every user's link{% endif %} — and apply; nothing else in this panel stops a node serving what it was last
       given. To take one person's access away instead, revoke them on the Users screen —
       that is a different action with a different reach.
     </div>

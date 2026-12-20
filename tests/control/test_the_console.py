@@ -5344,6 +5344,8 @@ EVENT_SENTENCES = {
     AuditAction.USER_ADDED: f"user {TRAIL_NODE} added",
     AuditAction.USER_REVOKED: f"user {TRAIL_NODE} revoked — all links are dead",
     AuditAction.NODE_ADDED: f"node {TRAIL_NODE} added",
+    AuditAction.NODE_ASSIGNED_TO_USER: f"{TRAIL_NODE} given to subscriber {TRAIL_TRANSPORT}",
+    AuditAction.NODE_OWNER_SET: f"{TRAIL_NODE} given to {TRAIL_TRANSPORT}",
     AuditAction.NODE_STATE_CHANGED: f"{TRAIL_NODE} is now {TRAIL_TRANSPORT}",
     AuditAction.NODE_APPLIED: f"config applied to {TRAIL_NODE}",
     AuditAction.NODE_RESOLVER_SET: f"resolver set for {TRAIL_NODE}",
@@ -7181,3 +7183,20 @@ def _visible_text(html: str) -> str:
     """
     without_comments = re.sub(r"\{#.*?#\}", "", html, flags=re.S)
     return re.sub(r"<[^>]*>", " ", without_comments)
+
+
+def test_pn_9_dedicated_hop_refusal_retains_placement_choices():
+    """PN-9: the private-hop dialog retains and escapes the owner's placement choices."""
+    html = _render_hop_dialog(
+        nodes=[{"id": "far", "name": "<exit>", "owner_user_id": "recipient"}],
+        listener_templates=[("listener", "entry — <template>")],
+        transports=list(TWO_CARRIERS), tuning=TWO_CARRIERS,
+        values={"dedicated": "yes", "template_id": "listener", "listener_port": "4444",
+                "leaf_node_id": "far"},
+        failure="Choose an eligible listener.",
+    )
+    assert 'value="far" selected>&lt;exit&gt; (private)' in html
+    assert 'name="dedicated" value="yes" checked' in html
+    assert 'value="listener" selected>entry — &lt;template&gt;' in html
+    assert 'name="listener_port" value="4444"' in html
+    assert 'role="alert">Choose an eligible listener.' in html

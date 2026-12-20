@@ -83,6 +83,16 @@ async def established(client, hop_params):
 
 # --- establishing -------------------------------------------------------------
 
+async def test_pn_1_pn_2_shared_exit_owner_dialog(client, hop_params) -> None:
+    """PN-1, PN-2: A shared exit permits everyone and explains the private-choice refusal."""
+    _, leaf, _ = await established(client, hop_params)
+    response = await client.get(f"/panel/nodes/{leaf}/owner")
+    assert response.status_code == 200
+    assert 'value="everyone" selected' in response.text
+    assert "give this serving node to all active users" in response.text
+    assert "A shared exit cannot be assigned to one user while the hop exists" in response.text
+
+
 async def test_establishing_a_hop_writes_both_ends_linked_to_each_other(
     client, session, hop_params
 ) -> None:

@@ -98,7 +98,7 @@
                   {% if errors.get('entry_node_id') %}aria-invalid="true"{% endif %}>
             <option value="">choose…</option>
             {% for node in nodes %}
-            <option value="{{ node.id }}"{% if values.get('entry_node_id') == node.id %} selected{% endif %}>{{ node.name }}</option>
+            <option value="{{ node.id }}"{% if values.get('entry_node_id') == node.id %} selected{% endif %}>{{ node.name }}{% if node.owner_user_id %} (private){% endif %}</option>
             {% endfor %}
           </select>
           <div class="field-hint" id="hop-entry_node_id-hint">The node users dial. It
@@ -115,7 +115,7 @@
                   {% if errors.get('leaf_node_id') %}aria-invalid="true"{% endif %}>
             <option value="">choose…</option>
             {% for node in nodes %}
-            <option value="{{ node.id }}"{% if values.get('leaf_node_id') == node.id %} selected{% endif %}>{{ node.name }}</option>
+            <option value="{{ node.id }}"{% if values.get('leaf_node_id') == node.id %} selected{% endif %}>{{ node.name }}{% if node.owner_user_id %} (private){% endif %}</option>
             {% endfor %}
           </select>
           <div class="field-hint" id="hop-leaf_node_id-hint">The node traffic leaves
@@ -147,6 +147,21 @@
         </div>
       </div>
 
+      {% if nodes|selectattr("owner_user_id", "defined")|selectattr("owner_user_id")|list %}
+      <fieldset class="field">
+        <legend>Dedicated route to a private node</legend>
+        <label><input type="checkbox" name="dedicated" value="yes"{% if values.get('dedicated') == 'yes' %} checked{% endif %}> Give the private leaf its own entry listener</label>
+        <label for="hop-template">Entry listener template</label>
+        <select class="input" id="hop-template" name="template_id">
+          <option value="">Automatic when the entry has one eligible listener</option>
+          {% for id, label in listener_templates %}
+          <option value="{{ id }}"{% if values.get('template_id') == id %} selected{% endif %}>{{ label }}</option>
+          {% endfor %}
+        </select>
+        <label for="hop-listener-port">Dedicated listener port (optional)</label>
+        <input class="input" type="number" min="1" max="65535" id="hop-listener-port" name="listener_port" value="{{ values.get('listener_port', '') }}">
+      </fieldset>
+      {% endif %}
       {#
         Which transport's boxes are on screen. The chosen one, falling back to the
         first only when nothing is chosen yet — and NEVER two: with a second carrier

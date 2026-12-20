@@ -193,6 +193,21 @@ class Node(Base, TimestampMixin):
     # same address as ``resolver`` (``edge.direct.direct_resolver_problem``).
     direct_resolver: Mapped[str | None] = mapped_column(String(255), nullable=True)
 
+    # A PRIVATE node: when set, the one user who is granted anything on this node's rows.
+    # NULL is the fleet's ordinary node, granted to everyone. Enforced where credentials
+    # are minted (``users.grant_link_on``) rather than where subscriptions are rendered,
+    # because a subscription renders from credentials: a user who holds nothing on a node
+    # can neither see it in their list nor be accepted by it, so one check covers both.
+    # RESTRICT rather than SET NULL: users are revoked, never deleted, and if one ever were,
+    # silently turning their private node public would hand it to everybody.
+    owner_user_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="RESTRICT"), nullable=True, index=True
+    )
+
+    owner_delivery_pending: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default="false"
+    )
+
     # Indexed: every subscription render filters nodes by state, and that is the one
     # query that must stay fast when a node has just been blocked and every user is
     # refreshing at once.
@@ -352,6 +367,11 @@ class NodeTransport(Base, TimestampMixin):
         # the same way for ``config_format``. So the port rule lives in
         # ``services.placement``, which every path that writes a port goes through, and
         # that module's header says why.
+        UniqueConstraint("bound_hop_id", name="uq_entry_row_bound_hop"),
+        CheckConstraint(
+            "(purpose = 'users' AND dedicated) = (bound_hop_id IS NOT NULL)",
+            name="ck_entry_row_binding",
+        ),
         UniqueConstraint("node_id", "config_name", name="uq_node_transport_config_name"),
         # A pool of no addresses hands nobody one — M17. The column is nullable and the
         # constraint says so explicitly rather than relying on SQL's three-valued logic
@@ -433,6 +453,12 @@ class NodeTransport(Base, TimestampMixin):
     # instead of silently disappearing with it.
     peer_node_transport_id: Mapped[str | None] = mapped_column(
         ForeignKey("node_transports.id", ondelete="SET NULL"), nullable=True
+    )
+
+    # A dedicated hop retains its identity when its far node is published.
+    dedicated: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default="false")
+    bound_hop_id: Mapped[str | None] = mapped_column(
+        ForeignKey("node_transports.id", ondelete="CASCADE"), nullable=True
     )
 
     # An operator can enable a transport without exposing it to users yet.

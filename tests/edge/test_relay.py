@@ -443,3 +443,69 @@ def test_a_transport_with_no_address_of_its_own_is_refused_and_not_a_crash(
     assert name in message
     # It has to say WHY, or the operator reads a refusal they cannot act on.
     assert "address" in message and "hop" in message
+
+
+def test_pn_6_pn_7_pn_8_independent_tables(entry_node, leaf_node, amneziawg_params):
+    """PN-6 PN-7 PN-8 Each teardown names only its own source and table."""
+    from dataclasses import replace
+
+    entry, leaf = ends(entry_node, leaf_node, amneziawg_params)
+    second = replace(entry, params={**entry.params, "tunnel_address": "10.45.0.1/24"})
+    far = replace(leaf, params={**leaf.params, "tunnel_address": "10.45.0.2/24"})
+    hops = {"a": entry, "b": second}
+    routes = relay.hop_routes(hops, shared="a")
+    assert relay.hop_routes(dict(reversed(hops.items())), shared="a") == routes
+    assert routes["a"].table == 51821
+    assert routes["a"].table != routes["b"].table
+    config, _ = relay.render_hop(
+        HOP_TRANSPORT, entry=second, leaf=far, route_table=routes["b"].table
+    )
+    assert f"route del default dev %i table {routes['b'].table}" in config
+    assert "lookup 51821" not in config
+    with pytest.raises(relay.HopNotRenderable, match="distinct"):
+        relay.hop_routes({"a": entry, "b": entry})
+    with pytest.raises(relay.HopNotRenderable, match="missing hop"):
+        relay.render_bound_server(HOP_TRANSPORT, entry_node, {}, hop="gone", routes=routes)
+
+
+def test_pn_6_pn_8_xhttp_uses_only_its_bound_exit(
+    node, vless_xhttp_params, vless_xhttp_credentials
+):
+    """PN-6 PN-8 Each row renders all proxy outbounds with its selected source."""
+    import json
+
+    routes = {
+        "ordinary": relay.HopRoute("192.0.2.1", 51821),
+        "private": relay.HopRoute("192.0.2.3", 52000),
+    }
+    for key, route in routes.items():
+        server = relay.render_bound_server(
+            "vless-xhttp", node, vless_xhttp_params, vless_xhttp_credentials,
+            hop=key, routes=routes,
+        )
+        assert {out["sendThrough"] for out in json.loads(server)["outbounds"]} == {route.source}
+
+
+@pytest.mark.parametrize("transport", ["wireguard", "amneziawg"])
+def test_pn_7_pn_8_guard_precedes_private_address(transport, node, transport_fixture):
+    """PN-7 PN-8 Both helpers retain the private guard and preserve shared hooks."""
+    from edge.egress import Egress
+
+    params = transport_fixture(transport, "params")
+    source = str(params["tunnel_address"]).split("/")[0]
+    render = profile(transport).profile.render_server
+    kwargs = {"egress": Egress.HOP, "exit_via": source}
+    shared = render(node, params, **kwargs)
+    assert "PreUp =" not in shared
+    assert shared == render(node, params, **kwargs, route_table=51821)
+    config = render(node, params, **kwargs, route_table=60001)
+    assert config == render(node, params, **kwargs, route_table=60001)
+    selector = f"from {source} table 60001"
+    route = "default dev %i table 60001 metric 1"
+    assert [line for line in config.splitlines() if line.startswith(("PreUp", "Post"))] == [
+        "PreUp = ip route replace unreachable default table 60001 metric 32767 && "
+        f'existing=$(ip -4 rule show {selector}) && if [ -z "$existing" ]; then '
+        f"ip rule add {selector}; fi",
+        f"PostUp = ip route replace {route}",
+        f"PostDown = ip route del {route} || true",
+    ]

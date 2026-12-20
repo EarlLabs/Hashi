@@ -652,7 +652,7 @@ async def _set_offered(
         # material a user holds moves and the Keys screen's "users on it" count with it.
         events = "nodes-changed, keys-changed, users-changed"
         toast = console.offer_summary(
-            offer.node, offer.transport, deliverable=offer.deliverable
+            offer.node, offer.transport, deliverable=offer.deliverable, private=offer.private
         )
     else:
         # Withdrawing fires two as well. What it does NOT take away is a MINTED
@@ -666,6 +666,7 @@ async def _set_offered(
         toast = console.withdrawal_summary(
             offer.node,
             offer.transport,
+            private=offer.private,
             nothing_left_enabled=await console.nothing_left_enabled_on(
                 session, offer.node_id
             ),
@@ -836,7 +837,7 @@ async def _enable_form(
         # ``tuning`` above: that list is the transport's own required parameters, and the
         # pool size is a column on the node-transport record rather than anything the
         # transport declares or validates.
-        "pools": await console.pool_boxes(session, installed),
+        "pools": await console.pool_boxes(session, installed, owner_id=node.owner_user_id),
         # WHAT ENABLING THIS ONE DOES, per transport — M20's acceptance, round 2. Keyed
         # like ``pools`` above and printed inside the group, because the dialog's footer
         # said it once for every protocol on it and a config-file transport is in nobody's
@@ -844,7 +845,7 @@ async def _enable_form(
         # deciding was the one making a promise the product does not keep. Composed in
         # ``services/console.py`` from ``subscription_expressible``, so this file and its
         # template still know one protocol from another only as data.
-        "enabling": console.enabling_notes(installed),
+        "enabling": console.enabling_notes(installed, private=node.owner_user_id is not None),
         "values": values or {},
         "errors": errors or {},
         # A refusal about the request rather than about one box — a transport this image
@@ -1343,8 +1344,10 @@ async def _hop_form(
     them one of their boxes is wrong is the shape of a form nobody trusts.
     """
     installed = transports.hop_transports()
+    fleet = await nodes.list_nodes(session)
     return {
-        "nodes": await nodes.list_nodes(session),
+        "nodes": fleet,
+        "listener_templates": console.listener_templates(fleet),
         "transports": installed,
         "tuning": {
             name: _in_the_pages_words(transports.hop_tuning(name)) for name in installed
@@ -1428,6 +1431,11 @@ async def establish_hop(
             if parameter.required and not typed.get(field):
                 errors[field] = NO_DEFAULT
 
+    port = typed.get("listener_port", "")
+    if port and (not port.isascii() or not port.isdecimal() or len(port) > 5
+                 or not 1 <= int(port) <= 65535):
+        return await _refuse_hop(request, session, values=typed,
+                                 failure="Choose a listener port between 1 and 65535.")
     if errors:
         return await _refuse_hop(request, session, values=typed, errors=errors)
 
@@ -1446,6 +1454,9 @@ async def establish_hop(
             entry_node_id=typed.get("entry_node_id", ""),
             leaf_node_id=typed.get("leaf_node_id", ""),
             transport_name=transport_name,
+            dedicated=typed.get("dedicated") == "yes",
+            template_id=typed.get("template_id") or None,
+            listener_port=int(port) if port else None,
             entry_params=supplied("entry"),
             leaf_params=supplied("leaf"),
         )
@@ -1572,7 +1583,7 @@ async def tear_down_hop(
         return _mutation(request, banner=wording.for_the_page(exc.message))
     return _mutation(
         request,
-        toast=console.tear_down_summary(affected),
+        toast=console.tear_down_summary(await console.applicable_hosts(session, affected)),
         events="hops-changed, nodes-changed",
     )
 
@@ -3009,7 +3020,7 @@ async def add_user_link(
     if reached.nodes_failed:
         message += "; " + "; ".join(reached.clauses())
     elif not reached.nodes_updated:
-        message += "; no node is serving, so its configuration is empty"
+        message += "; no serving node is available to this user, so its configuration is empty"
     return await _user_links_dialog(
         request, session, user_id, changed=True,
         toast=message if reached.complete else None,
@@ -3520,6 +3531,68 @@ async def routing_lookup(
         request,
         "panel/routing_lookup.html",
         {"verdict": await routing.where(session, destination)},
+    )
+
+
+async def _owner_dialog_context(session, node, *, error: str | None) -> dict:
+    people = await console.owner_choices(session)
+    return {
+        "apply_hosts": await console.owner_apply_hosts(session, node.id),
+        "node": node,
+        "users": [user for user in people if user.revoked_at is None],
+        "revoked_owner": next(
+            (u for u in people if u.id == node.owner_user_id and u.revoked_at is not None), None
+        ),
+        "error": error,
+    }
+
+
+@router.get("/nodes/{node_id}/owner", response_class=HTMLResponse)
+async def node_owner_dialog(
+    node_id: str, request: Request, session: AsyncSession = Depends(session_dependency)
+):
+    """Who receives a node: everyone, or one user."""
+    node = await console.owner_dialog_node(session, node_id)
+    return TEMPLATES.TemplateResponse(
+        request,
+        "panel/node_owner_dialog.html",
+        await _owner_dialog_context(session, node, error=None),
+    )
+
+
+@router.post("/nodes/{node_id}/owner", response_class=HTMLResponse)
+async def set_node_owner(
+    node_id: str,
+    request: Request,
+    session: AsyncSession = Depends(session_dependency),
+):
+    """Give a node to one user or back to everyone; a refusal stays in the dialog."""
+    try:
+        choices = (await request.form()).getlist("owner")
+        if len(choices) != 1 or not isinstance(choices[0], str) or not choices[0].strip():
+            raise DomainError("Choose everyone or one active user.")
+        node = await nodes.set_owner(
+            session, node_id=node_id, owner_user_id=None if choices[0] == "everyone" else choices[0]
+        )
+    except DomainError as exc:
+        # The service may have deleted and granted before refusing; none of it stands.
+        await session.rollback()
+        node = await console.owner_dialog_node(session, node_id)
+        return TEMPLATES.TemplateResponse(
+            request,
+            "panel/node_owner_dialog.html",
+            await _owner_dialog_context(
+                session, node, error=wording.for_the_page(exc.message)
+            ),
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+        )
+    hosts = await console.owner_apply_hosts(session, node_id)
+    return _mutation(
+        request,
+        toast=f"{node.name} is now {'private' if node.owner_user_id else 'for everyone'}"
+        + (f" — apply {' and '.join(hosts)} to update credentials" if hosts else ""),
+        keeping=node.name,
+        events="nodes-changed",
     )
 
 

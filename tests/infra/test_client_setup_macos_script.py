@@ -348,13 +348,21 @@ def test_both_routes_reach_the_auto_group_under_xray(tmp_path) -> None:
     result = xhttp_run(tmp_path, mode="--config-from")
     assert result.returncode == 0, result.stderr
     auto = next(o for o in json.loads(result.stdout)["outbounds"] if o["tag"] == "auto")
-    assert auto["outbounds"] == ["entry-one:443", "leaf-two:443"]
+    # The XHTTP route's name carries its kind, so `vpnon xhttp` picks it.
+    assert auto["outbounds"] == ["entry-one:443/xhttp", "leaf-two:443"]
+
+
+def test_vpnon_xhttp_pins_the_xhttp_route(tmp_path) -> None:
+    result = xhttp_run(tmp_path, "xhttp", mode="--config-from")
+    assert result.returncode == 0, result.stderr
+    pick = next(o for o in json.loads(result.stdout)["outbounds"] if o["tag"] == "pick")
+    assert pick["default"] == "entry-one:443/xhttp"
 
 
 def test_sing_box_mode_leaves_an_xhttp_route_out_and_says_so(tmp_path) -> None:
     result = xhttp_run(tmp_path, "--sing-box", mode="--config-from")
     assert result.returncode == 0, result.stderr
-    assert "skipped entry-one:443: XHTTP needs Xray" in result.stderr
+    assert "skipped entry-one:443/xhttp: XHTTP needs Xray" in result.stderr
     config = json.loads(result.stdout)
     auto = next(o for o in config["outbounds"] if o["tag"] == "auto")
     assert auto["outbounds"] == ["leaf-two:443"]
@@ -371,3 +379,112 @@ def test_a_subscription_of_only_xhttp_routes_is_refused_under_sing_box(tmp_path)
     )
     assert result.returncode != 0
     assert "no route this engine can speak" in result.stderr
+
+
+@pytest.mark.parametrize("_rule", [None], ids=["PN-13"])
+def test_subscription_stdin_keeps_invalid_link_out_of_diagnostics(tmp_path, _rule):
+    """PN-13: receive a link on stdin without repeating it on failure."""
+    result = subprocess.run(
+        ["bash", str(SCRIPT), "--subscription-stdin", "--print-runner"],
+        input="http://example.invalid/sub/synthetic-secret\n",
+        capture_output=True, text=True, env={"PATH": os.environ["PATH"], "HOME": str(tmp_path)},
+    )
+    assert result.returncode == 1
+    assert "https://" in result.stderr
+    assert "synthetic-secret" not in result.stderr + result.stdout
+
+
+def route_run(tmp_path, links, *args):
+    runner = tmp_path / "runner"
+    runner.write_text(runner_text(tmp_path))
+    return subprocess.run(
+        ["bash", str(runner), *args], input=base64.b64encode("\n".join(links).encode()).decode(),
+        capture_output=True, timeout=10, text=True,
+        env=dict(os.environ, HOME=str(tmp_path), HASHI_SUBSCRIPTION_STDIN="1"),
+    )
+
+
+def named_route(index, transport):
+    uri, label = ROUTES[index].split("#")
+    return f"{uri}&hashi_node=Node%20A&hashi_transport={transport}&hashi_via=#{label}"
+
+
+@pytest.mark.parametrize("_rule", [None], ids=["PN-13"])
+def test_list_routes_with_decoded_names(tmp_path, _rule):
+    """PN-13: the list names each route once, including newly supplied entries."""
+    result = route_run(tmp_path, [named_route(0, "vless-reality"), named_route(2, "extra")], "list")
+    assert result.returncode == 0
+    assert result.stdout.splitlines() == [
+        "Node A | vless-reality | direct", "Node A | extra | direct"
+    ]
+
+
+@pytest.mark.parametrize("pick", ["Node", "Node A"], ids=["PN-14 unknown", "PN-14 ambiguous"])
+def test_exact_selection_refuses_with_list(tmp_path, pick):
+    """PN-14: ambiguous and partial node names both refuse with the complete list."""
+    result = route_run(tmp_path, [named_route(0, "tcp"), named_route(2, "alternate")],
+                       "connect", "--port", "51000", "--node", pick)
+    assert result.returncode == 2
+    assert "Node A | tcp | direct" in result.stderr
+    assert "Node A | alternate | direct" in result.stderr
+
+
+@pytest.mark.parametrize("_rule", [None], ids=["PN-15 PN-16"])
+def test_check_all_continues_after_malformed_routes(tmp_path, _rule):
+    """PN-15 PN-16: a malformed URI has one safe failure line and its successor is checked."""
+    result = route_run(tmp_path, ["broken-secret", "another-secret"],
+                       "check-all", "--observer", "http://example.invalid/")
+    assert result.returncode == 1
+    assert result.stdout.splitlines() == [
+        f"route {i} (invalid) | connection=failed traffic=failed exit=unavailable" for i in [1, 2]
+    ]
+    assert "secret" not in result.stderr
+
+
+@pytest.mark.parametrize("_rule", [None], ids=["PN-13 live refresh"])
+def test_list_fetches_again_without_a_bearer_in_curl_arguments(tmp_path, _rule):
+    """PN-13: each list fetches over curl stdin and sees the current document."""
+    runner = tmp_path / "runner"
+    runner.write_text(runner_text(tmp_path))
+    curl = tmp_path / "curl"
+    curl.write_text(
+        '#!/bin/sh\ncase "$*" in *TOKEN*) exit 1 ;; esac\n'
+        'read -r config\n[ "$config" = \'url = "' + SUBSCRIPTION + '"\' ] || exit 1\n'
+        'cat "$HOME/sub"\n'
+    )
+    curl.chmod(0o700)
+    for transport in ("old", "new"):
+        (tmp_path / "sub").write_bytes(base64.b64encode(named_route(0, transport).encode()))
+        result = subprocess.run(
+            ["bash", str(runner), "list"], capture_output=True, text=True, timeout=5,
+            env=dict(os.environ, HOME=str(tmp_path), PATH=f"{tmp_path}:{os.environ['PATH']}"),
+        )
+        assert result.returncode == 0
+        assert result.stdout == f"Node A | {transport} | direct\n"
+        assert not result.stderr
+
+
+@pytest.mark.parametrize("_rule", [None], ids=["PN-13 escaped names"])
+def test_utf8_labels_stay_on_one_line(tmp_path, _rule):
+    """PN-13: decode UTF-8 once and reject embedded line separators."""
+    routes = [
+        named_route(0, "tcp").replace("Node%20A", name)
+        for name in ("%C3%89tage%202", "a%E2%80%A8b")
+    ]
+    result = route_run(tmp_path, routes, "list")
+    assert result.returncode == 0
+    assert result.stdout.splitlines() == ["Étage 2 | tcp | direct", "route 2 (invalid)"]
+    assert not result.stderr
+
+
+@pytest.mark.parametrize("_rule", [None], ids=["PN-13 PN-14 legacy"])
+def test_legacy_route_identity_and_selection(tmp_path, _rule):
+    """PN-13 PN-14: legacy labels survive, duplicate selections and guessed paths refuse."""
+    routes = [ROUTES[0], ROUTES[0]]
+    listed = route_run(tmp_path, routes, "list")
+    assert listed.returncode == 0
+    assert listed.stdout.count(" | vless-reality | path unknown\n") == 2
+    label = listed.stdout.split(" | ")[0]
+    for selector, count in [(["--node", label], 2), (["--direct"], 0), (["--via", label], 0)]:
+        result = route_run(tmp_path, routes, "connect", "--port", "51000", *selector)
+        assert result.returncode == 2 and f"matches {count} routes" in result.stderr

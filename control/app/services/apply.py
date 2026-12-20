@@ -31,7 +31,7 @@ import logging
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from control.app import settings as settings_module
@@ -45,6 +45,7 @@ from control.app.errors import (
     NodeNotInService,
     NodeOperationFailed,
     NothingToApply,
+    SecretsUnreadable,
 )
 from control.app.models import (
     AuditAction,
@@ -52,6 +53,8 @@ from control.app.models import (
     Node,
     NodeState,
     NodeTransport,
+    PendingWithdrawal,
+    Subscription,
     TransportPurpose,
 )
 from control.app.services import (
@@ -67,6 +70,7 @@ from control.app.services import (
 )
 from control.app.settings import Settings
 from edge import checker
+from edge import relay as edge_relay
 from edge.bootstrap import NodeConnection, NodeTarget, NodeUnreachable, delivery_site, node_stack
 
 # Aliased because both halves of M27.2 are called ``delivery`` and both are read in this
@@ -77,6 +81,10 @@ from edge.health import Listener, ServingCheck
 from edge.registry import discover, profile
 
 logger = logging.getLogger(__name__)
+
+_DELIVERY_SOCKET = Listener(
+    port=delivery_site.DELIVERY_PORT, protocols=frozenset({delivery_site.DELIVERY_LAYER4})
+)
 
 # Where an operator finishes a push that did not land. A SCREEN, named in words, and
 # never a page or a URL — that is the whole point of this constant existing rather than
@@ -334,9 +342,9 @@ MAKE_THE_POOL_BIGGER = (
     "Make the pool bigger on that transport first, or take somebody off the fleet."
 )
 POOL_SHORT_TO_APPLY = (
-    "applying this node is what puts it into service, and a node that serves gives every "
-    "active user an address on each transport it offers — {pools}. Nothing was pushed "
-    f"and nothing on the node was changed. {MAKE_THE_POOL_BIGGER}"
+    "applying this node is what puts it into service, and a node that serves gives each "
+    "eligible active link an address on each address-based transport it offers — {pools}. "
+    f"Nothing was pushed and nothing on the node was changed. {MAKE_THE_POOL_BIGGER}"
 )
 
 # What an apply is refused with on a node the state machine will not let serve again —
@@ -372,8 +380,8 @@ CANNOT_SERVE_AGAIN = (
     "this node is {state}, and applying a node is what puts it into service — which is "
     "the one move a {state} node is refused. That state is where an operator records "
     "that a host is gone, so bringing the record back would put an address that may now "
-    "answer for somebody else into every user's subscription and hand every active "
-    "user key material on it. Nothing was pushed, nobody was granted anything and "
+    "answer for somebody else into eligible users' subscriptions and hand those "
+    "users key material on it. Nothing was pushed, nobody was granted anything and "
     f"nothing about this node was changed. {REGISTER_IT_AGAIN}"
 )
 
@@ -499,8 +507,8 @@ NOT_IN_SERVICE_TO_PUSH = (
 # It names no user and no host. What it says is what this control plane knows: a grant
 # happened, it was undone, and the file that landed is older than the database again.
 ORPHANED_ON_THE_HOST = (
-    "This apply was also what put the node into service, so it granted every active "
-    "user an address on it before rendering — and that grant was undone when this "
+    "This apply was also what put the node into service, so it granted eligible active "
+    "links material on it before rendering — and that grant was undone when this "
     "failed, because an apply that fails must grant nobody. The file that DID land still "
     "carries them. Nobody is routed onto a degraded node and the next successful apply "
     "rewrites that file whole, but until one does, a daemon that comes up on that host "
@@ -556,10 +564,7 @@ async def render_for_node(session: AsyncSession, node: Node) -> dict[str, str]:
     rendered: dict[str, str] = {}
     view = nodes.node_view(node)
 
-    # This node's own way out, if it has one — M3. Read once per node rather than per
-    # transport, because it is a property of the NODE: an entry node has a hop and its
-    # users leave through it; a leaf has none and its users leave from it. What comes
-    # back is an address and nothing else, so nothing below learns what carries the hop.
+    # Ordinary listeners share an exit. A bound listener selects its hop below.
     hop_exit = await relay.exit_through_hop(session, node)
 
     # What this node opens by its OWN route instead of through the hop — M34. Read only
@@ -588,23 +593,30 @@ async def render_for_node(session: AsyncSession, node: Node) -> dict[str, str]:
         .order_by(NodeTransport.transport_name)
     )
 
+    routes = await relay.routes_for_entry(session, node)
     for node_transport in listed.scalars().unique():
         # A hop end is rendered as a PAIR with its far end, not as a server with a list
         # of users — see services/relay.py. Dispatched on the stored purpose, which
         # is topology, never on the transport's name.
         if node_transport.purpose in TransportPurpose.relays():
             peer = await relay.peer_of(session, node_transport)
+            route = routes.get(node_transport.id)
             rendered[node_transport.config_name] = relay.render_end(
-                node_transport, peer
+                node_transport, peer,
+                route_table=route.table if node_transport.dedicated and route else None,
             )
             continue
 
         result = await session.execute(
-            select(Credential).where(Credential.node_transport_id == node_transport.id)
+            select(Credential).join(Subscription, Subscription.id == Credential.subscription_id)
+            .where(Credential.node_transport_id == node_transport.id,
+                   Credential.user_id == Subscription.user_id, Subscription.revoked_at.is_(None))
         )
         # What this transport says about giving each consumer an address of its own,
         # resolved once per row rather than per credential — M17.
         spec = addresses.spec_for(node_transport.transport_name)
+        owner = (await relay.bound_owner(session, node_transport)
+                 if node_transport.dedicated else None)
         credentials = [
             # The user's own client-scoped material travels with the subject, and it
             # has to. A VLESS server config needs only the subject, so this looked
@@ -629,7 +641,8 @@ async def render_for_node(session: AsyncSession, node: Node) -> dict[str, str]:
             # A revoked user's rows are deleted rather than flagged, so this is a
             # belt-and-braces filter rather than the mechanism — see
             # services/users.py:revoke for why deletion is the real guarantee.
-            if row.user.is_active
+            if row.user.is_active and node.owner_user_id in (None, row.user_id)
+            and owner in (None, row.user_id)
         ]
         # The watch's own identity on this transport, if one was minted — M43.1 (HW-11).
         # It rides in every render so a re-apply or a rotation never locks the probe out.
@@ -646,6 +659,12 @@ async def render_for_node(session: AsyncSession, node: Node) -> dict[str, str]:
 
         transport = profile(node_transport.transport_name)
         try:
+            if node_transport.bound_hop_id is not None:
+                rendered[node_transport.config_name] = edge_relay.render_bound_server(
+                    node_transport.transport_name, view, nodes.render_params(node_transport),
+                    credentials, hop=node_transport.bound_hop_id, routes=routes,
+                )
+                continue
             rendered[node_transport.config_name] = transport.profile.render_server(
                 view,
                 nodes.render_params(node_transport),
@@ -993,14 +1012,15 @@ async def _nothing_to_apply(
         refusal = NOTHING_LEFT_TO_APPLY
     else:
         refusal = NOTHING_LEFT_TO_APPLY_UNPUSHED
-    if delivery_material is None:
-        return (
-            refusal + DELIVERY_MAY_STILL_BE_THERE
-            if refusal == NOTHING_LEFT_TO_APPLY
-            else refusal
-        )
+    if delivery_material is None and refusal == NOTHING_LEFT_TO_APPLY:
+        refusal += DELIVERY_MAY_STILL_BE_THERE
     if delivery_material:
-        return refusal.replace(NOTHING_CHANGED_ON_THE_NODE, DELIVERY_TAKEN_BACK)
+        refusal = refusal.replace(NOTHING_CHANGED_ON_THE_NODE, DELIVERY_TAKEN_BACK)
+    if node.owner_user_id is not None:
+        refusal = refusal.replace(
+            OFFER_ONE_AGAIN,
+            "Offer a transport to the assigned active user again, then apply this node.",
+        )
     return refusal
 
 
@@ -1353,6 +1373,157 @@ UNREACHED_KEPT_FINDING = (
 )
 
 
+def _may_hold_delivery(node: Node) -> bool:
+    return (
+        node.delivery_placed_digest is not None or node.delivery_placed_until is not None
+        or (delivery.delivery_site_address(node) is not None and bool(node.ssh_private_key))
+    )
+
+
+async def _record_first_host_key(
+    session: AsyncSession, node: Node, target: NodeTarget, learned: str
+) -> None:
+    # A concurrent apply can learn a key, or relocation can replace the SSH target,
+    # between constructing the target and completing the handshake.
+    await session.refresh(
+        node, ["ssh_host", "ssh_port", "ssh_user", "ssh_host_key"], with_for_update=True
+    )
+    if (node.ssh_host, node.ssh_port, node.ssh_user) != (target.host, target.port, target.username):
+        raise NodeOperationFailed("SSH coordinates changed during connection. Check the node.")
+    if node.ssh_host_key is None:
+        node.ssh_host_key = learned
+    elif node.ssh_host_key != learned:
+        raise NodeOperationFailed("The SSH host identity differs from the stored pin.")
+
+
+async def pin_owner_delivery(session: AsyncSession, node: Node) -> bool:
+    """Commit first contact alone, under the node write lock, before inspecting any files."""
+    if node.ssh_host_key or not _may_hold_delivery(node):
+        return False
+    try:
+        target = target_for(node, settings())
+        async with NodeConnection(target) as connection:
+            if not connection.learned_host_key:
+                raise NodeOperationFailed("SSH did not supply a host key.")
+            await _record_first_host_key(session, node, target, connection.learned_host_key)
+            await session.commit()
+        return True
+    except _NOT_PER_NODE:
+        raise
+    except Exception:
+        raise NodeOperationFailed(
+            "Could not confirm the SSH host identity. Previously issued delivery links may still "
+            "serve this node. Check SSH access and save again."
+        ) from None
+
+
+def _pinned_delivery_target(node: Node) -> NodeTarget:
+    if not node.ssh_host_key:
+        raise NodeOperationFailed("The delivery host identity must be confirmed again.")
+    return target_for(node, settings())
+
+
+async def prepare_owner_delivery(
+    session: AsyncSession, node: Node, owner_id: str | None
+) -> bool:
+    """Check for published files under the ownership lock; None performs no host writes.
+
+    Pruning for a recipient requires a durable recovery marker on the committed node.
+    """
+    # A host publishes only its own routes. A recorded placement survives a disabled
+    # row or an expired certificate, so neither is a reason to leave its files behind.
+    await session.refresh(node, [
+        "delivery_placed_digest", "delivery_placed_until", "ssh_private_key"
+    ])
+    recorded = node.delivery_placed_digest is not None or node.delivery_placed_until is not None
+    if not _may_hold_delivery(node):
+        return False
+
+    try:
+        async with NodeConnection(_pinned_delivery_target(node)) as connection:
+            # A first apply can stop after publication but before recording placement.
+            # Inspect only this host; an absent directory needs no file transfer.
+            if not recorded and not await delivery.has_published_directory(connection):
+                return False
+            if owner_id is not None:
+                keep = await delivery.owner_artifact_hashes(session, node, owner_id)
+                await delivery.prune_published(connection, keep)
+            return True
+    except _NOT_PER_NODE:
+        raise
+    except Exception:
+        raise NodeOperationFailed(
+            "Ownership was not saved. Previously issued delivery links may still serve this "
+            "node. Some files may already have been withdrawn. Restore host access and save again."
+        ) from None
+
+
+async def withdraw_route_delivery(
+    session: AsyncSession, node: Node, listener_id: str, *, keep_owner: str | None = None,
+) -> None:
+    keep = await delivery.unaffected_artifact_hashes(session, node, listener_id, keep_owner)
+    try:
+        async with NodeConnection(_pinned_delivery_target(node)) as connection:
+            await delivery.prune_published(connection, keep)
+    except _NOT_PER_NODE:
+        raise
+    except Exception:
+        raise NodeOperationFailed(
+            "Could not confirm withdrawal of this route's delivery files."
+        ) from None
+
+
+async def publish_owner_delivery(session: AsyncSession, node: Node) -> None:
+    """Replace live snapshots under the grant lock, from committed credentials only."""
+    try:
+        rows = [row for row in await nodes.serving_transports(session) if row.node_id == node.id]
+        artifacts = await delivery.artifacts_for_node(session, node, rows)
+        async with NodeConnection(_pinned_delivery_target(node)) as connection:
+            if not artifacts:
+                await delivery.prune_published(connection, [])
+                return
+            service = delivery_site.DELIVERY_SERVICE
+            if not await delivery.is_delivery_host(connection, node=node, enabled=rows):
+                await delivery.prune_published(connection, [])
+                raise NodeOperationFailed("This host cannot serve the delivery links.")
+            if delivery.placed_listener(node) is None:
+                # An interrupted placement may leave a staging tree without a listener.
+                running = await node_stack.running_containers(connection)
+                if service not in running.loaded:
+                    raise NodeOperationFailed("Delivery listener placement is unconfirmed.")
+            settled = await _publish_and_rebind_delivery(connection, artifacts, settings())
+            if service not in settled.serving:
+                raise NodeOperationFailed("The delivery listener did not resume.")
+    except SecretUnreadable:
+        raise SecretsUnreadable(
+            "Ownership was saved. A stored secret could not be decrypted. Restore the matching "
+            "HASHI_SECRET_KEY, then save the same selection to finish updating the links."
+        ) from None
+    except Exception:
+        raise NodeOperationFailed(
+            "Ownership was saved. Delivery files could not be confirmed. "
+            "Save the same selection again to finish updating the links."
+        ) from None
+
+
+async def _publish_and_rebind_delivery(
+    connection: NodeConnection, artifacts: list[node_delivery.Artifact], node_settings: Settings
+) -> serving.Settled:
+    await node_delivery.place_delivery(connection, artifacts=artifacts)
+    # The listener bind-mounts the directory itself. A swap requires a new mount
+    # even when the compose definition and every artifact byte stayed identical.
+    service = delivery_site.DELIVERY_SERVICE
+    await node_stack.restart_services(connection, [service])
+    return await serving.confirm_serving(
+        connection,
+        expected=[service],
+        listeners={service: _DELIVERY_SOCKET},
+        checks={},
+        interval=node_settings.node_settle_interval,
+        timeout=node_settings.node_settle_timeout,
+    )
+
+
 async def apply_node(
     session: AsyncSession, *, node_id: str, only_if_serving: bool = False
 ) -> Applied:
@@ -1375,6 +1546,17 @@ async def apply_node(
     session is left in service by a fan-out rather than degraded — see the ``target_for``
     arm below.
     """
+    await nodes.lock_grant_population(session)
+    # When a withdrawal is outstanding, an older render must finish before the
+    # revocation push renders and replaces it. Ownership uses the population lock
+    # above, so no new marker can arrive during this push.
+    pending_links = await session.scalars(
+        select(PendingWithdrawal.subscription_id)
+        .where(PendingWithdrawal.node_id == node_id)
+        .order_by(PendingWithdrawal.subscription_id)
+        .with_for_update()
+    )
+    has_pending_withdrawals = bool(pending_links.all())
     node = await nodes.get_node(session, node_id)
 
     # Re-read off the ROW rather than trusted off the copy this session is holding, for
@@ -1399,7 +1581,10 @@ async def apply_node(
     # it. Named rather than closed, for the reason ``_node_to_write`` gives: one operator,
     # one console, and the lock this would need is on the table the delivery endpoint
     # joins against.
-    await session.refresh(node, ["state"])
+    await session.refresh(node, [
+        "state", "owner_delivery_pending", "ssh_host_key", "ssh_host", "ssh_port",
+        "ssh_user", "ssh_private_key"
+    ])
 
     # THE MACHINE'S ANSWER, ASKED RATHER THAN RESTATED — and asked here, above everything
     # this function writes, dials and mints, which is the whole of the refusal. An apply
@@ -1616,8 +1801,8 @@ async def apply_node(
             reached = True
             # Persist a learned host key on the FIRST successful connection, so every
             # later connection is pinned and an interception fails loudly.
-            if connection.learned_host_key and not node.ssh_host_key:
-                node.ssh_host_key = connection.learned_host_key
+            if connection.learned_host_key:
+                await _record_first_host_key(session, node, target, connection.learned_host_key)
 
             await node_stack.prepare(connection)
             for config_name, config in configs.items():
@@ -1690,27 +1875,7 @@ async def apply_node(
             # whatever it did, so a data plane that does nothing successfully is up for
             # ever. The walk built exactly that image and the apply reported success over
             # a host with no tunnel device and 100% loss across its hop.
-            # AND THE DELIVERY LISTENER IS WATCHED LIKE EVERY OTHER CONTAINER — M27.6,
-            # and it is what keeps the Nodes screen's sentence about this host honest.
-            # Without it the one container this node runs for a PERSON rather than for a
-            # client of a transport was the only one nothing confirmed: it declares
-            # ``logging: driver: none``, so a listener that will not bind leaves no
-            # diagnostics, and the apply reported success over a host answering no
-            # refresh at all. It costs nothing to ask — the service carries the same
-            # config-digest label the data planes do, and ``running_containers`` keys its
-            # answer by compose service name, so it arrives in the same reading.
-            #
-            # It is also what closes the ordering hazard ``placement`` deliberately
-            # leaves open: a transport put on this socket before a certificate existed is
-            # met here, with the port named, rather than by a refusal nobody could have
-            # acted on at the time.
-            watched = dict(configs)
-            if serves_delivery:
-                watched[delivery_site.DELIVERY_SERVICE] = listener.site
-                listeners[delivery_site.DELIVERY_SERVICE] = Listener(
-                    port=delivery_site.DELIVERY_PORT,
-                    protocols=frozenset({delivery_site.DELIVERY_LAYER4}),
-                )
+            # Delivery is confirmed separately after its directory swap, below.
             # AND EACH TRANSPORT'S OWN SERVING QUESTION — M26's fourth walk, where the
             # port question above was defeated twice: by ``nc`` on the number, and by
             # the real daemon holding the port and none of its peers, which is what a
@@ -1722,7 +1887,7 @@ async def apply_node(
             checks = serving_checks(placed, configs)
             settled = await serving.confirm_serving(
                 connection,
-                expected=watched,
+                expected=configs,
                 listeners=listeners,
                 checks=checks,
                 interval=node_settings.node_settle_interval,
@@ -1744,7 +1909,7 @@ async def apply_node(
             # longer wait in it. REJECTED: restarting every refused service — it throws
             # away a slow host's start and begins it again, the false red walk 4 measured,
             # made worse.
-            restarted = left_alone_and_refused(before, settled, watched)
+            restarted = left_alone_and_refused(before, settled, configs)
             if restarted:
                 logger.info(
                     "restarting %d service(s) refused on an unchanged configuration",
@@ -1753,7 +1918,7 @@ async def apply_node(
                 await node_stack.restart_services(connection, restarted)
                 settled = await serving.confirm_serving(
                     connection,
-                    expected=watched,
+                    expected=configs,
                     listeners=listeners,
                     checks=checks,
                     interval=node_settings.node_settle_interval,
@@ -1777,15 +1942,9 @@ async def apply_node(
             # And the transport's own NO — walk 4 — in its own clause, in the probe's
             # own words (``edge.health.probe``), for the reason the clause above is.
             not_serving = list(settled.not_serving)
-            # Over ``watched`` and not ``configs``: the site file is the delivery
-            # service's configuration exactly as a rendered config is a transport's, and
-            # the digest the service was created with is the digest of that text — so a
-            # host handed a renewed certificate under a container Compose did not
-            # recreate is named here, by the same comparison, rather than serving the
-            # expired one while the apply reports success.
             stale = sorted(
                 name
-                for name, config in watched.items()
+                for name, config in configs.items()
                 if name in loaded and loaded[name] != node_stack.digest_of(config)
             )
             # What this apply could NOT measure for itself. Read inside the connection
@@ -1826,8 +1985,20 @@ async def apply_node(
             # host that has STOPPED being one. ``is_delivery_host`` is the whole of the
             # decision and it takes no setting from anybody — see it for how both halves
             # are read off what is already true.
+            delivery_unchecked = False
             if serves_delivery:
-                await node_delivery.place_delivery(connection, artifacts=artifacts)
+                rebound = await _publish_and_rebind_delivery(connection, artifacts, node_settings)
+                service = delivery_site.DELIVERY_SERVICE
+                not_running.extend((*rebound.absent, *rebound.restarting))
+                not_listening.extend(rebound.not_listening)
+                if service in rebound.unchecked:
+                    unmeasured = tuple(sorted({*unmeasured, service}))
+                    delivery_unchecked = has_pending_withdrawals or node.owner_delivery_pending
+                port_only = tuple(sorted((*port_only, *rebound.port_only)))
+                if service in rebound.staying_up and (
+                    rebound.staying_up[service] != node_stack.digest_of(listener.site)
+                ):
+                    stale.append(service)
             else:
                 await node_delivery.remove_delivery(connection)
                 # AND THE LISTENER'S OWN FILES, which are not the material and are not
@@ -1905,7 +2076,7 @@ async def apply_node(
             f"the node could not be configured and has been marked degraded: {reason}"
         ) from exc
 
-    if not_running or not_listening or not_serving or stale:
+    if not_running or not_listening or not_serving or stale or delivery_unchecked:
         # Three different faults, named separately because they send the operator to
         # different places: a container that never came up is a config the daemon
         # rejected, one that is up holding nothing is a daemon that started and bound
@@ -1928,6 +2099,7 @@ async def apply_node(
                 f"{', '.join(not_serving)}"
                 if not_serving
                 else "",
+                "delivery listener binding could not be confirmed" if delivery_unchecked else "",
                 f"still running an older configuration: {', '.join(stale)}" if stale else "",
             )
             if part
@@ -2126,6 +2298,10 @@ async def apply_node(
     # that tells the operator which of the two clears a finding and what each one
     # establishes.
     if not unmeasured:
+        if has_pending_withdrawals:
+            await session.execute(
+                delete(PendingWithdrawal).where(PendingWithdrawal.node_id == node.id)
+            )
         node.last_probe_at = None
         node.last_probe_finding = None
 
@@ -2191,6 +2367,7 @@ class NotUpdated(enum.StrEnum):
     # what makes it the more dangerous of the three, is that the process may still be
     # running the file that authorises the withdrawn credential.
     NOT_SERVING = "not-serving"
+    UNCONFIRMED = "unconfirmed"
 
     # The node is not serving anyone and the operation that reached it was not aimed at
     # this node — M23, round 4. Nothing was pushed, deliberately: a fan-out does not put a

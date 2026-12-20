@@ -54,8 +54,15 @@ TELEGRAM_SETTINGS = (
 E2E_BLOCK = range(54200, 54300)
 
 
+class ComposeLoader(yaml.SafeLoader):
+    """Read Compose sequence replacements when inspecting service declarations."""
+
+
+ComposeLoader.add_constructor("!override", ComposeLoader.construct_sequence)
+
+
 def load(path: pathlib.Path) -> dict:
-    return yaml.safe_load(path.read_text())
+    return yaml.load(path.read_text(), Loader=ComposeLoader)
 
 
 @pytest.fixture(scope="module")
@@ -513,3 +520,15 @@ def test_no_request_line_reaches_stderr(fake: str) -> None:
         time.sleep(0.2)
     assert captured.getvalue() == "", f"the fake wrote to stderr:\n{captured.getvalue()}"
     assert TOKEN not in captured.getvalue()
+
+
+def test_pn_12_compose_override_is_sequence_only_and_local(tmp_path):
+    """PN-12: inspect the replacement sequence without extending the global safe loader."""
+    path = tmp_path / "fixture.yml"
+    path.write_text("volumes: !override [stand]")
+    assert load(path) == {"volumes": ["stand"]}
+    with pytest.raises(yaml.constructor.ConstructorError):
+        yaml.safe_load(path.read_text())
+    path.write_text("volumes: !override {unexpected: mapping}")
+    with pytest.raises(yaml.constructor.ConstructorError):
+        load(path)

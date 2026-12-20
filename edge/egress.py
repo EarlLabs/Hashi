@@ -138,15 +138,11 @@ class EgressNotRenderable(Exception):
 
 @dataclass(frozen=True)
 class WgQuickHooks:
-    """The two hook lines a wg-quick config carries for one egress policy.
-
-    Two fields rather than a rendered fragment because the template places them, and
-    because ``up`` and ``down`` have to be checkable against each other — that they
-    describe the same rules is M14.2, and a test asserts it.
-    """
+    """Lifecycle commands for one wg-quick egress policy."""
 
     up: str
     down: str
+    pre_up: str | None = None
 
 
 # The rules, as (table, chain, rule) — one place, so ``PostUp`` and ``PostDown`` cannot
@@ -525,19 +521,7 @@ def _user_rules(
     )
 
 
-# The routing table the way out through a hop is written into, and the ONLY constant in
-# this module that is not derived from the node's own record.
-#
-# It has to be a number: ``ip`` reads a table by name only from ``/etc/iproute2/rt_tables``,
-# which is host state this project does not create (a node holds nothing that cannot be
-# regenerated). 51820 is wg-quick's own table and is deliberately NOT reused — a hop end
-# renders ``Table = off`` precisely so wg-quick installs nothing, and sharing its number
-# would put our route where its teardown looks.
-#
-# One number for the whole node, which is a limit rather than an oversight: two hop ends
-# dialling out of ONE node would both add a default route here and the second ``ip route
-# add`` would fail — loudly, at ``PostUp``, taking that container down rather than
-# silently stealing the first hop's traffic. A node has one way out.
+# The shared hop retains its original routing table across upgrades.
 HOP_ROUTE_TABLE = "51821"
 
 # What the far end of the hop is allowed to send us, and therefore what we may send it.
@@ -573,10 +557,10 @@ NO_ROUTES = "off"
 #
 # And it never logs. ``ip`` has no logging target to reach for, but the rule holds here
 # as everywhere: nothing this project renders may record a connection.
-def _hop_rules(exit_via: str) -> tuple[tuple[str, str], ...]:
+def _hop_rules(exit_via: str, table: int) -> tuple[tuple[str, str], ...]:
     return (
-        ("rule", f"from {exit_via} lookup {HOP_ROUTE_TABLE}"),
-        ("route", f"default dev %i table {HOP_ROUTE_TABLE}"),
+        ("rule", f"from {exit_via} lookup {table}"),
+        ("route", f"default dev %i table {table}"),
     )
 
 
@@ -631,6 +615,7 @@ def wg_quick_hooks(
     tunnel_address: str,
     exit_via: str | None = None,
     *,
+    route_table: int = int(HOP_ROUTE_TABLE),
     client_dns: Sequence[str] = (),
     node_resolver: str | None = None,
 ) -> WgQuickHooks | None:
@@ -657,7 +642,24 @@ def wg_quick_hooks(
     every other policy — a hop end carries nobody's device.
     """
     if egress is Egress.HOP:
-        rules = _hop_rules(exit_via or "")
+        if type(route_table) is not int or not int(HOP_ROUTE_TABLE) <= route_table < 2**32:
+            raise EgressNotRenderable("the hop routing table is outside the supported range")
+        if route_table != int(HOP_ROUTE_TABLE):
+            source = str(ipaddress.IPv4Address(exit_via))
+            selector = f"from {source} table {route_table}"
+            route = f"default dev %i table {route_table} metric 1"
+            # Retain the negative route for sockets that outlive the tunnel address.
+            # Only the live device route belongs to this interface's lifetime.
+            return WgQuickHooks(
+                pre_up=(
+                    f"ip route replace unreachable default table {route_table} metric 32767 && "
+                    f'existing=$(ip -4 rule show {selector}) && if [ -z "$existing" ]; then '
+                    f"ip rule add {selector}; fi"
+                ),
+                up=f"ip route replace {route}",
+                down=f"ip route del {route} || true",
+            )
+        rules = _hop_rules(exit_via or "", route_table)
         # ``add``/``del`` rather than iptables' ``-I``/``-D``, and no position: a rule is
         # ordered by its priority and a route by its table, neither of which is an index
         # into a chain.
@@ -747,6 +749,7 @@ def wg_quick_egress(
     tunnel_address: str,
     exit_via: str | None = None,
     *,
+    route_table: int = int(HOP_ROUTE_TABLE),
     client_dns: Sequence[str] = (),
     node_resolver: str | None = None,
 ) -> WgQuickEgress:
@@ -812,7 +815,9 @@ def wg_quick_egress(
         )
 
     return WgQuickEgress(
-        hooks=wg_quick_hooks(egress, tunnel_address, _bare_address(exit_via)),
+        hooks=wg_quick_hooks(
+            egress, tunnel_address, _bare_address(exit_via), route_table=route_table
+        ),
         # wg-quick installs NOTHING for this interface. That is what makes the wide
         # AllowedIPs below safe: the tool's own answer to a default route is a default
         # route in the main table, which would take the node's SSH session with it.

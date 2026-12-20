@@ -37,6 +37,7 @@ import asyncio
 import os
 import pathlib
 import re
+import subprocess
 import sys
 
 # asyncpg is a runtime dependency of the control plane, so it is in .venv and not
@@ -167,10 +168,22 @@ def main() -> int:
     parser.add_argument(
         "--tables", action="store_true", help="list the tables this role may read"
     )
+    parser.add_argument("--stand-stdin", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args()
+    if args.stand_stdin:
+        if os.environ.get("M44_PRIVATE_CONTROL") != "1":
+            return 2
+        args.sql = sys.stdin.read()
+
 
     if args.tables:
-        return asyncio.run(run(TABLES))
+        if os.environ.get("M44_PRIVATE_WALK") == "1":
+            args.sql = (
+                "SELECT DISTINCT table_name FROM information_schema.column_privileges "
+                "WHERE grantee = current_user AND privilege_type = 'SELECT' ORDER BY table_name"
+            )
+        else:
+            return asyncio.run(run(TABLES))
     if not args.sql:
         parser.error("give a SELECT statement, or --tables")
     try:
@@ -178,6 +191,9 @@ def main() -> int:
     except Rejected as exc:
         print(f"refused: {exc}", file=sys.stderr)
         return 2
+    if os.environ.get("M44_PRIVATE_WALK") == "1" and not args.stand_stdin:
+        walk = pathlib.Path(__file__).with_name("private-nodes.sh")
+        return subprocess.run([walk, "query"], input=statement, text=True).returncode
     return asyncio.run(run(statement))
 
 

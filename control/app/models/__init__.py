@@ -31,7 +31,7 @@ from control.app.models.routing import (
     VersionStatus,
 )
 from control.app.models.telegram import TelegramAccount
-from control.app.models.user import Credential, Subscription, User
+from control.app.models.user import Credential, PendingWithdrawal, Subscription, User
 
 __all__ = [
     "AlertKind",
@@ -47,6 +47,7 @@ __all__ = [
     "NodeState",
     "NodeTransport",
     "OwnerList",
+    "PendingWithdrawal",
     "ProbeCredential",
     "RoutingListVersion",
     "RoutingOwnerEntry",

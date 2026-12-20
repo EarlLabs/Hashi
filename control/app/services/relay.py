@@ -21,10 +21,12 @@ HOW:  a hop is two ordinary ``NodeTransport`` rows that point at each other, mar
 import json
 import logging
 from collections.abc import Iterable
+from typing import NamedTuple
 
 from pydantic import ValidationError
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import aliased
 
 from control.app.errors import (
     DomainError,
@@ -32,10 +34,11 @@ from control.app.errors import (
     NoExitThroughTheHop,
     NotFound,
 )
-from control.app.models import AuditAction, Node, NodeTransport, TransportPurpose
+from control.app.models import AuditAction, Node, NodeState, NodeTransport, TransportPurpose
 from control.app.services import audit, keymaterial, nodes, placement, transports
 from control.app.settings import bound_settings
 from edge import relay as edge_relay
+from edge.egress import EgressNotRenderable
 from edge.registry import KeyScope, discover, profile
 
 logger = logging.getLogger(__name__)
@@ -71,8 +74,78 @@ async def peer_of(session: AsyncSession, end: NodeTransport) -> NodeTransport:
     return peer
 
 
-async def exit_through_hop(session: AsyncSession, node: Node) -> str | None:
-    """The address on this node that its users' traffic must leave through — M3.
+def _check_pair(end: NodeTransport, peer: NodeTransport) -> None:
+    if (peer.peer_node_transport_id != end.id or end.peer_node_transport_id != peer.id
+            or peer.node_id == end.node_id or peer.purpose == end.purpose
+            or peer.purpose not in TransportPurpose.relays()
+            or end.purpose not in TransportPurpose.relays()
+            or peer.transport_name != end.transport_name or peer.dedicated != end.dedicated):
+        raise DomainError("the hop ends disagree about their binding")
+
+
+async def bound_peer(session: AsyncSession, row: NodeTransport) -> NodeTransport:
+    """Resolve both ends before using a dedicated listener for access or routing."""
+    end = await session.get(NodeTransport, row.bound_hop_id) if row.bound_hop_id else None
+    if (not row.dedicated or row.purpose != TransportPurpose.USERS
+            or end is None or not end.dedicated
+            or end.node_id != row.node_id or end.purpose != TransportPurpose.RELAY_ENTRY):
+        raise DomainError("the dedicated entry row has an invalid hop binding")
+    peer = await peer_of(session, end)
+    _check_pair(end, peer)
+    return peer
+
+
+class EligibleExit(NamedTuple):
+    name: str
+    location_label: str
+    owner_user_id: str | None
+
+
+async def eligible_far_node(
+    session: AsyncSession, row: NodeTransport, *, require_serving: bool = False,
+) -> EligibleExit | None:
+    """Only a live reciprocal binding supplies ownership. NULL ownership then means public."""
+    from control.app.services.apply import cannot_serve_again  # noqa: PLC0415
+
+    applicable = [state for state in NodeState if not cannot_serve_again(state)]
+    entry = aliased(Node)
+    near, far = aliased(NodeTransport), aliased(NodeTransport)
+    result = await session.execute(
+        select(Node.name, Node.location_label, Node.owner_user_id)
+        .select_from(NodeTransport)
+        .join(near, near.id == NodeTransport.bound_hop_id)
+        .join(far, far.id == near.peer_node_transport_id)
+        .join(Node, Node.id == far.node_id)
+        .join(entry, entry.id == near.node_id)
+        .where(
+            Node.state.in_(NodeState.serving() if require_serving else applicable),
+            entry.state.in_(applicable),
+            NodeTransport.id == row.id, NodeTransport.dedicated.is_(True),
+            NodeTransport.enabled.is_(True), NodeTransport.purpose == TransportPurpose.USERS,
+            near.node_id == NodeTransport.node_id, near.purpose == TransportPurpose.RELAY_ENTRY,
+            far.node_id != near.node_id, far.purpose == TransportPurpose.RELAY_LEAF,
+            far.peer_node_transport_id == near.id, far.transport_name == near.transport_name,
+            near.dedicated.is_(True), far.dedicated.is_(True),
+            near.enabled.is_(True), far.enabled.is_(True),
+        )
+    )
+    exit_row = result.one_or_none()
+    return EligibleExit(*exit_row) if exit_row is not None else None
+
+
+async def bound_owner(session: AsyncSession, row: NodeTransport) -> str | None:
+    peer = await bound_peer(session, row)
+    result = await session.execute(select(Node.owner_user_id).where(Node.id == peer.node_id))
+    owner = result.one_or_none()
+    if owner is None:
+        raise DomainError("the dedicated entry hop has no far node")
+    return owner.owner_user_id
+
+
+async def exit_through_hop(
+    session: AsyncSession, node: Node, row: NodeTransport | None = None
+) -> str | None:
+    """The tunnel source for a listener, or the ordinary shared source when row is omitted.
 
     ``None`` for a node with no hop of its own: a leaf, or a single-box deployment. That
     is every node that has always exited directly and must keep doing so, which is why
@@ -84,24 +157,26 @@ async def exit_through_hop(session: AsyncSession, node: Node) -> str | None:
     no exit. Filtering on ``enabled`` would instead hand that node back its direct
     outbound: a user in Russia exiting in Russia the moment somebody unticks a box.
     """
+    if row is not None and row.node_id != node.id:
+        raise DomainError("the listener belongs to a different entry")
+    if row is not None and row.dedicated:
+        await bound_peer(session, row)
+        end = await session.get(NodeTransport, row.bound_hop_id)
+        return edge_relay.exit_via(hop_view(end))
     result = await session.execute(
         select(NodeTransport)
         .where(NodeTransport.node_id == node.id)
         .where(NodeTransport.purpose == TransportPurpose.RELAY_ENTRY)
+        .where(NodeTransport.dedicated.is_(False))
         .order_by(NodeTransport.transport_name)
     )
     ends = list(result.scalars().unique())
     if not ends:
         return None
     if len(ends) > 1:
-        # Refused rather than resolved by picking one. A node has ONE way out — the route
-        # both hops would install lives in a single table on the host, so the second
-        # container's PostUp fails and the tunnel that ends up carrying the traffic is
-        # whichever came up first. An operator reading "this node dials two hops" can fix
-        # it; an operator reading nothing cannot.
         raise DomainError(
-            f"node {node.name!r} is the entry end of {len(ends)} hops, and a node can "
-            "have only one way out. Dissolve all but one before applying it."
+            f"node {node.name!r} has {len(ends)} shared exits. Select one shared hop "
+            "before applying it."
         )
     return edge_relay.exit_via(
         edge_relay.HopEnd(node=nodes.node_view(node), params=nodes.render_params(ends[0]))
@@ -133,6 +208,7 @@ async def dials_a_hop(session: AsyncSession, node_id: str) -> bool:
         select(NodeTransport.id)
         .where(NodeTransport.node_id == node_id)
         .where(NodeTransport.purpose == TransportPurpose.RELAY_ENTRY)
+        .where(NodeTransport.dedicated.is_(False))
         .limit(1)
     )
     return result.first() is not None
@@ -146,7 +222,21 @@ def hop_view(node_transport: NodeTransport) -> edge_relay.HopEnd:
     )
 
 
-def render_end(end: NodeTransport, peer: NodeTransport) -> str:
+async def routes_for_entry(session: AsyncSession, node: Node) -> dict[str, edge_relay.HopRoute]:
+    ends = [end for end in await hop_ends(session, node.id)
+            if end.purpose == TransportPurpose.RELAY_ENTRY]
+    shared = [end.id for end in ends if not end.dedicated]
+    if len(shared) > 1:
+        raise DomainError("the entry has more than one shared exit")
+    try:
+        return edge_relay.hop_routes(
+            {end.id: hop_view(end) for end in ends}, shared=next(iter(shared), None)
+        )
+    except (edge_relay.HopNotRenderable, KeyError, ValueError):
+        raise DomainError("the entry has invalid or conflicting hop routes") from None
+
+
+def render_end(end: NodeTransport, peer: NodeTransport, *, route_table: int | None = None) -> str:
     """This end's configuration for the hop it belongs to.
 
     Both ends are rendered together — a hop is only expressible as a pair — and the one
@@ -154,10 +244,17 @@ def render_end(end: NodeTransport, peer: NodeTransport) -> str:
     (only the entry dials) come out of ``edge.relay`` rather than being reconstructed
     here from the purpose column.
     """
+    _check_pair(end, peer)
+    leaf = peer if end.purpose == TransportPurpose.RELAY_ENTRY else end
+    if not end.dedicated and leaf.node.owner_user_id is not None:
+        raise DomainError(nodes.PRIVATE_NODE_IS_NO_EXIT.format(name=leaf.node.name))
+    if end.dedicated and end.purpose == TransportPurpose.RELAY_ENTRY and route_table is None:
+        raise DomainError("the dedicated hop needs its own route table")
     near, far = hop_view(end), hop_view(peer)
     if end.purpose == TransportPurpose.RELAY_ENTRY:
         entry_config, _ = edge_relay.render_hop(
-            end.transport_name, entry=near, leaf=far
+            end.transport_name, entry=near, leaf=far,
+            **({"route_table": route_table} if route_table is not None else {}),
         )
         return entry_config
     _, leaf_config = edge_relay.render_hop(end.transport_name, entry=far, leaf=near)
@@ -369,6 +466,9 @@ def _without(text: str, values: list[str], marker: str = WITHHELD) -> str:
 async def establish_hop(
     session: AsyncSession,
     *,
+    dedicated: bool = False,
+    template_id: str | None = None,
+    listener_port: int | None = None,
     entry_node_id: str,
     leaf_node_id: str,
     transport_name: str,
@@ -382,6 +482,11 @@ async def establish_hop(
     would leave the operator with a node that looks configured and an exit that is
     unreachable — which is the failure mode this whole module is shaped around.
     """
+    if not dedicated and (template_id is not None or listener_port is not None):
+        raise DomainError("listener placement requires a dedicated hop")
+    await nodes.lock_topology(session)
+    await session.execute(select(Node.id).where(Node.id.in_([entry_node_id, leaf_node_id]))
+                          .order_by(Node.id).with_for_update())
     installed = discover()
     if transport_name not in installed:
         raise NotFound(
@@ -394,6 +499,35 @@ async def establish_hop(
 
     entry_node = await nodes.get_node(session, entry_node_id)
     leaf_node = await nodes.get_node(session, leaf_node_id)
+
+    # An ordinary request always selects a shared exit, even for an owned far node.
+    await session.refresh(entry_node, ["owner_user_id"])
+    await session.refresh(leaf_node, ["owner_user_id"], with_for_update=True)
+    if not dedicated and leaf_node.owner_user_id is not None:
+        raise DomainError(nodes.PRIVATE_NODE_IS_NO_EXIT.format(name=leaf_node.name))
+
+    offers = await nodes.user_facing_on(session, entry_node.id)
+    template = None
+    if dedicated:
+        if await session.scalar(select(NodeTransport.id).where(
+            NodeTransport.node_id == leaf_node_id, NodeTransport.dedicated.is_(True),
+            NodeTransport.purpose == TransportPurpose.RELAY_LEAF,
+        ).limit(1)):
+            raise DomainError("the private node already has a dedicated hop")
+        if leaf_node.owner_user_id is None or entry_node.owner_user_id is not None:
+            raise DomainError("a dedicated hop needs a public entry and a private far node")
+        templates = [
+            row for row in offers
+            if row.enabled and row.bound_hop_id is None
+            and (template_id is None or row.id == template_id)
+            and row.transport_name in installed
+            and installed[row.transport_name].serves_users_through_a_hop
+        ]
+        if len(templates) != 1:
+            raise DomainError("select one enabled entry listener as the dedicated route template")
+        template = templates[0]
+    elif await dials_a_hop(session, entry_node.id):
+        raise DomainError("the entry already has a shared exit")
 
     # THE SECOND DOOR — M25, and the same rule as ``nodes._enable``'s approached from the
     # other side. Giving a node a hop is giving its users ``Egress.HOP``, so every
@@ -421,7 +555,8 @@ async def establish_hop(
     # answering them with "already offers" is this panel disagreeing with itself about
     # the row they are looking at; the withdrawn sentence says what is true of it and why
     # a row nobody is being served on still stands in the way (M25's second walk).
-    for offer in await nodes.user_facing_on(session, entry_node.id):
+    ordinary_offers = [] if dedicated else offers
+    for offer in ordinary_offers:
         offered = installed.get(offer.transport_name)
         if offered is not None and not offered.serves_users_through_a_hop:
             refusal = (
@@ -511,6 +646,7 @@ async def establish_hop(
         secret_keys = set(minted.secrets)
         ends.append(
             NodeTransport(
+                node=node,
                 node_id=node.id,
                 transport_name=transport_name,
                 config_name=config_name,
@@ -519,6 +655,7 @@ async def establish_hop(
                     {k: v for k, v in validated.items() if k in secret_keys}
                 ),
                 purpose=purpose,
+                dedicated=dedicated,
                 # A hop is never in a subscription, so ``enabled`` says only that the
                 # tunnel should be running.
                 enabled=True,
@@ -550,6 +687,32 @@ async def establish_hop(
     await session.flush()
     entry_end.peer_node_transport_id = leaf_end.id
     leaf_end.peer_node_transport_id = entry_end.id
+    if template is not None:
+        from control.app.services import users  # noqa: PLC0415
+
+        routes = await routes_for_entry(session, entry_node)
+        params = dict(template.params)
+        if listener_port is None:
+            listener_port = await placement.next_listener_port(
+                session, entry_node, template, bound_settings()
+            )
+        params[transports.PORT_FIELD] = listener_port
+        listener = await nodes._enable(
+            session, node_id=entry_node.id, transport_name=template.transport_name, params=params,
+        )
+        try:
+            edge_relay.render_bound_server(listener.transport_name, nodes.node_view(entry_node),
+                                          nodes.render_params(listener), hop=entry_end.id,
+                                          routes=routes)
+        except (ValueError, EgressNotRenderable, edge_relay.HopNotRenderable):
+            raise DomainError("the entry settings cannot render this dedicated listener") from None
+        listener.dedicated = True
+        listener.bound_hop_id = entry_end.id
+        await session.flush()
+        if entry_node.state in NodeState.serving():
+            owner = await users.get_user(session, leaf_node.owner_user_id)
+            if owner.is_active:
+                await users.grant_on(session, owner, [listener])
     # Which two nodes, by the names the operator gave them, in the order the tunnel
     # runs: the entry dials, the leaf waits. Neither end's parameters and neither
     # node's address — a hop's twenty-two typed values are what this table has no
@@ -573,11 +736,73 @@ async def dissolve_hop(session: AsyncSession, *, node_transport_id: str) -> list
     that is no longer configured — a node still holding a tunnel interface for an exit
     that has been decommissioned.
     """
-    end = await session.get(NodeTransport, node_transport_id)
+    await nodes.lock_topology(session)
+    end = await session.get(NodeTransport, node_transport_id, populate_existing=True)
     if end is None:
         raise NotFound("no such transport on any node")
     if end.purpose not in TransportPurpose.relays():
         raise DomainError("that transport is not part of a hop")
+
+    if end.dedicated and (
+        end.purpose == TransportPurpose.RELAY_ENTRY or end.peer_node_transport_id is not None
+    ):
+        from control.app.services import apply  # noqa: PLC0415
+
+        peer = await peer_of(session, end) if end.peer_node_transport_id is not None else None
+        if peer is not None:
+            _check_pair(end, peer)
+        near = end if end.purpose == TransportPurpose.RELAY_ENTRY else peer
+        entry_id = near.node_id
+        entry = await nodes._lock_owner_assignment(session, entry_id)
+        affected_nodes = [end.node_id] + ([peer.node_id] if peer is not None else [])
+        near_id = near.id
+        pin = entry.ssh_host_key
+        while True:
+            if await apply.pin_owner_delivery(session, entry):
+                pin = entry.ssh_host_key
+            elif (not entry.owner_delivery_pending
+                  and await apply.prepare_owner_delivery(session, entry, None)):
+                entry.owner_delivery_pending = True
+                await session.commit()
+            else:
+                break
+            session.expire_all()
+            entry = await nodes._lock_owner_assignment(session, entry_id)
+            if entry.ssh_host_key != pin:
+                raise DomainError("The SSH host identity changed before removal.")
+        end = await session.get(NodeTransport, node_transport_id, populate_existing=True)
+        if end is None:
+            return affected_nodes
+        listener = await session.scalar(select(NodeTransport).where(
+            NodeTransport.bound_hop_id == near_id))
+        if listener is not None:
+            if not listener.dedicated or listener.purpose != TransportPurpose.USERS or (
+                listener.node_id != entry_id
+            ):
+                raise DomainError("the dedicated entry row has an invalid hop binding")
+            if end.peer_node_transport_id is not None:
+                await bound_peer(session, listener)
+            await nodes.remember_withdrawals(session, listener)
+            if entry.owner_delivery_pending:
+                await apply.withdraw_route_delivery(session, entry, listener.id)
+            await session.delete(listener)
+            await session.flush()
+
+        if entry.owner_delivery_pending:
+            # Keep both hop IDs addressable until the committed credential withdrawal
+            # has been published. A retry through either end resumes here.
+            if listener is not None:
+                await session.commit()
+                session.expire_all()
+                entry = await nodes._lock_owner_assignment(session, entry_id)
+                if entry.ssh_host_key != pin:
+                    raise DomainError("The SSH host identity changed before publication.")
+                end = await session.get(NodeTransport, node_transport_id)
+                if end is None:
+                    return affected_nodes
+            if entry.owner_delivery_pending:
+                await apply.publish_owner_delivery(session, entry)
+                entry.owner_delivery_pending = False
 
     affected = [end.node_id]
     # Read before anything is deleted, and off the loaded rows: both names are gone
@@ -590,6 +815,7 @@ async def dissolve_hop(session: AsyncSession, *, node_transport_id: str) -> list
     if end.peer_node_transport_id is not None:
         peer = await session.get(NodeTransport, end.peer_node_transport_id)
         if peer is not None:
+            _check_pair(end, peer)
             affected.append(peer.node_id)
             labels[1] = (await nodes.get_node(session, peer.node_id)).name
             if end.purpose == TransportPurpose.RELAY_LEAF:

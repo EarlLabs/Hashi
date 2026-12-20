@@ -1,0 +1,90 @@
+# Data-plane namespaces for the disposable private-node walk. No published ports.
+x-node: &node
+  init: true
+  image: hashi-e2e-m43-prober
+  pull_policy: never
+  cap_add: [NET_ADMIN]
+  devices: [/dev/net/tun:/dev/net/tun]
+  sysctls:
+    net.ipv4.ip_forward: "1"
+    net.ipv4.conf.all.rp_filter: "0"
+    net.ipv4.conf.default.rp_filter: "0"
+  entrypoint: ["/bin/sh", "-ec", "while :; do sleep 3600; done"]
+  tmpfs: ["/run/private-stand:mode=0700"]
+  logging: {driver: none}
+
+services:
+  entry:
+    <<: *node
+    volumes: [m44-entry:/run/m44-jobs/entry]
+    networks:
+      measurement: {ipv4_address: 192.88.99.11}
+  shared:
+    <<: *node
+    volumes: [m44-shared:/run/m44-jobs/shared]
+    networks:
+      measurement: {ipv4_address: 192.88.99.12}
+  private:
+    <<: *node
+    volumes: [m44-private:/run/m44-jobs/private]
+    networks:
+      measurement: {ipv4_address: 192.88.99.13}
+  device:
+    image: hashi-e2e-m44-device
+    tmpfs: ["/tmp:mode=1777"]
+    pull_policy: never
+    cap_drop: [ALL]
+    networks: [measurement]
+    entrypoint: ["/bin/sh", "-ec", "while :; do sleep 3600; done"]
+    logging: {driver: none}
+  decoy:
+    image: caddy:2.8.4-alpine
+    pull_policy: never
+    networks:
+      measurement: {ipv4_address: 192.88.99.21}
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        exec caddy run --adapter caddyfile --config - <<'CADDY'
+        {
+          auto_https disable_redirects
+          skip_install_trust
+          default_sni stand.invalid
+          log {
+            output discard
+          }
+        }
+        https://stand.invalid {
+          tls internal
+          respond "ready"
+        }
+        CADDY
+    logging: {driver: none}
+  observer:
+    image: hashi-e2e-m43-prober
+    pull_policy: never
+    cap_drop: [ALL]
+    read_only: true
+    tmpfs: ["/run/private-stand:mode=0700"]
+    entrypoint: ["/bin/sh", "-ec", "while :; do sleep 3600; done"]
+    networks:
+      measurement: {ipv4_address: 192.88.99.20}
+    logging: {driver: none}
+
+networks:
+  measurement:
+    internal: true
+    ipam:
+      config:
+        - subnet: 192.88.99.0/24
+
+volumes:
+  m44-entry:
+    external: true
+    name: ${M44_PROJECT:?}_m44-entry
+  m44-shared:
+    external: true
+    name: ${M44_PROJECT:?}_m44-shared
+  m44-private:
+    external: true
+    name: ${M44_PROJECT:?}_m44-private

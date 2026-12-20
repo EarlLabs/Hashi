@@ -52,7 +52,7 @@ USAGE = (
     "/removeuser @username or user-id — revokes their access and every link. "
     "/links — your links. /addlink <label> — add your link. "
     "/removelink <link-id> — revoke your link. "
-    "/adduser <nickname> — one nickname per line — adds them, pushes them to every "
+    "/adduser <nickname> — one nickname per line — adds them, pushes them to each eligible "
     "serving node and replies with their links. /nodes — which serving nodes are behind "
     "what would be pushed, with the /apply for each. /apply <name> — the Nodes screen's "
     "Apply, for that one node. Everything else is on the panel."
@@ -285,7 +285,7 @@ def _personal_reach(outcome: onboarding.ReachOutcome) -> str:
     if not outcome.complete:
         return "Link saved, but setup is not complete everywhere. Ask the owner to finish setup."
     if not outcome.nodes_updated:
-        return "Link saved. No configurations are available yet; ask the owner to finish setup."
+        return "Link saved. This link has no configuration yet; ask the owner to finish setup."
     return "Link ready."
 
 

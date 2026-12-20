@@ -17,7 +17,7 @@ shared renderer would be one `if` away from rendering the wrong one of them.
 import ipaddress
 from collections.abc import Mapping, Sequence
 
-from edge.egress import CLIENT_ROUTES, Egress, client_resolvers, wg_quick_egress
+from edge.egress import CLIENT_ROUTES, HOP_ROUTE_TABLE, Egress, client_resolvers, wg_quick_egress
 from edge.node import Credential, NodeView
 from edge.registry import ClientConfig, ClientEntry
 from edge.templating import environment_for
@@ -93,6 +93,7 @@ def render_server(
     *,
     egress: Egress = Egress.NONE,
     exit_via: str | None = None,
+    route_table: int = int(HOP_ROUTE_TABLE),
 ) -> str:
     """This node's interface, authorising exactly ``clients``.
 
@@ -117,6 +118,7 @@ def render_server(
         egress,
         str(params["tunnel_address"]),
         exit_via,
+        route_table=route_table,
         # What a USER's own file tells their device to ask, so this node's rules can let
         # exactly that through and nothing else that is not on the internet — M23. The
         # same two sources ``render_client_config`` reads, passed to one function

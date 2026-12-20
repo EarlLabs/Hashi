@@ -23,6 +23,9 @@ model {
   user = actor 'User' {
     description 'A person with a subscription link, on their own device and client app'
   }
+  macClient = system 'Owner’s Mac route scripts' {
+    metadata { path 'scripts' }
+  }
   telegram = system 'Telegram' {
     description 'The Bot API the owner and approved users talk to the bot through'
   }
@@ -104,6 +107,7 @@ model {
     entryNode = container 'Entry node (RU)' {
       description 'A rented host inside Russia that users connect to'
     }
+    privateNode = container 'Third node assigned to one user'
     leafNode = container 'Leaf node (abroad)' {
       description 'A rented host abroad where traffic leaves to the internet'
     }

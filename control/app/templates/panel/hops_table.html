@@ -62,7 +62,7 @@
                to break. #}
             <td class="wraps">{{ hop.entry_node }}</td>
             <td class="wraps">
-              {% if hop.leaf_node %}{{ hop.leaf_node }}
+              {% if hop.leaf_node %}{{ hop.leaf_node }}{% if hop.dedicated %} via {{ hop.entry_node }} (dedicated){% endif %}
               {% else %}
               {#
                 Half a hop, and it must be visible as one: the foreign key between the

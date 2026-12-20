@@ -164,6 +164,7 @@ class _Row:
     port: int | None
     server_name: str | None
     tunnel: TunnelRequest | Reason
+    expected_exit: str | None
 
 
 async def _expected_exit(session: AsyncSession, node: Node) -> str | None:
@@ -175,6 +176,7 @@ async def _expected_exit(session: AsyncSession, node: Node) -> str | None:
         select(NodeTransport)
         .where(NodeTransport.node_id == node.id)
         .where(NodeTransport.enabled.is_(True))
+        .where(NodeTransport.dedicated.is_(False))
         .where(NodeTransport.purpose == TransportPurpose.RELAY_ENTRY)
         .order_by(NodeTransport.config_name)
     )
@@ -210,6 +212,12 @@ async def _rows(
             if meta is not None and meta.handshake is not None
             else None
         )
+        row_exit = expected_exit
+        if want_tunnels and row.bound_hop_id is not None:
+            try:
+                row_exit = (await relay.bound_peer(session, row)).node.address
+            except DomainError:
+                row_exit = None
         tunnel = await _tunnel_for(
             session,
             node,
@@ -217,9 +225,9 @@ async def _rows(
             meta,
             settings=settings,
             has_prober=want_tunnels,
-            has_exit=expected_exit is not None,
+            has_exit=row_exit is not None,
         )
-        rows.append(_Row(row.config_name, meta, port, server_name, tunnel))
+        rows.append(_Row(row.config_name, meta, port, server_name, tunnel, row_exit))
     return rows
 
 
@@ -471,12 +479,12 @@ async def run_node_checks(
         return None
 
     rows = await _rows(session, node, settings=settings, want_tunnels=prober is not None)
-    expected_exit = await _expected_exit(session, node) if prober is not None else None
 
     hop_ends = await session.execute(
         select(NodeTransport)
         .where(NodeTransport.node_id == node.id)
         .where(NodeTransport.enabled.is_(True))
+        .where(NodeTransport.dedicated.is_(False))
         .where(NodeTransport.purpose == TransportPurpose.RELAY_ENTRY)
         .order_by(NodeTransport.config_name)
     )
@@ -501,7 +509,7 @@ async def run_node_checks(
                 tunnel_lock,
                 settings=settings,
                 prober=prober,
-                expected_exit=expected_exit,
+                expected_exit=row.expected_exit,
             )
             for row in rows
         ),

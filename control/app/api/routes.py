@@ -117,9 +117,8 @@ async def enable_transport(
 ):
     """Enable a transport, minting whatever key material it declared it needs.
 
-    Then grant it to every active user, so enabling a protocol appears in every
-    subscriber's config at their next refresh with no further action — which is
-    criterion 3 stated as an operation.
+    On a serving node, eligible active subscribers receive it in the configuration
+    format for this transport on their next refresh.
 
     Both halves are ONE transaction since M17, which is why this route no longer runs
     the fan-out itself: granting now allocates an address per person on a transport that
@@ -255,7 +254,7 @@ def _reached(outcome: onboarding.AddOutcome) -> dict:
 async def create_user(
     payload: schemas.UserCreate, session: AsyncSession = Depends(session_dependency)
 ):
-    """Create a user, grant every serving node, and apply each node they were given.
+    """Create a user, grant eligible serving transports, and apply each node they were given.
 
     201 whenever the user was created, including when a node could not be updated: the
     user exists either way, and ``complete``/``nodes_failed``/``summary`` say which nodes
@@ -373,7 +372,7 @@ async def create_user_link(
     if reached.nodes_failed:
         summary += "; " + "; ".join(reached.clauses())
     elif not reached.nodes_updated:
-        summary += "; no node is serving, so its configuration is empty"
+        summary += "; no serving node is available to this user, so its configuration is empty"
     return schemas.LinkCreated(
         **await _link_response(session, request, link), complete=reached.complete,
         nodes_updated=reached.nodes_updated, nodes_failed=reached.nodes_failed, summary=summary,
@@ -415,6 +414,9 @@ async def create_hop(
     """
     entry, leaf = await relay.establish_hop(
         session,
+        dedicated=payload.dedicated,
+        template_id=payload.template_id,
+        listener_port=payload.listener_port,
         entry_node_id=payload.entry_node_id,
         leaf_node_id=payload.leaf_node_id,
         transport_name=payload.transport_name,
@@ -479,8 +481,8 @@ async def set_transport_enabled(
 ):
     """Put a transport into, or take it out of, what users are offered.
 
-    Criterion 3 in both directions. Enabling grants every active user material for
-    it, so it appears at their next refresh; disabling removes it from every
+    On a serving node, enabling grants material to eligible active subscribers
+    for their next refresh; disabling removes it from every
     subscription — and neither requires anyone to touch a device.
 
     It does not reconfigure the node: re-apply to stop the daemon serving what it was

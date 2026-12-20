@@ -23,7 +23,9 @@
 #       sing-box is the copy that ships inside Happ, so the person installs one App Store app
 #       and nothing else; `/usr/bin/python3` is deliberately not used, because on a Mac
 #       without developer tools it opens an installer dialog instead of running.
-# HOW:  scripts/client-setup-macos.sh --subscription URL [--direct-suffix SUFFIX]...
+# HOW:  scripts/client-setup-macos.sh --subscription-stdin [--direct-suffix SUFFIX]...
+#             read the HTTPS subscription URL from stdin (for example a password manager)
+#       scripts/client-setup-macos.sh --subscription URL [--direct-suffix SUFFIX]...
 #             install for the macOS account running it
 #       scripts/client-setup-macos.sh --subscription URL [--direct-suffix SUFFIX]... --bundle FILE
 #             write FILE (mode 600, it holds a bearer credential) to send to that person;
@@ -56,22 +58,25 @@ BUNDLE=""
 PRINT_RUNNER=""
 while [ $# -gt 0 ]; do
   case "$1" in
+    --subscription-stdin) SUBSCRIPTION=""
+                          IFS= read -r SUBSCRIPTION || [ -n "$SUBSCRIPTION" ] || die "missing subscription"
+                          shift ;;
     --subscription)  [ $# -ge 2 ] || die "--subscription needs a URL"; SUBSCRIPTION="$2"; shift 2 ;;
     --direct-suffix) [ $# -ge 2 ] || die "--direct-suffix needs a domain suffix"; valid_suffix "$2"
                      DIRECT_SUFFIXES="${DIRECT_SUFFIXES:+$DIRECT_SUFFIXES }$2"; shift 2 ;;
     --bundle)        [ $# -ge 2 ] || die "--bundle needs a file path"; BUNDLE="$2"; shift 2 ;;
     --print-runner)  PRINT_RUNNER=1; shift ;;
-    *)               echo "client-setup-macos: unknown argument: $1" >&2; usage ;;
+    *)               echo "client-setup-macos: unknown argument" >&2; usage ;;
   esac
 done
 
 [ -n "$SUBSCRIPTION" ] || die "pass --subscription with the person's subscription URL (it is never defaulted)"
 case "$SUBSCRIPTION" in
   https://*/*) ;;
-  *) die "--subscription must be an https:// URL, got: $SUBSCRIPTION" ;;
+  *) die "--subscription must be an https:// URL" ;;
 esac
 case "$SUBSCRIPTION" in
-  *[[:space:]\"\'\\]*) die "--subscription contains a character a URL never holds" ;;
+  *'$'*|*'`'*|*[[:cntrl:][:space:]\"\'\\]*) die "--subscription contains a character a URL never holds" ;;
 esac
 for s in $DIRECT_SUFFIXES; do valid_suffix "$s"; done   # a bundle's baked-in list, too
 
@@ -108,7 +113,7 @@ cat <<'RUNNER'
 # hashi VPN for macOS without Happ's tunnel — installed by scripts/client-setup-macos.sh.
 #   sudo bash ~/hashi-vpn.sh                 connect (vpnon does this in the background)
 #   sudo bash ~/hashi-vpn.sh ROUTE           connect pinned to one route: a tag or a unique
-#                                            part of one ("8443", "leaf-ams2:443")
+#                                            part of one ("8443", "leaf-ams2:443", "xhttp")
 #   bash ~/hashi-vpn.sh --check              build the config from the subscription and validate it
 #   sudo bash ~/hashi-vpn.sh --sing-box [ROUTE]   sing-box speaks VLESS itself instead of Xray
 #   bash ~/hashi-vpn.sh --check              build the configs from the subscription and validate them
@@ -146,7 +151,7 @@ parse_args() {  # [--sing-box] [ROUTE] — returns 2 on an unknown option
   while [ $# -gt 0 ]; do
     case "$1" in
       --sing-box) ENGINE=sing-box ;;
-      -*) echo "unknown option $1" >&2; return 2 ;;
+      -*) echo "unknown option" >&2; return 2 ;;
       *) PICK="$1" ;;
     esac
     shift
@@ -172,8 +177,11 @@ build_config() {   # build_config <base64 subscription> [xray config file] -> si
     host=${hostport%:*}; port=${hostport##*:}
     # The route's node name, from a fragment like "Amsterdam%20%C2%B7%20leaf-ams2".
     name=${frag##*%C2%B7%20}; { [ -n "$name" ] && [ "$name" != "$frag" ]; } || name=$host
-    tag="$name:$port"
     flow=$(field "$query" flow); fp=$(field "$query" fp); net=$(field "$query" type)
+    # The tag names the stream when it is not plain TCP ("entry-ru:443/xhttp"), so a route
+    # can be picked by its kind - `vpnon xhttp` - and not only by node and port, which two
+    # routes can share across nodes (three of today's end in ":443").
+    tag="$name:$port"; case "$net" in ''|tcp) ;; *) tag="$tag/$net";; esac
     # XHTTP (M45) is Xray's alone: sing-box has no client for it, so under --sing-box such a
     # route is left out, said once, and the rest still connect.
     if [ "$net" = xhttp ] && [ "$ENGINE" != xray ]; then
@@ -271,13 +279,214 @@ JSON
   [ "$default" = auto ] || echo "pinned to $default" >&2
 }
 
+route_usage() {
+  cat <<'HELP'
+hashi-vpn.sh list
+hashi-vpn.sh connect [--node NAME] [--transport NAME] [--via NAME | --direct] --port PORT
+hashi-vpn.sh check-all --observer URL
+A node can name the exit or its entry. Transport accepts the listed name or its VLESS suffix.
+Connect listens on loopback until interrupted. The observer returns its peer's IP address.
+Set HASHI_SUBSCRIPTION_STDIN=1 to pipe a freshly fetched base64 document to any route command.
+HASHI_XRAY can name an installed Xray executable. Use --subscription-stdin during setup.
+HELP
+}
+
+route_command() {
+  set -uo pipefail
+  umask 077
+  action=$1; shift
+  node= transport= via= direct= port= observer=
+  while [ "$#" -gt 0 ]; do
+    case "$1" in
+      --direct) direct=1; shift; continue ;;
+      --node|--transport|--via|--port|--observer) [ "$#" -ge 2 ] && [ -n "$2" ] || exit 2 ;;
+      *) route_usage >&2; exit 2 ;;
+    esac
+    case "$1" in
+      --node) node=$2 ;; --transport) transport=$2 ;; --via) via=$2 ;;
+      --port) port=$2 ;; --observer) observer=$2 ;;
+    esac
+    shift 2
+  done
+  [ -z "$direct" ] || [ -z "$via" ] || exit 2
+  case "$action" in
+    list) [ -z "$node$transport$via$direct$port$observer" ] || { route_usage >&2; exit 2; } ;;
+    connect) [ -z "$observer" ] && [[ "$port" =~ ^[1-9][0-9]{0,4}$ ]] && ((port <= 65535)) || { route_usage >&2; exit 2; } ;;
+    check-all) [ -z "$node$transport$via$direct$port" ] && [[ "$observer" =~ ^https?://[^[:space:]@\"\\\\]+$ ]] || { route_usage >&2; exit 2; } ;;
+  esac
+  dir=$(mktemp -d) || exit 1
+  child=
+  stop_route() {
+    if [ -n "$child" ]; then kill "$child" 2>/dev/null; wait "$child" 2>/dev/null; child=; fi
+  }
+  trap 'stop_route; rm -rf "$dir"' EXIT
+  trap 'exit 1' HUP INT TERM
+  if [ "${HASHI_SUBSCRIPTION_STDIN:-}" = 1 ]; then
+    cat > "$dir/sub"
+  else
+    printf 'url = "%s"\n' "$SUB_URL" |
+      curl -qfs --max-time 15 -K - > "$dir/sub" || { echo "subscription unavailable" >&2; exit 1; }
+  fi
+  perl - "$dir" "$action" "$port" "$node" "$transport" "$via" "$direct" <<'PERL' || exit 1
+use strict;
+use warnings;
+use MIME::Base64 qw(decode_base64);
+use JSON::PP;
+use Encode qw(decode FB_CROAK);
+use IO::Socket::INET;
+my ($dir,$action,$port,$node,$transport,$via,$direct) = @ARGV;
+for ($node,$transport,$via) {
+    $_ = decode('UTF-8',$_);
+}
+sub file {
+    my ($path,$mode) = @_;
+    open my $fh,$mode,$path or die "route preparation failed\n";
+    return $fh;
+}
+sub decode_field {
+    my ($v) = @_;
+    return undef if $v =~ /%(?![0-9a-f]{2})/i;
+    $v =~ s/%([0-9a-f]{2})/chr(hex($1))/egi;
+    my $text = eval { decode('UTF-8',$v,FB_CROAK) };
+    return undef if !defined($text) || $text =~ /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/;
+    return $text;
+}
+my $sub = file("$dir/sub",'<');
+my $encoded = do { local $/; <$sub> } // '';
+$encoded =~ s/\s//g;
+die "malformed subscription\n" unless $encoded =~ m{^[A-Za-z0-9+/]*={0,2}$};
+my $index = 0;
+for my $line (split /\r?\n/,decode_base64($encoded)) {
+    ++$index;
+    my ($body,$fragment) = split /#/,$line,2;
+    my %q;
+    my ($query) = $body =~ /\?(.+)$/;
+    for (split /&/, $query // '') {
+        my ($k,$v) = split /=/,$_,2;
+        $q{$k} = decode_field($v // '');
+    }
+    my @meta = @q{qw(hashi_node hashi_transport hashi_via)};
+    my $label = "route $index (invalid)";
+    my $uri = qr{^vless://([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})
+                 @(?:\[([a-f0-9:]+)\]|([a-z0-9._-]+)):(\d{1,5})\?}ix;
+    my ($uuid,$ipv6,$dns,$remote) = $body =~ $uri;
+    my $host = $ipv6 // $dns;
+    my $unknown_path = grep { !exists $q{$_} } qw(hashi_node hashi_via hashi_transport);
+    if ($unknown_path) {
+        my $name = decode_field($fragment // '');
+        my $type = $q{type} || 'tcp';
+        my %names = (tcp=>'vless-reality', xhttp=>'vless-xhttp', ws=>'vless-ws-tls');
+        $name = undef if defined($name) && ($name =~ m{://|[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}}i);
+        @meta = ($q{hashi_node} || $name || "route $index", $q{hashi_transport} || $names{$type} || 'vless', '');
+    }
+    if (defined($uuid) && $remote && $remote <= 65535
+        && !(grep { !defined } @meta) && length($meta[0]) && length($meta[1])) {
+        my ($n,$t,$v) = @meta;
+        $label = "$n | $t | ".($unknown_path ? "path unknown" : length($v) ? "via $v" : "direct");
+        my $protocol = $t;
+        $protocol =~ s/^vless-//;
+        if ((!length($node) || $node eq $n || $node eq $v)
+            && (!length($transport) || $transport eq $t || $transport eq $protocol)
+            && (!length($via) || $via eq $v) && (!$direct || (!$unknown_path && !length($v)))) {
+            close file("$dir/$index.match",'>');
+        }
+    }
+    my $label_file = file("$dir/$index.label",'>');
+    binmode $label_file, ':encoding(UTF-8)';
+    print {$label_file} "$label\n";
+    next if $action eq 'list' || $label eq "route $index (invalid)";
+    my $network = $q{type} || 'tcp';
+    my $stream = {network=>$network, security=>$q{security}};
+    if (($q{security}//'') eq 'reality' && $network =~ /^(tcp|xhttp)$/ && $q{sni} && $q{pbk}) {
+        $stream->{realitySettings} = {serverName=>$q{sni}, publicKey=>$q{pbk},
+            fingerprint=>$q{fp} || 'chrome', shortId=>$q{sid} // ''};
+        $stream->{xhttpSettings} = {path=>$q{path}, mode=>$q{mode} || 'auto'} if $network eq 'xhttp';
+    } elsif (($q{security}//'') eq 'tls' && $network eq 'ws') {
+        $stream->{tlsSettings} = {serverName=>$q{sni}};
+        $stream->{wsSettings} = {host=>$q{host}, path=>$q{path}};
+    } else { next }
+    my $local = $port;
+    unless ($local) {
+        my $sock = IO::Socket::INET->new(LocalAddr=>'127.0.0.1',LocalPort=>0,Listen=>1)
+            or next;
+        $local = $sock->sockport;
+    }
+    my $user = {id=>$uuid,encryption=>'none',flow=>$q{flow} // ''};
+    my $server = {address=>$host,port=>0+$remote,users=>[$user]};
+    my $out = {protocol=>'vless',settings=>{vnext=>[$server]},streamSettings=>$stream};
+    my $in = {protocol=>'socks',listen=>'127.0.0.1',port=>0+$local,settings=>{auth=>'noauth'}};
+    print {file("$dir/$index.json",'>')} encode_json({log=>{loglevel=>'none'},inbounds=>[$in],outbounds=>[$out]});
+    print {file("$dir/$index.port",'>')} "$local\n";
+}
+print {file("$dir/count",'>')} "$index\n";
+PERL
+  read -r count < "$dir/count"
+  ((count)) || { echo "no routes in subscription" >&2; exit 1; }
+  list_routes() { local i; for ((i=1;i<=count;i++)); do cat "$dir/$i.label"; done; }
+  if [ "$action" = list ]; then list_routes; exit; fi
+  start_route() {
+    [ -s "$dir/$1.json" ] || return 1
+    read -r port < "$dir/$1.port"
+    # Reject an occupied port before Xray starts its listener retry loop.
+    perl -MIO::Socket::INET -e '
+      exit !IO::Socket::INET->new(LocalAddr=>"127.0.0.1",LocalPort=>shift,ReuseAddr=>1,Listen=>1);
+    ' "$port" || return 1
+    "${HASHI_XRAY:-$XRAY}" run -c "$dir/$1.json" >/dev/null 2>&1 & child=$!
+    for ((attempt=0;attempt<50;attempt++)); do
+      kill -0 "$child" 2>/dev/null || return 1
+      if lsof -nP -a -p "$child" -iTCP:"$port" -sTCP:LISTEN -Fp 2>/dev/null | grep -Fx "p$child" >/dev/null; then
+        return 0
+      fi
+      sleep 0.1
+    done
+    return 1
+  }
+  if [ "$action" = connect ]; then
+    shopt -s nullglob
+    matches=("$dir"/*.match)
+    if [ "${#matches[@]}" != 1 ]; then
+      echo "selection matches ${#matches[@]} routes" >&2; list_routes >&2; exit 2
+    fi
+    index=${matches[0]##*/}; index=${index%.match}
+    start_route "$index" || { echo "route unavailable" >&2; exit 1; }
+    echo "SOCKS listening on 127.0.0.1:$port"
+    wait "$child"; exit $?
+  fi
+  failed=0
+  for ((i=1;i<=count;i++)); do
+    read -r label < "$dir/$i.label"
+    connection=failed; traffic=failed; observed=unavailable
+    if start_route "$i"; then
+      if http_code=$(printf 'url = "%s"\n' "$observer" |
+          curl -qfs --max-time 8 --max-filesize 128 --noproxy '' --output "$dir/exit" \
+            --write-out '%{http_code}' --socks5-hostname "127.0.0.1:$port" -K -); then
+        [ ! -s "$dir/exit" ] || traffic=ok
+        observed=$(perl -MSocket=inet_pton,AF_INET,AF_INET6 -ne 'chomp; if (inet_pton(AF_INET,$_) || inet_pton(AF_INET6,$_)) {print; exit}' "$dir/exit")
+        observed=${observed:-unavailable}
+      fi
+      [[ "$http_code" =~ ^[1-5][0-9][0-9]$ ]] && connection=ok
+    fi
+    [ "$traffic" = ok ] || failed=1
+    stop_route
+    printf '%s | connection=%s traffic=%s exit=%s\n' "$label" "$connection" "$traffic" "$observed"
+  done
+  exit "$failed"
+}
+
+case "${1:-}" in
+  list|connect|check-all) route_command "$@"; exit $? ;;
+  --help|-h) route_usage; exit 0 ;;
+esac
+
 case "${1:-}" in
   --config-from|--xray-from)
     mode=$1; file=${2:-}; shift 2 2>/dev/null || shift
     [ -r "$file" ] || { echo "$mode needs a readable file" >&2; exit 1; }
     parse_args "$@" || exit 2
-    # fd 3 is stdout as it was; the function's own stdout (the sing-box config) is discarded.
-    if [ "$mode" = --xray-from ]; then build_config "$(cat "$file")" /dev/fd/3 3>&1 > /dev/null
+    if [ "$mode" = --xray-from ]; then
+      tdir=$(mktemp -d) || exit 1
+      trap 'rm -rf "$tdir"' EXIT
+      build_config "$(cat "$file")" "$tdir/xray.json" > /dev/null && cat "$tdir/xray.json"
     else build_config "$(cat "$file")"; fi
     exit $? ;;
 esac
@@ -289,7 +498,7 @@ if [ "${1:-}" = "--check" ]; then
   xray_ok || exit 1
   # Xray picks a config's format from its extension and refuses a file without ".json".
   tdir=$(mktemp -d -t hashi-vpn); tmp="$tdir/config.json"; xtmp="$tdir/xray.json"
-  SUB=$(curl -s -m 15 "$SUB_URL")
+  SUB=$(printf 'url = "%s"\n' "$SUB_URL" | curl -qfsS -m 15 -K - 2>/dev/null)
   [ -n "$SUB" ] || { echo "could not fetch the subscription"; rm -rf "$tdir"; exit 1; }
   build_config "$SUB" "$xtmp" > "$tmp" && "$SB" check -c "$tmp" \
     && { [ "$ENGINE" != xray ] || "$XRAY" run -test -c "$xtmp" > /dev/null; } && echo "config OK"
@@ -309,7 +518,7 @@ STATE="$HOME_DIR/.hashi-vpn"; CFG="$STATE/config.json"; XCFG="$STATE/xray.json"
 XNEW="$STATE/xray.new.json"   # not xray.json.new: Xray refuses a file not ending in .json
 mkdir -p "$STATE" && chmod 700 "$STATE"
 umask 077   # the config holds this device's credential
-SUB=$(curl -s -m 15 "$SUB_URL")
+SUB=$(printf 'url = "%s"\n' "$SUB_URL" | curl -qfsS -m 15 -K - 2>/dev/null)
 rc=1
 [ -n "$SUB" ] && { build_config "$SUB" "$XNEW" > "$CFG.new"; rc=$?; }
 [ "$rc" -eq 2 ] && { rm -f "$CFG.new" "$XNEW"; exit 2; }   # the asked-for route does not exist
@@ -365,7 +574,7 @@ awk '/^# >>> hashi-vpn >>>$/{skip=1} !skip{print} /^# <<< hashi-vpn <<<$/{skip=0
 cat >> "$ZRC" <<'ZSH'
 # >>> hashi-vpn >>>
 unalias vpnon vpnoff vpnwhich vpnuse 2>/dev/null
-vpnon()    { sudo -b bash ~/hashi-vpn.sh "$@" > /tmp/hashi-vpn.log 2>&1; sleep 4; tail -3 /tmp/hashi-vpn.log; }
+vpnon()    { sudo -b bash ~/hashi-vpn.sh "$@" > /dev/null 2>&1; sleep 4; vpnwhich; }
 vpnoff()   { sudo pkill -f '[.]hashi-vpn/(config|xray)[.]json' && echo "hashi VPN off" || echo "hashi VPN was not running"; }
 _vpnnow()  { curl -s -m 2 "http://127.0.0.1:19090/proxies/$1" | grep -o '"now": *"[^"]*"' | sed 's/.*"\([^"]*\)"$/\1/'; }
 vpnwhich() { local p; p=$(_vpnnow pick); [ -n "$p" ] || { echo "hashi VPN is off"; return 1; }; if [ "$p" = auto ]; then echo "via $(_vpnnow auto) (auto)"; else echo "via $p (pinned)"; fi; }
@@ -380,6 +589,7 @@ vpnuse()   { local all t m="" n=0; all=$(curl -s -m 2 http://127.0.0.1:19090/pro
 ZSH
 
 echo "installed ~/hashi-vpn.sh and the vpnon / vpnoff / vpnwhich / vpnuse commands"
+echo "For route selection and checks, run: bash ~/hashi-vpn.sh --help"
 if bash "$HOME/hashi-vpn.sh" --check; then
   echo
   echo "Done. If hashi VPN is running, type vpnoff first. Then open a NEW Terminal window,"

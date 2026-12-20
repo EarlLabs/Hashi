@@ -162,6 +162,37 @@ def port_of(params: Mapping[str, object]) -> str | None:
     return None if port is None else str(port)
 
 
+async def next_listener_port(
+    session: AsyncSession, node: Node, template: NodeTransport, settings: Settings,
+) -> int:
+    """Start beside the template, skipping sockets claimed by a compatible listener."""
+    start = port_of(template.params)
+    if start is None:
+        raise Conflict("the selected listener template does not declare a port")
+    rows = (await session.scalars(select(NodeTransport).where(
+        NodeTransport.node_id == node.id))).unique()
+    protocols = binds_of(template.transport_name)
+    installed = discover()
+    occupied = {port_of(row.params) for row in rows
+                if row.transport_name in installed and protocols & binds_of(row.transport_name)}
+    lower, upper = installed[template.transport_name].port_range
+    count = upper - lower + 1
+    for offset in range(1, count):
+        port = lower + (int(start) - lower + offset) % count
+        if str(port) in occupied:
+            continue
+        if _holds_the_delivery_socket(template.transport_name, str(port)):
+            try:
+                await delivery_socket_is_free(
+                    session, node=node, transport_name=template.transport_name,
+                    port=str(port), settings=settings,
+                )
+            except Conflict:
+                continue
+        return port
+    raise Conflict("no free port remains for the dedicated listener")
+
+
 def binds_of(transport_name: str) -> frozenset[Layer4]:
     """Which transport-layer protocols this transport's listener binds.
 

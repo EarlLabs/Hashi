@@ -1,0 +1,101 @@
+views {
+  dynamic view pn1 {
+    title 'P-1. Choose who receives a serving node'
+    description 'M44.1. Integrate the direct grant filter after health revisions 0014–0016 as revision 0017. Existing nodes start public.'
+    variant sequence
+    owner -> hashi.controlPlane.panel.nodesScreen 'GET /panel/nodes/{node_id}/owner'
+    hashi.controlPlane.panel.nodesScreen -> owner 'Offers everyone or one active user from the node row · PN-1'
+    owner -> hashi.controlPlane.panel 'POST /panel/nodes/{node_id}/owner'
+    alt {
+      when 'The selected user is missing or revoked, or the node serves as a shared exit' {
+        hashi.controlPlane.panel -> owner 'Shows the refusal in the dialog and rolls back the change · PN-2'
+      }
+      when 'The selection already applies' {
+        hashi.controlPlane.services -> owner 'Retries any unfinished subscription delivery without duplicating grants or the ownership audit entry · PN-2'
+      }
+      when 'A serving node becomes private' {
+        hashi.controlPlane.services -> hashi.database 'Stores ownership and reconciles grants together. Other links lose the routes on refresh, including links issued later · PN-3'
+      }
+    }
+    hashi.controlPlane -> hashi.privateNode 'Dials out to apply the allowed credentials. Host revocation takes effect on apply · PN-3'
+    hashi.prober -> hashi.privateNode 'Health checks retain their dedicated machine credential outside user grants and subscriptions · PN-4'
+  }
+  dynamic view pn2 {
+    title 'P-2. Private and ordinary routes leave the same entry'
+    variant sequence
+    owner -> hashi.controlPlane.api 'POST /api/hops'
+    hashi.controlPlane.api -> hashi.controlPlane.services 'Requests a dedicated hop explicitly from a public entry to a private node. Select one eligible listener template if several qualify · PN-5'
+    hashi.controlPlane.services -> hashi.database 'Binds a dedicated user-facing entry row to each private hop; uses the requested listener port or allocates one through placement, with addresses from node records · PN-5'
+    alt {
+      when 'The operator chooses a private node as the shared far end' {
+        hashi.controlPlane.services -> owner 'Refuses the shared binding; only a dedicated private hop may reach this far end · PN-2'
+      }
+    }
+    hashi.controlPlane -> hashi.edge 'Supplies rows and hops as data. Pure rendering assigns each hop its own table and source address and selects the exit per row · PN-6'
+    alt {
+      when 'Either user chooses an ordinary entry route, including existing XHTTP' {
+        hashi.entryNode -> hashi.leafNode 'Uses the same shared hop, leaf and exit address as before · PN-7'
+      }
+      when 'The owner selects the dedicated entry row' {
+        hashi.entryNode -> hashi.privateNode 'Only that row sends traffic through its bound private hop · PN-5'
+      }
+      when 'The private hop is down' {
+        hashi.entryNode -> owner 'Private route fails closed without using the entry address or shared hop; ordinary routes keep working · PN-8'
+      }
+    }
+  }
+  dynamic view pn3 {
+    title 'P-3. Inspect routes and change ownership'
+    variant sequence
+    hashi.controlPlane.panel.nodesScreen -> owner 'Shows direct access, each named entry and apply state. The dedicated path needs its listener and both hop ends applied · PN-9'
+    alt {
+      when 'The node goes back to everyone' {
+        hashi.controlPlane.services -> hashi.database 'Keeps the dedicated row bound to its hop and grants both direct and dedicated routes to every active user. The shared exit stays on its existing hop · PN-10'
+        user -> hashi.controlPlane.delivery 'Refreshes and sees both routes to the newly public node · PN-10'
+      }
+      when 'The public node is restricted again' {
+        hashi.controlPlane.services -> hashi.database 'Keeps the dedicated binding and withdraws both routes from every user except the far node owner · PN-3'
+        user -> hashi.controlPlane.delivery 'Refreshes and sees neither route · PN-3'
+      }
+      when 'The owner changes' {
+        hashi.controlPlane.services -> hashi.database 'Reconciles both direct and dedicated entry grants for the new owner; the previous owner loses both · PN-3'
+      }
+    }
+  }
+  dynamic view pn4 {
+    title 'P-4. Two users try the three-node stand after apply'
+    variant sequence
+    owner -> hashi.controlPlane.panel 'Creates two users, assigns the third node to one, and applies to the private node and entry'
+    alt {
+      when 'Assigned user' {
+        owner -> hashi.privateNode 'Direct subscription route carries traffic from the isolated stand device · PN-11'
+        owner -> hashi.entryNode 'Second subscription route carries traffic through the entry to the same private exit · PN-11'
+      }
+      when 'Other user' {
+        user -> hashi.controlPlane.delivery 'Sees neither private route · PN-11'
+        user -> hashi.privateNode 'Existing credential refused on the direct listener · PN-11'
+        user -> hashi.entryNode 'Same credential refused on the private entry listener · PN-11'
+      }
+    }
+    hashi.entryNode -> hashi.leafNode 'Both users still carry traffic over the ordinary route · PN-7'
+    hashi.controlPlane.services -> hashi.database 'Records configuration only; no log, table or message records who connected or their destination · PN-12'
+  }
+  dynamic view pn5 {
+    title 'P-5. List, select and check routes from the Mac'
+    variant sequence
+    macClient -> hashi.controlPlane.delivery 'Reads node, transport and entry metadata from the live subscription on invocation · PN-13'
+    macClient -> owner 'Lists every node, transport and direct or named entry path, including XHTTP and newly added routes · PN-13'
+    owner -> macClient 'Selects by exit or entry name, transport or path. Older links missing path information display “path unknown”'
+    alt {
+      when 'Exactly one route matches' {
+        macClient -> owner 'Starts a foreground loopback SOCKS proxy for that route and verifies the new process owns the listener · PN-14'
+      }
+      when 'Unknown or ambiguous selection' {
+        macClient -> owner 'Refuses to connect and prints the route list · PN-14'
+      }
+    }
+    owner -> macClient 'Checks all routes against the selected exit-address observer'
+    macClient -> owner 'One line per route reports connectivity, traffic flow and observed exit address when available; continues after a failed route · PN-15'
+    macClient -> owner 'Acceptance requires infra tests for each script and stand runs of connect and check across route types · PN-16'
+  }
+}

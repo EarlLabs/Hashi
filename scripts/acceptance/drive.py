@@ -222,9 +222,13 @@ def compose(*args: str) -> list[str]:
     in the Makefile. Repeating them here rather than shelling out to make keeps
     `docker compose cp` available, which make does not expose.
     """
-    fixture = os.environ.get("M43_HEALTH_WALK") == "1"
+    fixture = any(os.environ.get(key) == "1" for key in ("M43_HEALTH_WALK", "M44_PRIVATE_WALK"))
     project = os.environ.get("E2E_PROJECT", "hashi-e2e")
-    if fixture:
+    if os.environ.get("M44_PRIVATE_WALK") == "1":
+        project = subprocess.check_output(
+            [ROOT / "scripts/acceptance/private-nodes.sh", "project"], text=True
+        ).strip()
+    elif fixture:
         project = (ROOT / ".e2e/artifacts/m43-owner/project").read_text().strip()
         if not re.fullmatch(r"hashi-m43-[0-9a-f]{32}", project):
             raise ValueError("Invalid health stand project")
@@ -272,7 +276,9 @@ def relay(argv: list[str]) -> tuple[int, str | None]:
     container said.
     """
     command = compose(
-        "exec", "-T", "-e", "ACCEPTANCE_IN_CONTAINER=1", SERVICE,
+        "exec", "-T", "-e", "ACCEPTANCE_IN_CONTAINER=1",
+        *(["-e", "M44_PRIVATE_WALK=1"] if os.environ.get("M44_PRIVATE_WALK") == "1" else []),
+        SERVICE,
         "python", IN_BOX, *argv,
     )
     result = subprocess.run(
@@ -395,6 +401,14 @@ def serve(milestone: str, max_actions: int, minutes: float) -> int:
     playwright = sync_playwright().start()
     browser = playwright.chromium.launch(args=["--no-sandbox"])
     page = browser.new_page(viewport={"width": 1440, "height": 900})
+    if os.environ.get("M44_PRIVATE_WALK") == "1":
+        def panel_asset(route):
+            url = route.request.url
+            if url.startswith((IN_NETWORK + "/panel/", IN_NETWORK + "/static/")):
+                route.continue_()
+            else:
+                route.abort()
+        page.route("**/*", panel_asset)
     # Open every shadow root. A closed root is invisible to the accessibility
     # snapshot, so a component built that way would simply not exist for the agent.
     page.add_init_script(
@@ -457,6 +471,14 @@ def perform(page, budget: Budget, request: dict) -> dict:
     try:
         budget.spend()
         match action:
+            case "private-login":
+                if os.environ.get("M44_PRIVATE_WALK") != "1":
+                    return {"ok": False, "error": "requires the private stand"}
+                page.goto(IN_NETWORK + "/panel/login")
+                page.locator('[name="username"]').fill("owner")
+                page.locator('[name="password"]').fill("e2e-operator-password")
+                page.locator('button[type="submit"]').click()
+                page.locator('[name="password"]').wait_for(state="detached")
             case "open":
                 page.goto(rewrite_url(request["url"]), wait_until="domcontentloaded")
             case "click":
@@ -491,10 +513,13 @@ def perform(page, budget: Budget, request: dict) -> dict:
         # which does not say WHAT was not there — and in the morning that is the
         # only thing the log needed to say.
         message = str(exc).splitlines()[0]
-        if request.get("target"):
+        if os.environ.get("M44_PRIVATE_WALK") == "1":
+            message = "private stand browser action failed"
+        elif request.get("target"):
             message = f"{request['target']} — {message}"
+        tree = snapshot(page)
         shot = capture(page, shot_name(request, budget, failed=True))
-        return {"ok": False, "error": message, "tree": snapshot(page), "shot": shot}
+        return {"ok": False, "error": message, "tree": tree, "shot": shot}
 
     return {
         "ok": True,
@@ -519,6 +544,8 @@ def shot_name(request: dict, budget: Budget, failed: bool = False) -> str:
 
 
 def snapshot(page) -> str:
+    if os.environ.get("M44_PRIVATE_WALK") == "1":
+        page.add_style_tag(content=".dialog-code, input[type=password] {display:none!important}")
     with contextlib.suppress(Exception):
         return truncate_tree(page.locator("body").aria_snapshot())
     return "(no accessibility snapshot available)"
@@ -609,6 +636,7 @@ def build_parser() -> argparse.ArgumentParser:
         sub.add_argument("--name", help="what to call the screenshot this leaves")
         return sub
 
+    with_name(subs.add_parser("private-login"))
     with_name(subs.add_parser("open")).add_argument("url")
     for verb in ("click",):
         with_name(subs.add_parser(verb)).add_argument("target")

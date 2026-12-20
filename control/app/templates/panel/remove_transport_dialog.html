@@ -76,7 +76,7 @@
        aria-labelledby="remove-transport-title">
     <div class="dialog-title" id="remove-transport-title">Remove {{ offer.transport }}?</div>
     <div class="dialog-body">
-      It goes from {{ offer.node }} altogether, and the material every user holds on it
+      It goes from {{ offer.node }} altogether, and {{ "any subscriber material on it" if offer.private else "the material every user holds on it" }}
       goes with it — there is no undo,
       {%- if offer.offerable_again %} and enabling it here again mints new material.
       {%- else %} and this panel would not offer this protocol again: no form here puts

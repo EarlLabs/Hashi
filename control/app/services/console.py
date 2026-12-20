@@ -383,6 +383,73 @@ class NodeRow:
     # M34: the direct-sites switch, as a sentence, and ``None`` while it is off — which is
     # every node until its owner turns it on, so an untouched fleet's screen is unchanged.
     direct: str | None = None
+    # The one user a private node is granted to, as a sentence; ``None`` for everyone's.
+    owner: str | None = None
+    routes: tuple[str, ...] = ()
+    owner_delivery_pending: bool = False
+
+
+async def owner_apply_hosts(session: AsyncSession, node_id: str) -> list[str]:
+    peer_ids = select(NodeTransport.peer_node_transport_id).where(
+        NodeTransport.node_id == node_id, NodeTransport.dedicated.is_(True),
+        NodeTransport.purpose == TransportPurpose.RELAY_LEAF,
+    )
+    entries = select(NodeTransport.node_id).where(
+        NodeTransport.id.in_(peer_ids), NodeTransport.dedicated.is_(True),
+        NodeTransport.purpose == TransportPurpose.RELAY_ENTRY,
+    )
+    hosts = await session.execute(select(Node.name, Node.state).where(
+        (Node.id == node_id) | Node.id.in_(entries)
+    ).order_by(Node.name))
+    return [name for name, state in hosts if not apply.cannot_serve_again(state)]
+
+
+async def owner_dialog_node(session: AsyncSession, node_id: str):
+    node = (await session.execute(select(Node.id, Node.name, Node.owner_user_id)
+                                  .where(Node.id == node_id))).one_or_none()
+    if node is None:
+        raise NotFound("no such node")
+    return node
+
+
+async def owner_choices(session: AsyncSession):
+    """The selector only needs identity labels and revocation status."""
+    return (await session.execute(select(
+        User.id, User.nickname, User.revoked_at
+    ).order_by(User.created_at, User.id))).all()
+
+
+def listener_templates(fleet):
+    installed = discover()
+    return [
+        (row.id, f"{node.name} — {placed_as(row.transport_name, row.config_name)}")
+        for node in fleet if node.owner_user_id is None
+        for row in node.transports
+        if row.enabled and row.purpose == TransportPurpose.USERS and row.bound_hop_id is None
+        and row.transport_name in installed
+        and installed[row.transport_name].serves_users_through_a_hop
+    ]
+
+
+async def owner_note(session: AsyncSession, node: Node) -> str | None:
+    """The Nodes screen's line for a private node, or ``None`` for everyone's."""
+    if node.owner_user_id is None:
+        return None
+    owner = (await session.execute(
+        select(User.nickname, User.revoked_at).where(User.id == node.owner_user_id)
+    )).one_or_none()
+    if owner is None:
+        return "private: assigned user unavailable — nobody receives this node."
+    if owner.revoked_at is not None:
+        return f"private: assigned to {owner.nickname} (revoked) — nobody receives this node."
+    if node.state not in NodeState.serving():
+        return (
+            f"private: assigned to {owner.nickname} — out of service, so nobody receives this node."
+        )
+    return (
+        f"private: only {owner.nickname} receives this node while it serves. "
+        "After apply it accepts no other subscriber's credentials."
+    )
 
 
 def direct_note(node: Node) -> str | None:
@@ -445,6 +512,9 @@ class HopRow:
     transport: str
     state: str
     since: datetime.datetime | None
+    dedicated: bool = False
+    apply_hosts: tuple[str, ...] = ()
+    listener_name: str | None = None
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -677,7 +747,7 @@ OFFER_HOP_END = (
 # the size is a box on the replace-parameters dialog, and an operator who does not know
 # that has nowhere to go from here.
 POOL_SHORT_TO_OFFER = (
-    "not offered — {pools}. Every active user is given an address here the moment this "
+    "not offered — {pools}. Each eligible active link gets an address here the moment this "
     "row serves, so as it stands nobody can be, and offering it is refused whatever "
     "state the node is in. Make the pool bigger first: Keys & configs, replace params."
 )
@@ -738,10 +808,10 @@ NODE_STATE_MEANS = {
 # that would not arrive. So this states the ceiling and the next thing that WILL be
 # refused, both of which are true in every state it is shown in.
 POOL_SHORT_TO_SERVE = (
-    "not offered — {pools}. A node that serves gives every active user an address on "
-    "each transport it offers, and this pool cannot hold the fleet: serving it would "
-    "leave a transport with no room for the people it is meant to carry, and the next "
-    "user you add would be refused on it. Make the pool bigger first: Keys & configs, "
+    "not offered — {pools}. A node that serves gives each eligible active link an address on "
+    "each address-based transport it offers, and this pool is too small: serving it would "
+    "leave a transport with no room for the people it is meant to carry, and a link that needs "
+    "a new address would be refused on it. Make the pool bigger first: Keys & configs, "
     "replace params."
 )
 
@@ -775,6 +845,7 @@ class OfferRow:
     transport: str
     offered: bool
     for_users: bool
+    private: bool
     # Which of the three sentences above this row is in, composed here so no template
     # chooses between them and no route writes one.
     standing: str
@@ -1513,7 +1584,9 @@ class Overview:
     backup: BackupStanding
 
 
-async def drift_of(session: AsyncSession, node: Node) -> str:
+async def drift_of(
+    session: AsyncSession, node: Node, *, current_rows: set[str] | None = None
+) -> str:
     """How far a node's applied configuration is from what we would push now.
 
     Decision 6, and it is a better cell than the "load" it replaces: it answers "is
@@ -1568,11 +1641,12 @@ async def drift_of(session: AsyncSession, node: Node) -> str:
         # serving nobody. Named for what it is instead.
         return NOTHING_ENABLED if not applied else NEVER_APPLIED
 
-    behind = sum(
-        1
-        for name, config in rendered.items()
-        if applied.get(name) != node_stack.digest_of(config)
-    )
+    matching = {name for name, config in rendered.items()
+                if applied.get(name) == node_stack.digest_of(config)}
+    if current_rows is not None:
+        current_rows.update(row.id for row in node.transports
+                            if row.enabled and row.applied_at and row.config_name in matching)
+    behind = len(rendered) - len(matching)
     if behind == len(rendered) and not any(applied.values()):
         return NEVER_APPLIED
     if behind == 0:
@@ -1953,6 +2027,48 @@ async def node_rows(session: AsyncSession, settings: Settings) -> list[NodeRow]:
     every host unreachable paints exactly as fast as a healthy one. If a fleet ever
     grows past that, the answer is a stored digest of the last render, not a probe.
     """
+    fleet = await nodes.list_nodes(session)
+    by_id = {node.id: node for node in fleet}
+    ends = {row.id: row for node in fleet for row in node.transports}
+    current_rows: set[str] = set()
+    drift = {n.id: await drift_of(session, n, current_rows=current_rows) for n in fleet}
+    route_notes = {}
+    for node in fleet:
+        leaves = [row for row in node.transports
+                  if row.dedicated and row.purpose == TransportPurpose.RELAY_LEAF]
+        if node.owner_user_id is None and not leaves:
+            continue
+        recipient = node.owner_user_id is None or await session.scalar(
+            select(User.id).where(User.id == node.owner_user_id, User.revoked_at.is_(None))
+        )
+        serving = recipient and node.state in NodeState.serving()
+        direct = [row for row in node.transports if row.enabled
+                  and row.purpose == TransportPurpose.USERS and not row.bound_hop_id]
+        status = "unavailable"
+        if serving and direct:
+            status = "configured — pending apply"
+            if all(row.id in current_rows for row in direct):
+                status = "applied"
+        notes = [f"{node.name} direct — {status}"]
+        for leaf in leaves:
+            near = ends.get(leaf.peer_node_transport_id)
+            if near is None:
+                notes.append("Through entry unavailable — missing peer")
+                continue
+            entry = by_id[near.node_id]
+            available = False
+            for listener in entry.transports:
+                if listener.bound_hop_id == near.id:
+                    far = await relay.eligible_far_node(session, listener, require_serving=True)
+                    available = bool(recipient and entry.is_serving() and far)
+                    break
+            status = "unavailable"
+            if available:
+                status = "configured — pending apply"
+                if node.is_serving() and {listener.id, near.id, leaf.id} <= current_rows:
+                    status = "applied"
+            notes.append(f"{node.name} via {entry.name} — {status}")
+        route_notes[node.id] = tuple(notes)
     return [
         NodeRow(
             id=node.id,
@@ -1961,10 +2077,13 @@ async def node_rows(session: AsyncSession, settings: Settings) -> list[NodeRow]:
             address=node.address,
             state=str(node.state),
             state_detail=node.state_detail,
-            drift=await drift_of(session, node),
+            drift=drift[node.id],
             probe=probe_note(node),
             delivery=delivery_note(node, settings),
             direct=direct_note(node),
+            owner=await owner_note(session, node),
+            routes=route_notes.get(node.id, ()),
+            owner_delivery_pending=node.owner_delivery_pending,
             transports=tuple(
                 TransportChip(
                     name=placed_as(row.transport_name, row.config_name),
@@ -1976,7 +2095,7 @@ async def node_rows(session: AsyncSession, settings: Settings) -> list[NodeRow]:
                 for row in sorted(node.transports, key=lambda row: row.transport_name)
             ),
         )
-        for node in await nodes.list_nodes(session)
+        for node in fleet
     ]
 
 
@@ -2189,10 +2308,10 @@ NOT_PUSHED = (
 NOT_PUSHED_DETAILS = (
     "{this} in service and not running the configuration this panel would give {it}: "
     "something was changed here since {it} was last applied, or an apply could not reach "
-    "{it}. Until {it} is applied, anyone added or granted since then has no credential on "
+    "{it}. Until {it} is applied, anyone granted access there since then has no credential on "
     "{it} — their link names {it}, their client finds nothing of theirs there, and nothing "
     "about the link itself looks wrong — and a parameter changed here is not what {it} "
-    "runs. {it_} still counts as serving and stays in every user's link. The button "
+    "runs. {it_} still counts as serving and stays in the links that include it. The button "
     "applies exactly the node it names; the Nodes screen has the same press on each row."
 )
 
@@ -2254,8 +2373,8 @@ LINK_NOT_YET_THROUGH = (
 # both read "until them is applied" in the M32 walk (fixed in M32.4).
 LINK_THROUGH_NOTHING = (
     "No node in service holds a credential for them, so their link resolves to an empty "
-    "configuration. Put a node into service and the same link starts working — nobody "
-    "re-imports anything."
+    "configuration. Put a node available to them into service and the same link starts "
+    "working — nobody re-imports anything."
 )
 
 
@@ -2313,7 +2432,7 @@ FLEET_NOT_SERVING = (
     "The last probe of {nodes} found {it} not serving what this panel gave {it}, and "
     "nothing has contradicted that since — files may well have been pushed to {it} in "
     "the meantime, and pushing is not measuring. The counts above are counts of "
-    "configuration, so {it} is still in them and still in every user's link. The finding "
+    "configuration, so {it} is still in them and still in the links that include it. The finding "
     "is on the Nodes screen, under that row."
 )
 
@@ -2404,34 +2523,33 @@ def fleet_doubt(rows: Sequence[NodeRow]) -> list[str]:
 
 
 async def user_rows(session: AsyncSession) -> list[UserRow]:
-    """Every user, with how much of the fleet they are covered on.
-
-    ``transports_serving`` is the denominator every active user shares, so a row reading
-    ``2 / 3`` says "this person is missing one of the protocols being served", which is an
-    actionable fault in OUR configuration and the reason the column exists.
-
-    ``serving_transports`` is user-facing rows only, so the denominator never counts one
-    end of a hop — a tunnel between two of our own nodes is not something a person holds a
-    credential on.
-    """
+    """Count held and eligible serving transports on the same ownership boundary."""
     serving = await nodes.serving_transports(session)
-    serving_ids = {row.id for row in serving}
-    return [
-        UserRow(
-            id=user.id,
-            nickname=user.nickname,
-            is_active=user.is_active,
-            added=user.created_at,
-            transports_served=len({
-                credential.node_transport_id for credential in user.credentials
-                if credential.node_transport_id in serving_ids
-            }),
-            transports_serving=len(serving_ids),
-            active_links=sum(link.is_active for link in user.subscriptions),
-            link_limit=user.effective_link_limit,
+    far_nodes = {row.id: await relay.eligible_far_node(session, row, require_serving=True)
+                 for row in serving if row.dedicated or row.bound_hop_id is not None}
+    result = []
+    for user in await users.list_users(session):
+        serving_ids = {
+            row.id for row in serving if row.node.owner_user_id in (None, user.id)
+            and (row.id not in far_nodes or (far_nodes[row.id] is not None
+                 and far_nodes[row.id].owner_user_id in (None, user.id)))
+        }
+        result.append(
+            UserRow(
+                id=user.id,
+                nickname=user.nickname,
+                is_active=user.is_active,
+                added=user.created_at,
+                transports_served=len({
+                    credential.node_transport_id for credential in user.credentials
+                    if credential.node_transport_id in serving_ids
+                }),
+                transports_serving=len(serving_ids),
+                active_links=sum(link.is_active for link in user.subscriptions),
+                link_limit=user.effective_link_limit,
+            )
         )
-        for user in await users.list_users(session)
-    ]
+    return result
 
 
 async def hop_rows(session: AsyncSession) -> list[HopRow]:
@@ -2443,6 +2561,9 @@ async def hop_rows(session: AsyncSession) -> list[HopRow]:
     and calling it established is the panel telling the operator that traffic is
     flowing through something nothing has pushed.
     """
+    listeners = dict((await session.execute(select(
+        NodeTransport.bound_hop_id, NodeTransport.config_name
+    ).where(NodeTransport.bound_hop_id.is_not(None)))).all())
     rows = []
     for entry, leaf in await relay.list_hops(session):
         if leaf is None:
@@ -2457,6 +2578,10 @@ async def hop_rows(session: AsyncSession) -> list[HopRow]:
         rows.append(
             HopRow(
                 id=entry.id,
+                dedicated=entry.dedicated,
+                listener_name=listeners.get(entry.id),
+                apply_hosts=tuple(end.node.name for end in (entry, leaf)
+                                  if end and not apply.cannot_serve_again(end.node.state)),
                 entry_node=entry.node.name,
                 leaf_node=leaf.node.name if leaf else None,
                 transport=entry.transport_name,
@@ -2464,6 +2589,16 @@ async def hop_rows(session: AsyncSession) -> list[HopRow]:
                 since=since,
             )
         )
+    orphans = await session.scalars(select(NodeTransport).where(
+        NodeTransport.dedicated.is_(True),
+        NodeTransport.purpose == TransportPurpose.RELAY_LEAF,
+        NodeTransport.peer_node_transport_id.is_(None),
+    ))
+    for leaf in orphans.unique():
+        rows.append(HopRow(leaf.id, "missing entry", leaf.node.name, leaf.transport_name,
+                           HOP_INCOMPLETE, None, dedicated=True,
+                           apply_hosts=(() if apply.cannot_serve_again(leaf.node.state)
+                                        else (leaf.node.name,))))
     return rows
 
 
@@ -2528,12 +2663,14 @@ async def offers_on(session: AsyncSession, node_id: str) -> list[OfferRow]:
             transport=placed_as(row.transport_name, row.config_name),
             offered=row.enabled,
             for_users=row.purpose == TransportPurpose.USERS,
+            private=node.owner_user_id is not None,
             standing=_standing(
                 row.purpose,
                 row.enabled,
                 nothing_left_enabled=nothing_left_enabled,
                 deliverable=delivers[row.id],
                 applied=row.applied_at is not None,
+                private=node.owner_user_id is not None,
             ),
             deliverable=delivers[row.id],
             offerable_again=row.transport_name in offerable,
@@ -2607,6 +2744,7 @@ def _standing(
     nothing_left_enabled: bool,
     deliverable: bool,
     applied: bool,
+    private: bool = False,
 ) -> str:
     """Which of the six sentences this row is in.
 
@@ -2639,6 +2777,8 @@ def _standing(
         return OFFER_HOP_END
     if enabled:
         if deliverable:
+            if private:
+                return "offered to the assigned user while the user is active and the node serves"
             return OFFER_IN_EVERY_LINK
         return OFFER_NOT_IN_THE_LINK_APPLIED if applied else OFFER_NOT_IN_THE_LINK
     return OFFER_WITHDRAWN_LAST_ON_THE_NODE if nothing_left_enabled else OFFER_WITHDRAWN
@@ -2682,7 +2822,11 @@ async def state_choices(session: AsyncSession, node: Node) -> tuple[StateChoice,
     return tuple(
         StateChoice(
             state=str(state),
-            means=NODE_STATE_MEANS.get(state, ""),
+            means=(
+                "serving — the assigned user gets enabled and applied protocols while active"
+                if state == NodeState.ACTIVE and node.owner_user_id is not None
+                else NODE_STATE_MEANS.get(state, "")
+            ),
             withheld=withheld if state in NodeState.serving() else None,
         )
         for state in NodeState.allowed_from(node.state)
@@ -3123,7 +3267,9 @@ async def nothing_left_enabled_on(session: AsyncSession, node_id: str) -> bool:
     return remaining.first() is None
 
 
-def withdrawal_summary(node: str, transport: str, *, nothing_left_enabled: bool) -> str:
+def withdrawal_summary(
+    node: str, transport: str, *, nothing_left_enabled: bool, private: bool = False
+) -> str:
     """What withdrawing a transport does, and — as loudly — what it does not do.
 
     Here rather than in the route for the reason ``tear_down_summary`` is: this is a
@@ -3142,6 +3288,10 @@ def withdrawal_summary(node: str, transport: str, *, nothing_left_enabled: bool)
     nothing away. The only way out is to offer a transport there again, so the sentence
     says that, and says what it costs: the offered row goes back into every user's link.
     """
+    restored = (
+        "available to the assigned user while active and the node is serving"
+        if private else "back into every user's link"
+    )
     if not nothing_left_enabled:
         return (
             f"{transport} withdrawn on {node} — out of every user's link at their next "
@@ -3151,8 +3301,8 @@ def withdrawal_summary(node: str, transport: str, *, nothing_left_enabled: bool)
         f"{transport} withdrawn on {node} — out of every user's link at their next "
         f"refresh. It was the last transport enabled on {node}, so an apply now has "
         "nothing to push and is refused: the node keeps serving it, and everyone holding "
-        f"a credential on it, until a transport on {node} is offered again — back into "
-        "every user's link — and applied."
+        f"a credential on it, until a transport on {node} is offered again — "
+        f"{restored} — and applied."
     )
 
 
@@ -3191,7 +3341,7 @@ def removal_summary(node: str, transport: str, *, nothing_left_enabled: bool) ->
     )
 
 
-def offer_summary(node: str, transport: str, *, deliverable: bool) -> str:
+def offer_summary(node: str, transport: str, *, deliverable: bool, private: bool = False) -> str:
     """What offering a transport again costs the people on it: nothing.
 
     The other half of criterion 3, and the half that has to say "nobody does anything":
@@ -3212,18 +3362,30 @@ def offer_summary(node: str, transport: str, *, deliverable: bool) -> str:
     config-file link appears in their link dialog from now on, and somebody has to hand
     it over. Nothing else in the product tells them so at the moment it becomes true.
     """
+    if private:
+        shape = "subscription link" if deliverable else "config-file link"
+        return (
+            f"{transport} offered again on {node}. When the node serves and the assigned user "
+            f"is active, they receive it through their {shape}."
+        ) + ("" if deliverable else " Hand them that link if they have only the subscription link.")
+    recipient = "every user"
     if not deliverable:
         return (
-            f"{transport} offered again on {node} — every user is granted material on it, "
+            f"{transport} offered again on {node} — {recipient} is granted material on it, "
             "and the subscription link itself does not change: this transport is a config "
             "file, which each user gets from the config-file link shown beside their "
             "subscription link under “show link” on the Users screen — hand it to anyone "
             "who has only the subscription link."
         )
     return (
-        f"{transport} offered again on {node} — in every user's link at their next "
+        f"{transport} offered again on {node} — in {recipient}'s link at their next "
         "refresh, and nobody re-imports anything."
     )
+
+
+async def applicable_hosts(session: AsyncSession, ids: list[str]) -> list[str]:
+    hosts = await session.execute(select(Node.id, Node.state).where(Node.id.in_(ids)))
+    return [host for host, state in hosts if not apply.cannot_serve_again(state)]
 
 
 def tear_down_summary(affected: list[str]) -> str:
@@ -3235,6 +3397,8 @@ def tear_down_summary(affected: list[str]) -> str:
     — one of them when the hop was already half missing.
     """
     count = len(affected)
+    if not count:
+        return "hop torn down — no remaining host can be applied"
     noun = "node" if count == 1 else "nodes"
     verb = "it stops" if count == 1 else "they stop"
     return (
@@ -3585,7 +3749,10 @@ LINK_CARRIES_NOTHING_YET = (
 # The sentence above the link or links. The first is the one this dialog always said,
 # and it is still true of a person with one link; the second is what replaces it when
 # there are two, because "one URL" is then false on the screen it is printed on.
-LINKS_ONE = "One URL, every serving node. Showing it again does not mint a new key."
+LINKS_ONE = (
+    "One URL for the serving nodes available to this user. "
+    "Showing it again does not mint a new key."
+)
 LINKS_SEVERAL = (
     "One subscription, shown as {count} URLs — one per shape of configuration. Each app "
     "reads only its own shape, so hand each link to the app named under it. Showing "
@@ -4229,8 +4396,8 @@ def ssh_key_set(node_name: str) -> str:
 POOL_BOX_HINT = (
     "This protocol gives every link its own address inside the tunnel, so it has to be "
     "told how many it may hand out. One address is one link, counted upwards from the "
-    "first one this transport is given above; a pool smaller than the active links you already "
-    "have is refused before anything is saved."
+    "first one this transport is given above; a pool too small for the eligible active links "
+    "is refused before anything is saved."
 )
 
 
@@ -4275,19 +4442,21 @@ POOL_BOX_RESIZE_HINT = (
 #
 # Chosen by ``subscription_expressible`` — whether the protocol rides in the base64 LINK
 # — and never by a name, like every other string in this module.
-ENABLING_IN_EVERY_LINK = (
-    "Enabling puts this protocol into every active user's link at their next refresh and "
+_ENABLING_LINK = (
+    "Enabling puts this protocol into {recipient}'s link at their next refresh and "
     "asks nothing of anybody."
 )
-ENABLING_NOT_IN_THE_LINK = (
-    "Enabling grants every active user material on this protocol and puts it in nobody's "
+_ENABLING_FILE = (
+    "Enabling grants {recipient} material on this protocol and puts it in nobody's "
     "subscription link: this transport is a config file, and each user gets it from a "
     "second, config-file link their “show link” dialog then shows — anyone handed only "
     "the subscription link has to be handed that one too."
 )
+ENABLING_IN_EVERY_LINK = _ENABLING_LINK.format(recipient="every active user")
+ENABLING_NOT_IN_THE_LINK = _ENABLING_FILE.format(recipient="every active user")
 
 
-def enabling_notes(offered: list[str]) -> dict[str, str]:
+def enabling_notes(offered: list[str], *, private: bool = False) -> dict[str, str]:
     """What enabling each offered transport does, keyed by transport.
 
     Keyed the way ``pool_boxes`` and ``tuning`` are, so the dialog prints it inside the
@@ -4300,19 +4469,22 @@ def enabling_notes(offered: list[str]) -> dict[str, str]:
     refuses it outright. The question left is only which SHAPE, which is what
     ``subscription_expressible`` answers.
     """
+    recipient = "the assigned active user" if private else "every active user"
     installed = discover()
     return {
         name: (
-            ENABLING_IN_EVERY_LINK
+            _ENABLING_LINK
             if installed[name].subscription_expressible
-            else ENABLING_NOT_IN_THE_LINK
+            else _ENABLING_FILE
+        ).format(recipient=recipient) + (
+            " This requires a serving node and an active assignment." if private else ""
         )
         for name in offered
     }
 
 
 async def pool_boxes(
-    session: AsyncSession, offered: list[str]
+    session: AsyncSession, offered: list[str], *, owner_id: str | None = None
 ) -> dict[str, transports.TuningField]:
     """The pool box for each offered transport that gives every user their own address.
 
@@ -4337,7 +4509,7 @@ async def pool_boxes(
     boxed = [name for name in offered if addresses.spec_for(name) is not None]
     if not boxed:
         return {}
-    people = await addresses.fleet_size(session)
+    people = await addresses.fleet_size(session, owner_id=owner_id)
     floor = max(people, 1)
     return {
         name: transports.TuningField(
@@ -4376,7 +4548,7 @@ def pool_takers(people: int) -> str:
     """
     if people == 0:
         return (
-            "No link is active yet, so nothing takes an address from it today — the "
+            "No active link is eligible here yet, so nothing takes an address from it today — the "
             "size is the ceiling on how many this node serves on this protocol, until "
             "you raise it on Keys & configs, under replace params."
         )

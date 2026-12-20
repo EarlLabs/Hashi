@@ -24,10 +24,11 @@ Key material arrives already minted and already decrypted.
 """
 
 import ipaddress
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
-from edge.egress import Egress
+from edge.direct import DirectRoutes
+from edge.egress import HOP_ROUTE_TABLE, Egress
 from edge.node import Credential, NodeView
 from edge.registry import profile
 
@@ -61,6 +62,49 @@ class HopEnd:
     @property
     def tunnel_address(self) -> str:
         return str(self.params["tunnel_address"])
+
+
+@dataclass(frozen=True)
+class HopRoute:
+    source: str
+    table: int
+
+
+def hop_routes(entries: Mapping[str, HopEnd], *, shared: str | None = None) -> dict[str, HopRoute]:
+    """Route by hop identity for one entry. Select a row's binding by exact key."""
+    if shared is not None and shared not in entries:
+        raise HopNotRenderable("the shared hop is missing from this entry")
+    routes = {}
+    sources = set()
+    for key, end in entries.items():
+        address = ipaddress.ip_interface(end.tunnel_address).ip
+        if address.version != 4 or address in sources:
+            raise HopNotRenderable("each hop needs a distinct IPv4 source address")
+        sources.add(address)
+        table = int(HOP_ROUTE_TABLE) if key == shared else int(address) + int(HOP_ROUTE_TABLE) + 1
+        if table >= 2**32:
+            raise HopNotRenderable("the hop source cannot be assigned a routing table")
+        routes[key] = HopRoute(str(address), table)
+    return routes
+
+
+def render_bound_server(
+    transport_name: str,
+    node: NodeView,
+    params: Mapping[str, object],
+    clients: Sequence[Credential] = (),
+    *,
+    hop: str,
+    routes: Mapping[str, HopRoute],
+    direct: DirectRoutes | None = None,
+) -> str:
+    """Render a user-facing row using the source of its selected hop."""
+    if hop not in routes:
+        raise HopNotRenderable("the transport row selects a missing hop")
+    return profile(transport_name).profile.render_server(
+        node, params, clients, egress=Egress.HOP, exit_via=routes[hop].source,
+        **({} if direct is None else {"direct": direct}),
+    )
 
 
 def endpoint_of(end: HopEnd) -> str:
@@ -208,7 +252,7 @@ def _peer(end: HopEnd, *, endpoint: str | None) -> Credential:
 
 
 def render_hop(
-    transport_name: str, *, entry: HopEnd, leaf: HopEnd
+    transport_name: str, *, entry: HopEnd, leaf: HopEnd, route_table: int | None = None
 ) -> tuple[str, str]:
     """The (entry, leaf) configurations for one hop.
 
@@ -249,6 +293,7 @@ def render_hop(
             [_peer(leaf, endpoint=endpoint_of(leaf))],
             egress=Egress.HOP,
             exit_via=exit_via(entry),
+            **({} if route_table is None else {"route_table": route_table}),
         ),
         # The leaf waits. Giving it an endpoint would have it dial a Russian address
         # that is behind carrier NAT, and the tunnel would come up only by luck.
@@ -276,4 +321,7 @@ def exit_via(entry: HopEnd) -> str:
     return str(ipaddress.ip_interface(entry.tunnel_address).ip)
 
 
-__all__ = ["HopEnd", "HopNotRenderable", "endpoint_of", "exit_via", "render_hop"]
+__all__ = [
+    "HopEnd", "HopNotRenderable", "HopRoute", "hop_routes", "render_bound_server",
+    "endpoint_of", "exit_via", "render_hop",
+]

@@ -1,0 +1,30 @@
+services:
+  browser:
+    image: hashi-e2e-browser
+    pull_policy: never
+  control:
+    image: hashi-e2e-control
+    pull_policy: never
+    volumes: !override
+      - m44-entry:/run/m44-jobs/entry
+      - m44-shared:/run/m44-jobs/shared
+      - m44-private:/run/m44-jobs/private
+    labels:
+      io.hashi.acceptance.private-nodes: "true"
+    environment:
+      M44_PRIVATE_CONTROL: "1"
+      HASHI_HEALTH_WATCH_INTERVAL: "0"
+
+networks:
+  default:
+    internal: true
+
+volumes:
+  m44-entry: &jobs
+    driver: local
+    driver_opts:
+      type: tmpfs
+      device: tmpfs
+      o: mode=0700
+  m44-shared: *jobs
+  m44-private: *jobs

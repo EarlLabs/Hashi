@@ -419,6 +419,11 @@
         "additionalProperties": false,
         "description": "One entry\u2192leaf hop, both ends at once \u2014 backlog item 16.\n\nBoth ends in one request because a hop is only meaningful as a pair: half a hop is\na node holding a tunnel interface that leads nowhere, and an API that could produce\none would make that the operator's problem to notice.",
         "properties": {
+          "dedicated": {
+            "default": false,
+            "title": "Dedicated",
+            "type": "boolean"
+          },
           "entry_node_id": {
             "title": "Entry Node Id",
             "type": "string"
@@ -436,6 +441,30 @@
             "additionalProperties": true,
             "title": "Leaf Params",
             "type": "object"
+          },
+          "listener_port": {
+            "anyOf": [
+              {
+                "maximum": 65535.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Listener Port"
+          },
+          "template_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Template Id"
           },
           "transport_name": {
             "title": "Transport Name",
@@ -2030,7 +2059,7 @@
     },
     "/api/nodes/{node_id}/transports": {
       "post": {
-        "description": "Enable a transport, minting whatever key material it declared it needs.\n\nThen grant it to every active user, so enabling a protocol appears in every\nsubscriber's config at their next refresh with no further action \u2014 which is\ncriterion 3 stated as an operation.\n\nBoth halves are ONE transaction since M17, which is why this route no longer runs\nthe fan-out itself: granting now allocates an address per person on a transport that\ngives each of them one, and a pool too small must refuse with nothing written rather\nthan leave a committed row nobody can be granted on. See ``nodes.enable_and_grant``.",
+        "description": "Enable a transport, minting whatever key material it declared it needs.\n\nOn a serving node, eligible active subscribers receive it in the configuration\nformat for this transport on their next refresh.\n\nBoth halves are ONE transaction since M17, which is why this route no longer runs\nthe fan-out itself: granting now allocates an address per person on a transport that\ngives each of them one, and a pool too small must refuse with nothing written rather\nthan leave a committed row nobody can be granted on. See ``nodes.enable_and_grant``.",
         "operationId": "enable_transport_api_nodes__node_id__transports_post",
         "parameters": [
           {
@@ -2241,7 +2270,7 @@
     },
     "/api/transports/{node_transport_id}/state": {
       "post": {
-        "description": "Put a transport into, or take it out of, what users are offered.\n\nCriterion 3 in both directions. Enabling grants every active user material for\nit, so it appears at their next refresh; disabling removes it from every\nsubscription \u2014 and neither requires anyone to touch a device.\n\nIt does not reconfigure the node: re-apply to stop the daemon serving what it was\nalready given. See the service's docstring for why that distinction is not a\ndetail.",
+        "description": "Put a transport into, or take it out of, what users are offered.\n\nOn a serving node, enabling grants material to eligible active subscribers\nfor their next refresh; disabling removes it from every\nsubscription \u2014 and neither requires anyone to touch a device.\n\nIt does not reconfigure the node: re-apply to stop the daemon serving what it was\nalready given. See the service's docstring for why that distinction is not a\ndetail.",
         "operationId": "set_transport_enabled_api_transports__node_transport_id__state_post",
         "parameters": [
           {
@@ -2311,7 +2340,7 @@
         "summary": "List Users"
       },
       "post": {
-        "description": "Create a user, grant every serving node, and apply each node they were given.\n\n201 whenever the user was created, including when a node could not be updated: the\nuser exists either way, and ``complete``/``nodes_failed``/``summary`` say which nodes\ndo not know them yet \u2014 revocation's contract, in the other direction (M32).",
+        "description": "Create a user, grant eligible serving transports, and apply each node they were given.\n\n201 whenever the user was created, including when a node could not be updated: the\nuser exists either way, and ``complete``/``nodes_failed``/``summary`` say which nodes\ndo not know them yet \u2014 revocation's contract, in the other direction (M32).",
         "operationId": "create_user_api_users_post",
         "requestBody": {
           "content": {
@@ -3350,6 +3379,84 @@
           }
         },
         "summary": "Set Node Direct"
+      }
+    },
+    "/panel/nodes/{node_id}/owner": {
+      "get": {
+        "description": "Who receives a node: everyone, or one user.",
+        "operationId": "node_owner_dialog_panel_nodes__node_id__owner_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "node_id",
+            "required": true,
+            "schema": {
+              "title": "Node Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Node Owner Dialog"
+      },
+      "post": {
+        "description": "Give a node to one user or back to everyone; a refusal stays in the dialog.",
+        "operationId": "set_node_owner_panel_nodes__node_id__owner_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "node_id",
+            "required": true,
+            "schema": {
+              "title": "Node Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Set Node Owner"
       }
     },
     "/panel/nodes/{node_id}/probe": {
