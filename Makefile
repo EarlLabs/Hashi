@@ -31,6 +31,10 @@ COMPOSE_DEV := $(COMPOSE) -f deploy/docker-compose.dev.yml
 # without that one line.
 COMPOSE_PANEL_SSH := $(COMPOSE) -f deploy/docker-compose.public.yml
 COMPOSE_PANEL := $(COMPOSE_PANEL_SSH) -f deploy/docker-compose.tunnel.yml
+ifeq ($(PANEL_MTLS),1)
+COMPOSE_PANEL += -f deploy/docker-compose.panel-mtls.yml
+COMPOSE_PANEL_SSH += -f deploy/docker-compose.panel-mtls.yml
+endif
 
 .PHONY: setup env verify e2e-verify test test-control test-edge test-infra test-e2e lint spec-contract \
         up up-dev up-panel up-panel-over-ssh restart-control down logs ps \
@@ -212,6 +216,7 @@ NO_ATTESTATIONS := BUILDX_NO_DEFAULT_ATTESTATIONS=1
 
 # Resolve the sender flag on deployment only. Query this Compose project by service
 # name so a bot on another installation cannot enable its panel warning state.
+panel_activation = python3 deploy/caddy/panel_devices.py --state "$${HASHI_PANEL_ISSUER_DIR:?set issuer directory}" --policy "$${HASHI_PANEL_POLICY_DIR:?set policy directory}" --hostname "$${HASHI_PANEL_HOST:?set panel hostname}" activate
 define deploy_up
 @set -eu; set -- $(1); \
 case " $$* " in \
@@ -224,7 +229,7 @@ case " $$* " in \
        case "$$state" in running|restarting|created|paused) \
          set -- "$$@" -f deploy/docker-compose.alert-sender.yml ;; esac; \
      fi ;; \
-esac; $(NO_ATTESTATIONS) "$$@" up -d --build
+esac; $(NO_ATTESTATIONS) $(if $(filter deploy/docker-compose.panel-mtls.yml,$(1)),$(panel_activation) "$$@","$$@" up -d --build)
 endef
 
 # Production shape: nothing is published to the outside world.
@@ -643,3 +648,7 @@ e2e-secrets:
 # keys — required for the manual `live` tier only, never an automatic gate.
 e2e-secrets-live:
 	@$(PYTHON) .e2e/e2e_gen_secrets.py --live
+
+.PHONY: panel-devices
+panel-devices:
+	@python3 deploy/caddy/panel_devices.py $(ARGS)

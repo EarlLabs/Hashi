@@ -38,3 +38,70 @@ Use physical paths without symlinks or parent traversal. A private directory
 created with mktemp under the system sticky temporary root is supported.
 Create each candidate under a fresh filename. Publication uses a same-directory
 hard link after the write closes, so the filesystem must support hard links.
+
+### Issuer host operations
+
+Use a local Docker daemon and a single operator account. Create two empty
+directories outside the checkout with mode 0700, on a local filesystem. Keep
+the issuer directory outside every container mount, backup and build context.
+Use the same issuer directory for every operation on this panel. Reserve the
+policy directory for this issuer. Set HASHI_PANEL_POLICY_DIR to its absolute
+path for Compose. The Caddy container must be able to read owner-only policy.
+From the checkout, the CLI or Make wrapper accepts the same arguments:
+
+    make panel-devices ARGS="--help"
+    devices() { python3 deploy/caddy/panel_devices.py --state "$ISSUER" --policy "$HASHI_PANEL_POLICY_DIR" --hostname "$PANEL_HOST" "$@"; }
+
+With the existing M7 Caddy running, use `devices prepare`. This checks the
+running base config and prepares an empty allowlist without loading it.
+Start Caddy with the additional overlay using your existing publication target
+(`make up-panel PANEL_MTLS=1` or `make up-panel-over-ssh PANEL_MTLS=1`).
+Retain this flag on subsequent starts. Run `devices status` before issuing.
+For an isolated Compose project select its project via COMPOSE_PROJECT_NAME,
+pass its synthetic --env-file and repeat -f for its Compose files before the
+subcommand. Prepare through the base container before adding the overlay.
+
+Use `devices issue phone`, then transfer only
+`$ISSUER/device-phone/identity.p12` through the authenticated tunnel or SSH.
+Supply the password separately. Automation can pipe one password line directly
+from a private source to `issue phone --password-stdin`. Use `devices list`
+for registry membership, `devices revoke phone` for selective removal and
+`devices status` for live confirmation. Names are permanent. Established
+connections may finish. Revoking the final name restores the empty allowlist.
+
+After an interrupted update, fix the reported prerequisite (including disk
+space, permissions, mount and admin availability), then run `devices recover`.
+Recovery rolls the journal forward and checks the container's saved and live
+JSON. If no journal was written, check list and status before retrying. An
+inactive export left by failed issuance must stay on the host; issue a fresh
+name. For unexpected policy drift investigate the Compose project, mount and
+external edits before restoring the last known registry policy. For interrupted
+initial preparation before first activation, leave M7 running, quarantine the
+two unused directories privately and prepare again with fresh directories.
+If initial overlay startup fails, rerun the original M7 publication target
+without PANEL_MTLS and check private access and subscription delivery.
+
+For either publication target with PANEL_MTLS=1, export HASHI_PANEL_ISSUER_DIR
+(the CLI's --state), HASHI_PANEL_HOST (--hostname), and HASHI_PANEL_POLICY_DIR
+(--policy) in the invoking shell. Keep M7 running during first activation.
+The Make target holds the issuer and policy locks through startup. It checks
+the registry against a fresh render in one-off Caddy containers using the
+selected Compose files and checks the target mount before starting services.
+Only the public policy directory is added to the Caddy mounts. For a pending transaction with Caddy running, use `devices recover`.
+If Caddy is down, use the original publication target with `PANEL_MTLS=1`.
+It verifies the journal against the registry and selected deployment, saves
+the intended membership before starting Caddy, and clears the journal only
+after confirming the running and persisted policy. Retry the same target
+after an interrupted cold recovery. Device membership updates
+preserve the confirmed deployment configuration across checkout changes.
+
+With a prepared registry, either opt-in publication target can start Caddy
+after a Compose down. Running Caddy must match M7 or the saved overlay.
+A failed project lookup or ambiguous Caddy state stops activation.
+
+On a disposable Linux Docker daemon with caddy:2.8.4-alpine already loaded,
+run the following from the checkout to exercise running M7, an existing
+overlay, and a cold start through the activation CLI. The fixture uses an
+internal network, an internal server issuer, and no published ports.
+
+    DISPOSABLE_PANEL_DAEMON=yes bash tests/infra/panel-device-compose-smoke.sh

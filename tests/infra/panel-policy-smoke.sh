@@ -108,3 +108,56 @@ deny --cert active.pem --key active.key
 [ "$(fetch "$host" panel/login --cert spare.pem --key spare.key)" = login ]
 public
 echo 'Panel policy smoke passed'
+
+# Exercise the issuer CLI against the same loopback Caddy. Substitute only
+# Compose exec and its read-only mount with namespace-local equivalents.
+mkdir -p cli/deploy/caddy issuer-state public-policy bin
+cp fixture/{Caddyfile,panel_policy.py} "$repo/deploy/caddy/panel_devices.py" cli/deploy/caddy/
+export FIXTURE_POLICY="$tmp/public-policy/current.json"
+cat >bin/docker <<'SHIM'
+#!/bin/sh
+set -eu
+while [ "$1" != exec ]; do shift; done
+shift
+[ "$1" = -T ] && [ "$2" = caddy ] || exit 1
+shift 2
+case "$1" in
+    caddy) exec "$@" ;;
+    cat) exec cat "$FIXTURE_POLICY" ;;
+    wget) exec curl -fsS http://127.0.0.1:2019/config/ ;;
+    *) exit 1 ;;
+esac
+SHIM
+chmod 700 bin/docker
+export PATH="$tmp/bin:$PATH"
+devices() {
+    python3 cli/deploy/caddy/panel_devices.py --state "$tmp/issuer-state" \
+        --policy "$tmp/public-policy" --hostname "$host" --env-file fixture.env "$@"
+}
+caddy reload --config fixture/Caddyfile --adapter caddyfile >/dev/null 2>&1
+devices prepare
+public
+kill "$pid"
+wait "$pid" || [ "$?" = 143 ]
+caddy run --config "$FIXTURE_POLICY" >overlay.log 2>&1 &
+pid=$!
+for i in $(seq 1 50); do
+    devices status >/dev/null 2>&1 && break
+    sleep .1
+done
+devices status
+deny
+for name in phone mac; do
+    openssl rand -hex 32 >bundle.pass
+    devices issue "$name" --password-stdin <bundle.pass
+    openssl pkcs12 -in "issuer-state/device-$name/identity.p12" -passin stdin \
+        -nodes -out "$name.identity" <bundle.pass 2>/dev/null
+    [ "$(fetch "$host" panel/login --cert "$name.identity")" = login ]
+done
+devices revoke phone
+deny --cert phone.identity
+[ "$(fetch "$host" panel/login --cert mac.identity)" = login ]
+devices revoke mac
+deny --cert mac.identity
+public
+echo 'Panel device lifecycle smoke passed'
