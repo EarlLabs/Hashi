@@ -30,7 +30,8 @@ services:
     networks:
       measurement: {ipv4_address: 192.88.99.13}
   device:
-    image: hashi-e2e-m43-prober
+    image: hashi-e2e-m44-device
+    tmpfs: ["/tmp:mode=1777"]
     pull_policy: never
     cap_drop: [ALL]
     networks: [measurement]

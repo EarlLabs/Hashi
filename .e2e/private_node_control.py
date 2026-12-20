@@ -331,6 +331,9 @@ async def run(action, args):
             elif checkpoint.read_text() != fingerprint:
                 raise SystemExit("M44_AUDIT_CHANGED")
             return
+        if action == "client-document" and not args:
+            sys.stdout.buffer.write(await subscription_document(api, "assigned"))
+            return
         if action == "privacy":
             return await check_privacy(api)
         if action == "inspect":

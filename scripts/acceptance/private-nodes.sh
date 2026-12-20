@@ -43,6 +43,8 @@ case "${1:-}" in
     [[ $# == 1 ]] || die
     existing=$("${compose[@]}" ps -aq)
     [[ -z "$existing" ]] || die
+    docker image inspect hashi-e2e-m43-prober >/dev/null || die
+    docker build -t hashi-e2e-m44-device - < .e2e/private-device.Dockerfile
     "${compose[@]}" up -d --pull never
     docker cp .e2e/private_node_control.py "$control:/tmp/private_node_control.py"
     docker cp .e2e/private_ssh.py "$control:/tmp/private_ssh.py"
@@ -55,6 +57,9 @@ case "${1:-}" in
       box "$role" sh -ec 'cat >/run/private-stand/runtime.py' < .e2e/private_node_runtime.py
       "${compose[@]}" exec -d "$role" python3 /run/private-stand/runtime.py "$role"
     done
+    bash scripts/client-setup-macos.sh --subscription-stdin --print-runner <<< 'https://stand.invalid/sub/unused' |
+      box device sh -ec 'umask 077; cat >/tmp/hashi-vpn.sh'
+    box device sh -ec 'cat >/tmp/check-client.py' < .e2e/private_mac_client.py
     box device sh -ec 'cat >/tmp/check.py' < .e2e/private_client.py
     box observer sh -ec 'cat >/run/private-stand/observer.py' < .e2e/private_exit_observer.py
     "${compose[@]}" exec -d observer python3 -B /run/private-stand/observer.py 192.88.99.20 18044
@@ -74,6 +79,11 @@ sys.exit(1)' >/dev/null 2>&1 || { echo M44_OBSERVER_START >&2; exit 1; }
   inspect) [[ $# == 1 ]] || die; cpctl inspect ;;
   later-link) [[ $# == 1 ]] || die; cpctl later-link ;;
   shared|dedicated) [[ $# == 1 ]] || die; cpctl "$1" ;;
+  client-list|client-connect|client-check|client-outage)
+    [[ $# == 1 ]] || die
+    cpctl client-document | box device env HASHI_SUBSCRIPTION_STDIN=1 HASHI_XRAY=/usr/local/bin/xray \
+      python3 /tmp/check-client.py "$1"
+    ;;
   check-shared) [[ $# == 1 ]] || die; ordinary ;;
   apply)
     [[ $# == 1 ]] || die

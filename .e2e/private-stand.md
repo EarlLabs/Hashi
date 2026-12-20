@@ -9,7 +9,10 @@ image. Private stand startup uses local images only.
 
 Prewarm from the checkout root on the isolated acceptance engine with cached build
 inputs. Use Compose 2.24.4 or newer for mount replacement. These builds send
-only the listed files and start no services.
+only the listed files and start no services. The automated gate and the browser walk's `nodes` command
+build the device from the local prober before starting the private stand. Only the
+device Dockerfile reaches the builder. Package installation uses the signed Alpine
+repository during the build. Running clients use the internal measurement network.
 
 ```bash
 set -eo pipefail
@@ -65,5 +68,25 @@ keep the synthetic login secret out of the driver arguments.
 
 The device container shares the isolated measurement network with the three
 nodes and the observer. The helper fetches links from the control plane and
-feeds a selected URI to the device over stdin. M44.6 can use the same device
-namespace, subscription delivery and observer when exercising the client scripts.
+feeds the device either a selected URI or the complete subscription over stdin.
+
+After step 3 run `"$walk" client-list`, `"$walk" client-connect` and
+`"$walk" client-check`. Between the cut and recovery in step 6 run
+`"$walk" client-outage`. Each hand refreshes the assigned subscriber's document
+through anonymous delivery and pipes it to the shipped runner on the isolated device.
+
+### Installed Mac commands
+
+Run `bash ~/hashi-vpn.sh list` for current node, transport and path names.
+Use those names exactly, quoting spaces. For example, with shell variables set
+from the list, these commands start a foreground SOCKS proxy or measure all routes.
+
+```sh
+bash ~/hashi-vpn.sh connect --node "$node" --transport "$transport" --via "$entry" --port "$local_port"
+bash ~/hashi-vpn.sh connect --node "$node" --direct --port "$local_port"
+bash ~/hashi-vpn.sh check-all --observer "$observer_url"
+```
+
+Point the application at the printed loopback SOCKS port. Ctrl-C stops the proxy.
+Choose an HTTP(S) observer that returns its peer IP in the response body.
+Check-all exits nonzero after reporting every route if any traffic check failed.

@@ -183,6 +183,11 @@ def test_pn_12_measurement_failure_reports_only_an_allowlisted_line():
     reporter = runpy.run_path(str(ROOT / "tests/e2e/control/test_private_subscription_refresh.py"))
     category = reporter["failure_category"]
     assert category(b"arbitrary details\nM44_TRANSFER\n") == "M44_TRANSFER"
+    for phase in ("M44_CLIENT_WINNER_ARRIVAL", "M44_CLIENT_LOSER_ARRIVAL"):
+        assert category(phase.encode()) == phase
+    assert category(b"M44_CLIENT_READY\n") == "M44_CLIENT_READY"
+    assert category(b"M44_CLIENT_COLLISION_TIMEOUT\n") == "M44_CLIENT_COLLISION_TIMEOUT"
+    assert category(b"M44_CLIENT_CHECK private details") == "M44_STAND_ACTION"
     assert category(b"M44_TRANSFER arbitrary details") == "M44_STAND_ACTION"
 
 
@@ -316,3 +321,14 @@ esac
             for route in ("direct", "dedicated")
         )
         (tmp_path / "checks").unlink()
+
+
+@pytest.mark.parametrize("_rule", [None], ids=["PN-16"])
+def test_device_build_uses_only_the_recipe_before_startup(_rule):
+    """PN-16: both walks build the client tools before starting the isolated namespaces."""
+    walk = (ROOT / "scripts/acceptance/private-nodes.sh").read_text()
+    build = "docker build -t hashi-e2e-m44-device - < .e2e/private-device.Dockerfile"
+    assert walk.index(build) < walk.index('"${compose[@]}" up -d --pull never')
+    recipe = (ROOT / ".e2e/private-device.Dockerfile").read_text().splitlines()
+    assert recipe[0] == "FROM hashi-e2e-m43-prober"
+    assert recipe[1].startswith("RUN apk add --no-cache ")
