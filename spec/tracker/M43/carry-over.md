@@ -19,3 +19,7 @@ intended design. Do not fix them as part of another step.
 ## M43.5
 
 - Medium from review round 3. The empty-stand scenario lists twelve HW IDs in its docstring. Its collected test name does not contain them. The repository's Python convention in `aikit.yml` uses docstrings for hyphenated IDs. Keep this distinction visible for tools that inspect collected names only.
+
+## HW-30 restart follow-up
+
+Resolved the round 3 and 4 Low findings. [Restart notes](alert-restart.md) identify the withdrawn proxy experiment and record the dispatch change.
