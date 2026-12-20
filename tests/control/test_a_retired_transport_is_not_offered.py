@@ -480,7 +480,7 @@ async def test_removing_a_retired_row_does_not_promise_it_can_be_enabled_again(
     # And the destructive warning is on BOTH, which is the half that was never wrong.
     for reads in (retired, offerable):
         assert "there is no undo" in reads, reads
-        assert "the material every user holds on it goes with it" in reads, reads
+        assert "any subscriber material on it goes with it" in reads, reads
 
 
 # --- and what retiring one may not do -----------------------------------------

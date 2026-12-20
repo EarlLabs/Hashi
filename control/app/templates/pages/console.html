@@ -12,8 +12,8 @@
         click cannot drift apart. `screen` is the template path, `current` is the nav
         key, `title` and `subtitle` are the header's two lines.
 
-  Nothing on this page is fetched from anywhere but this host. The three stylesheets,
-  the two scripts and the fonts they reference are all under /static — see
+  Nothing on this page is fetched from anywhere but this host. The stylesheets,
+  the scripts and the fonts they reference are all under /static — see
   static/fonts.css for why that is a rule rather than a preference, and
   tests/e2e/control/test_the_panel_fetches_nothing_from_a_third_party.py for what
   keeps it true.
@@ -31,8 +31,10 @@
 <link rel="stylesheet" href="/static/fonts.css">
 <link rel="stylesheet" href="/static/styles.css">
 <link rel="stylesheet" href="/static/app.css">
+<link rel="stylesheet" href="/static/graph.css">
 <script src="/static/htmx.min.js" defer></script>
 <script src="/static/app.js" defer></script>
+<script src="/static/graph.js" defer></script>
 </head>
 <body>
 {#

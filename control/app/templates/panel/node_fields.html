@@ -1,0 +1,73 @@
+{% macro feedback(name, hint, errors) %}
+  {% if hint %}<div class="field-hint" id="node-{{ name }}-hint">{{ hint }}</div>{% endif %}
+  {% if errors.get(name) %}
+  <div class="field-error" id="node-{{ name }}-error" role="alert">{{ errors[name] }}</div>
+  {% endif %}
+{% endmacro %}
+
+{% macro describe(name, hint, errors) -%}
+  {% if hint or errors.get(name) %}aria-describedby="{% if hint %}node-{{ name }}-hint{% endif %}{% if errors.get(name) %} node-{{ name }}-error{% endif %}"{% endif %}
+  {% if errors.get(name) %}aria-invalid="true"{% endif %}
+{%- endmacro %}
+
+{% macro field(name, label, hint, value, errors, placeholder="", required=false, readonly=false) %}
+<div class="field">
+  <label for="node-{{ name }}">{{ label }}</label>
+  <input class="input" id="node-{{ name }}" name="{{ name }}" type="text"
+         value="{{ value or '' }}" placeholder="{{ placeholder }}" autocomplete="off"
+         {% if name == 'country' %}minlength="2" maxlength="2"{% endif %}
+         {% if readonly %}readonly{% elif required %}required{% endif %} {{ describe(name, hint, errors) }}>
+  {{ feedback(name, hint, errors) }}
+</div>
+{% endmacro %}
+
+{% macro choice(name, label, items, selected, errors, reason=none) %}
+<div class="field">
+  <label for="node-{{ name }}">{{ label }}</label>
+  <select class="input" id="node-{{ name }}" name="{{ name }}" {% if reason %}disabled{% endif %}
+          {{ describe(name, reason, errors) }}>
+    {% for key, title in items %}
+    <option value="{{ key }}"{% if key == selected %} selected{% endif %}>{{ title }}</option>
+    {% endfor %}
+  </select>
+  {{ feedback(name, reason, errors) }}
+</div>
+{% endmacro %}
+
+{% macro labels(values, errors, people, restrictions={}, adding=false) %}
+  {{ field("name", "Node name", "", values.get("name"), errors, placeholder="e.g. edge-02", required=true) }}
+  {{ field("address", "Host address", restrictions.address, values.get("address"), errors,
+           placeholder="Hostname or IP address", required=true, readonly=restrictions.address) }}
+  {{ field("provider", "Provider", "", values.get("provider"), errors, placeholder="e.g. Example Hosting") }}
+  {{ field("country", "Country code", "", values.get("country"), errors, placeholder="Two letters") }}
+  {{ field("location_label", "Location", "", values.get("location_label"), errors, placeholder="e.g. Central region", required=true) }}
+  {% set roles = [('Leaf', 'Leaf'), ('Entry', 'Entry')] %}
+  {% if restrictions.role %}
+    {% set roles = [(values.role, values.role)] %}
+  {% elif not adding and not values.role %}
+    {% set roles = [('', 'Undeclared')] + roles %}
+  {% endif %}
+  {{ choice('role', 'Role', roles, values.role, errors, restrictions.role) }}
+  {% set private = values.visibility == 'private' %}
+  {% set active = people|selectattr('revoked_at', 'none')|list %}
+  {% set access = [('public', 'Public'), ('private', 'Private')] %}
+  {% set reason = restrictions.visibility %}
+  {% if not active and not private %}{% set reason = reason or "Add an active user to enable private access." %}{% endif %}
+  {{ choice('visibility', 'Access', access, values.visibility, errors, reason) }}
+  <div class="field" data-node-recipient {% if not private %}hidden{% endif %}>
+    <label for="node-recipient">Available to</label>
+    <select class="input" id="node-recipient" name="owner" required {% if not private %}disabled{% endif %}
+            {{ describe('owner', '', errors) }}>
+      <option value="">Choose an active user</option>
+      {% for user in people if user.revoked_at is none or user.id == values.owner %}
+      <option value="{{ user.id }}"{% if user.id == values.owner %} selected{% endif %}>{{ user.nickname }}{% if user.revoked_at %} (revoked){% endif %}</option>
+      {% endfor %}
+    </select>
+    {{ feedback('owner', '', errors) }}
+    <small class="field-hint">Choose the primary owner here. Manage additional grants in Users.</small>
+  </div>
+  {% if not adding %}
+  {{ choice('service', 'Service', [('in', 'In service'), ('out', 'Out of service')],
+            values.service, errors, restrictions.service) }}
+  {% endif %}
+{% endmacro %}

@@ -22,6 +22,8 @@ import zipfile
 
 import pytest
 
+from tests.control._panel_dom import dom, one, text_of
+
 
 def _entries(archive: bytes) -> dict[str, bytes]:
     """Every file in a config archive, by name.
@@ -126,6 +128,102 @@ async def test_a_hop_is_established_and_stays_out_of_every_subscription(
     # The leaf's own label must not appear either: a user picks an exit country from
     # the entries they are given, and the leaf is reached THROUGH the entry.
     assert f"Leafland-{unique}" not in entries
+
+
+async def test_open_a_node_listener_and_hop_from_the_panel(operator, unique: str) -> None:
+    """PM-1: open a configured node and each leg at the panel's normal entry point.
+
+    PM-2: the selected leg shows the configured sockets, without tunnel parameters.
+    PM-3: follow the links from the ordered list and compare them to the drawing.
+    """
+    entry, leaf = await two_nodes(operator, unique)
+    hop = await operator.post("/api/hops", json={
+        "entry_node_id": entry, "leaf_node_id": leaf, "transport_name": HOP_TRANSPORT,
+        "entry_params": hop_side("10.55.0.1/24", "10.55.0.2/24", 52121),
+        "leaf_params": hop_side("10.55.0.2/24", "10.55.0.1/24", 52122),
+    })
+    assert hop.status_code == 201
+    async def direct_listener(node, port):
+        listener = await operator.post(f"/api/nodes/{node}/transports", json={
+            "transport_name": "vless-reality",
+            "params": {"port": port, "decoy_host": "www.example.com",
+                       "decoy_port": 443, "server_names": ["www.example.com"]},
+        })
+        assert listener.status_code == 201
+        return f"listener-{listener.json()['id']}"
+
+    ingress = await direct_listener(entry, 8477)
+    direct = await direct_listener(leaf, 8478)
+    tunnel = f"hop-{hop.json()['entry']['id']}"
+    page = dom((await operator.get("/panel/")).text)
+    drawing = one(page, ".//svg[@id='map']")
+    ordered = one(page, ".//details[summary='Named nodes and legs']/ol")
+    mapped = {a.get("data-selection") for a in drawing.findall(".//a[@data-selection]")}
+    listed = {a.get("data-selection") for a in ordered.findall(".//a[@data-selection]")}
+    # The stand can also have other listeners and an unplaced admin panel.
+    # Every registered node and every hop still has a matching selection.
+    assert mapped <= listed
+    assert all(key.startswith("listener-") for key in listed - mapped - {"admin-service"})
+    assert direct in mapped
+    assert {ingress, tunnel, f"node-{entry}", f"node-{leaf}"} <= mapped
+
+    for key, labels in (
+        (f"node-{entry}", (f"entry-{unique}", "192.0.2.20")),
+        (f"node-{leaf}", (f"leaf-{unique}", "192.0.2.10")),
+        (ingress, ("TCP 8477",)), (direct, ("TCP 8478",)),
+        (tunnel, ("UDP 52122", HOP_TRANSPORT)),
+    ):
+        selector = f".//a[@data-selection='{key}']"
+        anchor = one(drawing, selector)
+        assert anchor.get("tabindex") == "0" and anchor.get("hx-trigger") == "fleet-select"
+        for label in labels:
+            assert label in anchor.attrib["aria-label"]
+            assert label in text_of(one(ordered, selector))
+
+    for key, expected in (
+        (f"node-{entry}", (f"entry-{unique}", "REALITY · 8477")),
+        (ingress, ("Client", f"entry-{unique}", "TCP 8477")),
+        (direct, ("Client", f"leaf-{unique}", "TCP 8478")),
+        (tunnel, (f"entry-{unique}", f"leaf-{unique}", "UDP 52121", "UDP 52122",
+                  "pending apply")),
+    ):
+        for source in (ordered, drawing) if key in mapped else (ordered,):
+            anchor = one(source, f".//a[@data-selection='{key}']")
+            assert anchor.get("hx-target") == "#inspect"
+            assert anchor.get("hx-get") == f"/panel/?inspect={key}"
+            assert anchor.get("href") == anchor.get("hx-get") + "#fleet-detail"
+            if source is drawing:
+                response = await operator.get(anchor.get("hx-get"), headers={
+                    "HX-Request": "true", "HX-Target": "inspect",
+                })
+            else:
+                response = await operator.get(anchor.get("href"))
+            assert response.status_code == 200
+            assert ("<!doctype html>" in response.text.lower()) == (source is ordered)
+            result = dom(response.text)
+            assert one(result, ".//input[@id='fleet-selection']").get("value") == key
+            detail = one(result, ".//*[@id='fleet-detail']")
+            for label in expected:
+                assert label in text_of(detail)
+            assert "10.55.0." not in text_of(detail)
+            assert all("10.55.0." not in value for item in detail.iter()
+                       for value in item.attrib.values())
+            one(detail, ".//a[@id='fleet-close']", label="Close details")
+            if key.startswith("node-"):
+                base = f"/panel/nodes/{entry}"
+                listener = one(detail, f".//a[@data-selection='{ingress}']")
+                assert "TCP 8477" in listener.attrib["aria-label"]
+                one(detail, f".//a[@hx-get='{base}/transports']")
+                one(detail, f".//button[@hx-post='{base}/probe']", label="probe")
+                actions = one(detail, ".//details[summary='Details']")
+                apply = one(actions, ".//button", label="apply")
+                assert "hidden" not in actions.attrib and "hidden" not in apply.attrib
+                assert "disabled" not in apply.attrib
+                assert apply.get("hx-post") == f"{base}/apply"
+                assert apply.get("hx-target") == "#dialog-slot"
+                assert len(detail.findall(".//*[@hx-post]")) == 2
+            else:
+                assert not detail.findall(".//*[@hx-post]")
 
 
 async def test_a_hop_that_would_not_form_a_tunnel_is_refused(

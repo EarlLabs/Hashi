@@ -1,27 +1,8 @@
-{#
-  The keys table, on its own so a rotation can refresh it without a page load.
-
-  Swaps itself, exactly like panel/nodes_table.html and panel/hops_table.html: one file
-  is both the first paint and every refresh, so there is no second rendering that could
-  disagree with this one about what a row says. It listens for `keys-changed`, which
-  both rotation mutations in panel/routes.py fire — and they fire `nodes-changed` with
-  it, because a push moves the node's own state as well.
-
-  `hx-disinherit="hx-indicator"`: the skeleton belongs to THIS element's own refresh and
-  to nothing inside it. Without it, opening the rotate confirmation would take the whole
-  table away and replace it with the loading skeleton, for an action that has not
-  happened yet.
-
-  Every string in here that is not a column heading arrives already composed from
-  services/console.py. That is what makes UI-PATTERNS §9 structural on this screen
-  rather than a rule somebody has to remember: there is no branch in this file that
-  could print a value, because there is no value in this file's context to print — a
-  row carries a fingerprint or the sentence that says why there is none.
-#}
+{% from "panel/table.html" import table, choices %}
 <div id="keys-table" class="stack-6"
      hx-get="/panel/keys/table" hx-trigger="keys-changed from:body"
      hx-target="this" hx-swap="outerHTML" hx-indicator="this"
-     hx-disinherit="hx-indicator">
+     hx-disinherit="hx-indicator hx-swap">
 
   <div class="loading" aria-hidden="true">
     <div class="skeleton-row"></div>
@@ -29,8 +10,47 @@
     <div class="skeleton-row"></div>
   </div>
 
-  <div class="loaded stack-6">
+  <div class="loaded screen-enter">
+    <div class="bar"><h3 id="table-heading">Node configurations</h3></div>
+    <p class="hint-form">Inspect a node’s transport credentials and replace them when needed. Private keys stay hidden.</p>
+    {% call table(['Node', 'Revision'], 'Nothing minted yet. Enable a transport on a node.' if not configurations else '') %}
+      {% for name, keys in configurations.items() %}
+      {% set available = keys|selectattr('installed')|list %}
+      <tr>
+        <td>{{ name }}</td>
+        <td><span class="mono" title="Revision unavailable">—</span></td>
+        <td>
+          {% if available|length == 1 %}
+          <button type="button" class="btn btn-secondary"
+                  hx-get="/panel/keys/{{ available[0].id }}/rotate" hx-target="#dialog-slot">rotate key</button>
+          {% elif available %}
+          <button type="button" class="btn btn-secondary" aria-haspopup="dialog"
+                  data-open="rotate-{{ loop.index }}">rotate key</button>
+          {% else %}{{ 'No installed transport' if keys else 'Nothing minted yet' }}{% endif %}
+        </td>
+      </tr>
+      {% endfor %}
+    {% endcall %}
+    {% for name, rows in configurations.items() %}
+      {% set available = rows|selectattr('installed')|list %}
+      {% if available|length > 1 %}
+      {% call choices('rotate-' ~ loop.index, 'Rotate key · ' ~ name) %}
+        <p class="hint-form">Choose the transport to review.</p>
+        {% for key in available %}
+        <button type="button" class="btn btn-secondary"
+                hx-get="/panel/keys/{{ key.id }}/rotate" hx-target="#dialog-slot">{{ key.transport }}</button>
+        {% endfor %}
+      {% endcall %}
+      {% endif %}
+      {% for key in rows if key.stale_material %}
+      <div role="status">{{ key.node }} · {{ key.transport }} · {{ key.stale_material }}</div>
+      {% endfor %}
+    {% endfor %}
+    {% set keys = configurations.values()|sum(start=[]) %}
     {% if keys %}
+    <details>
+      <summary>Details · credentials and parameters</summary>
+      <p class="hint-form">Revision numbers are unavailable. Fingerprints identify public material only.</p>
     <div class="table-scroll">
       <table class="table">
         <thead>
@@ -112,41 +132,11 @@
               </span>
             </td>
           </tr>
-          {% if key.stale_material %}
-          {#
-            M23. Users on this row whose material was minted before the protocol declared
-            all of it: their configuration file cannot be built, and nothing else on this
-            screen would ever say so. Its own row under the one it is about, exactly as
-            the Nodes table carries `why:` under a degraded node — the sentence is long,
-            it is composed in services/console.py, and no cell in a row may break (app.css).
-
-            A NOTE and not a failure: nothing was refused here and nobody has lost access.
-            The danger hue belongs to a request that was refused or failed
-            (docs/decisions.md, 2026-09-10), and this is a standing fact about the row
-            with an action beside it — which is the button already in the cell above.
-          #}
-          <tr class="row-detail">
-            <td class="text-muted wraps" colspan="7">note: {{ key.stale_material }}</td>
-          </tr>
-          {% endif %}
           {% endfor %}
         </tbody>
       </table>
     </div>
-    {% else %}
-    {#
-      The empty state. It names the next action and says what the absence MEANS: no
-      material exists until a protocol is enabled somewhere, because that is the moment
-      the control plane mints it.
-    #}
-    <div class="empty">
-      <div class="empty-title">Nothing minted yet</div>
-      <p class="empty-body text-muted">
-        Material is minted when you enable a protocol on a node, which happens on the
-        Nodes screen. Until then there is nothing to rotate and nothing to replace —
-        and nothing for anyone to have taken.
-      </p>
-    </div>
+    </details>
     {% endif %}
   </div>
 </div>

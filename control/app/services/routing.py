@@ -668,10 +668,34 @@ async def add_owner_entry(
     return entry
 
 
-async def remove_owner_entry(session: AsyncSession, entry_id: str) -> RoutingOwnerEntry:
+async def owner_entry(session: AsyncSession, entry_id: str) -> RoutingOwnerEntry:
     entry = await session.get(RoutingOwnerEntry, entry_id)
     if entry is None:
         raise NotFound("that entry is no longer on the list.")
+    return entry
+
+
+async def move_owner_entry(
+    session: AsyncSession, entry_id: str, which: OwnerList
+) -> RoutingOwnerEntry:
+    """Change one rule atomically so a failed move never drops the old rule."""
+    entry = await owner_entry(session, entry_id)
+    if entry.list == which:
+        return entry
+    duplicate = await session.scalar(select(RoutingOwnerEntry.id).where(
+        RoutingOwnerEntry.list == which, RoutingOwnerEntry.value == entry.value
+    ))
+    if duplicate:
+        raise Conflict(f"{entry.value} is already on {LIST_NAMES[which]}.")
+    for changed in (entry.list, which):
+        audit.record(session, AuditAction.ROUTING_LIST_CHANGED, first_label=LIST_NAMES[changed])
+    entry.list = which
+    await session.commit()
+    return entry
+
+
+async def remove_owner_entry(session: AsyncSession, entry_id: str) -> RoutingOwnerEntry:
+    entry = await owner_entry(session, entry_id)
     await session.delete(entry)
     audit.record(
         session, AuditAction.ROUTING_LIST_CHANGED, first_label=LIST_NAMES[entry.list]

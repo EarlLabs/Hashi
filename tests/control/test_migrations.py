@@ -105,7 +105,8 @@ async def test_upgrade_head_succeeds_from_an_empty_database(empty_database) -> N
     )
 
 
-async def test_independent_links_keep_existing_tokens_credentials_and_addresses(empty_database):
+async def test_ll_1_upgrade_preserves_existing_links_and_credentials(empty_database):
+    """LL-1: upgrades seed the default while preserving existing link data."""
     assert run_alembic("upgrade", "0011").returncode == 0
     engine = create_async_engine(DATABASE_URL)
     async with engine.begin() as connection:
@@ -116,6 +117,9 @@ async def test_independent_links_keep_existing_tokens_credentials_and_addresses(
             "INSERT INTO nodes (id, name, address, location_label, state, ssh_host, "
             "ssh_port, ssh_user) VALUES ('n', 'node', 'example.test', 'Test', 'active', "
             "'example.test', 22, 'root')",
+            "INSERT INTO nodes (id, name, address, location_label, state, ssh_host, "
+            "ssh_port, ssh_user) VALUES ('draft', 'NODE', 'draft.test', 'Test', 'draft', "
+            "'draft.test', 22, 'root')",
             "INSERT INTO node_transports (id, node_id, transport_name, config_name, params, "
             "secrets, purpose, enabled) VALUES ('t', 'n', 'wireguard', 'wireguard', '{}', "
             "'encrypted-node', 'users', true)",
@@ -125,10 +129,33 @@ async def test_independent_links_keep_existing_tokens_credentials_and_addresses(
             "'encrypted-address', 'address-digest')",
         ]:
             await connection.execute(text(statement))
+    assert run_alembic("upgrade", "0018").returncode == 0
+    async with engine.begin() as connection:
+        await connection.execute(text(
+            "INSERT INTO users (id, nickname, link_limit) VALUES ('v', 'override', 15)"
+        ))
     result = run_alembic("upgrade", "head")
     assert result.returncode == 0, result.stderr
     async with engine.connect() as connection:
-        assert await connection.scalar(text("SELECT version_num FROM alembic_version")) == "0018"
+        version = await connection.scalar(text("SELECT version_num FROM alembic_version"))
+        assert version == "0024_panel_placement"
+        assert await connection.scalar(text("SELECT count(*) FROM panel_placement")) == 0
+        assert await connection.scalar(text(
+            "SELECT ssh_follows_address FROM nodes WHERE id = 'n'"
+        )) is False
+        assert (await connection.execute(text(
+            "SELECT name, ssh_host, ssh_follows_address FROM nodes WHERE id = 'draft'"
+        ))).one() == ("NODE", "draft.test", False)
+        assert await connection.scalar(text(
+            "SELECT declared_role FROM nodes WHERE id = 'n'"
+        )) is None
+        assert await connection.scalar(text("SELECT link_limit FROM link_defaults")) == 15
+        assert await connection.scalar(text("SELECT link_limit FROM users WHERE id = 'v'")) == 15
+        assert await connection.scalar(text("SELECT country FROM nodes WHERE id = 'n'")) is None
+        assert await connection.scalar(text(
+            "SELECT location_label FROM nodes WHERE id = 'n'"
+        )) == "Test"
+        assert await connection.scalar(text("SELECT provider FROM nodes WHERE id = 'n'")) is None
         binding = (await connection.execute(text(
             "SELECT dedicated, bound_hop_id FROM node_transports WHERE id = 't'"
         ))).one()
@@ -624,3 +651,38 @@ async def test_the_downgrade_still_works_where_no_pool_is_in_use(empty_database)
     assert reversed_cleanly.returncode == 0, (
         f"stdout:\n{reversed_cleanly.stdout}\nstderr:\n{reversed_cleanly.stderr}"
     )
+
+
+async def test_pn_3_existing_links_keep_public_and_primary_access(empty_database):
+    """PN-3: the upgrade preserves private isolation without copying owner grants."""
+    from sqlalchemy.ext.asyncio import AsyncSession
+
+    from control.app.services import access
+
+    assert run_alembic("upgrade", "0020").returncode == 0
+    engine = create_async_engine(DATABASE_URL)
+    async with engine.begin() as connection:
+        await connection.execute(text(
+            "INSERT INTO users (id, nickname) VALUES ('a', 'first'), ('b', 'second')"
+        ))
+        await connection.execute(text(
+            "INSERT INTO subscriptions (id, user_id, token, token_digest) VALUES "
+            "('one', 'a', 'fake', 'one'), ('two', 'b', 'fake', 'two')"
+        ))
+        await connection.execute(text(
+            "INSERT INTO nodes (id, name, address, location_label, state, owner_user_id) VALUES "
+            "('p', 'public', 'p.test', 'Test', 'active', NULL), "
+            "('q', 'private', 'q.test', 'Test', 'active', 'a')"
+        ))
+    result = run_alembic("upgrade", "head")
+    assert result.returncode == 0, result.stderr
+    async with AsyncSession(engine) as session:
+        assert await access.effective_node_ids(session, "a", "one") == {"p", "q"}
+        assert await access.effective_node_ids(session, "b", "two") == {"p"}
+        assert await session.scalar(text("SELECT count(*) FROM user_node_grants")) == 0
+        await access.set_link_scope(session, "a", "one", node_ids=["q"])
+        await session.commit()
+    await engine.dispose()
+    refused = run_alembic("downgrade", "0020")
+    assert refused.returncode != 0
+    assert "Restore default node access" in refused.stderr

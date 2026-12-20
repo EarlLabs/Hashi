@@ -119,7 +119,7 @@ e2e-verify:
 	  trap '$(MAKE) --no-print-directory e2e-down >/dev/null && $$stand release || exit 1' EXIT; \
 	  trap 'exit 1' HUP INT TERM; \
 	  $(MAKE) --no-print-directory e2e-up; \
-	  M43_EMPTY_STAND=0 $(MAKE) --no-print-directory test-e2e; \
+	  M46_RESTART_STAND=1 M43_EMPTY_STAND=0 $(MAKE) --no-print-directory test-e2e; \
 	  $(MAKE) --no-print-directory e2e-down >/dev/null; \
 	  trap - EXIT; \
 	  $(NO_ATTESTATIONS) $$stand up; \

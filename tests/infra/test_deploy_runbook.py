@@ -1144,13 +1144,13 @@ def growth_section(runbook: str) -> str:
 
 
 def _nodes_whose_offers_the_hop_form_asks_about() -> set[str]:
-    """Which of ``establish_hop``'s two nodes is checked for user-facing rows.
+    """Which of ``prepare_hop``'s two nodes is checked for user-facing rows.
 
     By ``ast`` over the function's own source, the same reading ``_claim_refusals`` takes
     of ``placement.claim``: the question is which node that refusal is about, which is a
     property of the code rather than of a database with two rows in it.
     """
-    tree = ast.parse(inspect.getsource(relay.establish_hop))
+    tree = ast.parse(inspect.getsource(relay.prepare_hop))
     return {
         ast.unparse(argument)
         for node in ast.walk(tree)
@@ -1195,15 +1195,15 @@ def test_the_growth_path_quotes_what_removing_a_transport_destroys(
 
     The refusal an operator meets offers two remedies and this page has to say which of
     them costs what. Quoted from ``console.removal_summary`` and checked against it — the
-    clause up to its first full stop, which is everything the dialog says about what
-    removal took and carries no node and no transport of its own. An operator who reads
+    sentences about delivery and minted material, which carry no node or transport
+    identifier. An operator who reads
     "remove that transport" and does it has destroyed every user's material on that
     box, and this is the sentence that has to be in front of them first.
     """
     summary = _flat(
         console.removal_summary("<node>", "<transport>", nothing_left_enabled=False)
     )
-    cost = summary.split("— ", 1)[1].split(". ")[0]
+    cost = ". ".join(summary.split("— ", 1)[1].split(". ")[:2]) + "."
 
     assert cost in _flat(re.sub(r"^[ \t]*> ?", "", growth_section, flags=re.M)), (
         "the growth path's quotation of what removal destroys is not what the panel says "

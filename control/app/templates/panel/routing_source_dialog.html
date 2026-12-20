@@ -1,8 +1,9 @@
+{% from "panel/access_dialog.html" import dialog_header %}
 {# Add a routing source — M34. A name and an https address; nothing is fetched until "fetch now". #}
 <div class="dialog-backdrop">
-  <div class="dialog blueprint" role="dialog" aria-modal="true" aria-labelledby="routing-source-title">
-    <div class="dialog-title" id="routing-source-title">Add a routing source</div>
-    <form class="dialog-form" hx-post="/panel/routing/sources"
+  <div class="dialog dialog-sheet" role="dialog" aria-modal="true" aria-labelledby="routing-source-title">
+    {% call dialog_header("routing-source-title") %}Add a routing source{% endcall %}
+    <form class="dlg-content dialog-form" hx-post="/panel/routing/sources"
           hx-target="#dialog-slot" hx-swap="innerHTML">
       <div class="field">
         <label for="routing-source-name">name</label>
@@ -39,6 +40,5 @@
         <button class="btn btn-primary" type="submit">add source</button>
       </div>
     </form>
-    {% include "panel/corners.html" %}
   </div>
 </div>

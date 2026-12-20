@@ -491,3 +491,35 @@ def test_the_operator_is_told_to_put_the_tls_listener_on_loopback() -> None:
         ".env.example no longer shows the loopback form of HASHI_PUBLIC_TLS_PUBLISH"
     )
     assert "Always with\n# `127.0.0.1:` in front" in guidance
+
+
+def test_link_limit_is_stored_in_the_database():
+    """LL-1: deployment templates leave the saved default to the control plane."""
+    for template in (BASE, DEPLOY / "e2e.env", DEPLOY.parent / ".env.example"):
+        assert "HASHI_DEFAULT_USER_LINK_LIMIT" not in template.read_text()
+
+
+def test_restart_requires_gate_reservation_before_engine_access(monkeypatch):
+    """LL-10: an explicit restart request alone cannot authorize Docker access."""
+    from tests.e2e.control.test_saved_link_limits import verify_restart_owner
+
+    monkeypatch.delenv("M43_GATE_PROJECT", raising=False)
+    with pytest.raises(pytest.fail.Exception, match="missing stand reservation"):
+        verify_restart_owner()
+
+
+def test_restart_refuses_remote_engine_with_valid_checkout_lease(monkeypatch, tmp_path):
+    """LL-10: a checkout lease cannot authorize a restart on a remote engine."""
+    from tests.e2e.control import test_saved_link_limits as scenario
+
+    owner = "hashi-m43-" + "a" * 32
+    lease = tmp_path / ".e2e/artifacts/m43-owner"
+    lease.mkdir(parents=True)
+    (lease / "project").write_text(owner)
+    (lease / "guard").write_text("b" * 64)
+    monkeypatch.setattr(scenario, "__file__", str(tmp_path / "tests/e2e/control/test.py"))
+    monkeypatch.setenv("M43_GATE_PROJECT", owner)
+    monkeypatch.delenv("DOCKER_CONTEXT", raising=False)
+    monkeypatch.setenv("DOCKER_HOST", "tcp://example.invalid:2375")
+    with pytest.raises(pytest.fail.Exception, match="local Docker endpoint"):
+        scenario.verify_restart_owner()

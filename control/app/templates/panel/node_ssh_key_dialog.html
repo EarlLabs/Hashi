@@ -1,3 +1,4 @@
+{% from "panel/access_dialog.html" import dialog_header %}
 {#
   "Give this node an SSH key" — M23, and the second edit a node record admits.
 
@@ -20,11 +21,13 @@
   sentence about the shape of a key (services/nodes.py, SSH_KEY_UNUSABLE).
 #}
 <div class="dialog-backdrop">
-  <div class="dialog blueprint" role="dialog" aria-modal="true"
+  <div class="dialog dialog-sheet" role="dialog" aria-modal="true"
        aria-labelledby="node-ssh-key-title">
-    <div class="dialog-title" id="node-ssh-key-title">SSH key for {{ node.name }}</div>
-    <form class="dialog-form" hx-post="/panel/nodes/{{ node.id }}/ssh-key"
+    {% call dialog_header("node-ssh-key-title") %}SSH key for {{ node.name }}{% endcall %}
+    <form class="dlg-content dialog-form" hx-post="/panel/nodes/{{ node.id }}/ssh-key"
           hx-target="#dialog-slot" hx-swap="innerHTML">
+      <input type="hidden" name="review" value="{{ review }}">
+      <div class="dialog-body">SSH host · {{ node.ssh_host or 'Unspecified' }} · SSH user · {{ node.ssh_user }} · SSH port · {{ node.ssh_port }}</div>
       <div class="field">
         <label for="node-ssh-key">ssh private key</label>
         <textarea class="input" id="node-ssh-key" name="ssh_private_key" rows="3"
@@ -57,6 +60,5 @@
         <button class="btn btn-primary" type="submit">store key</button>
       </div>
     </form>
-    {% include "panel/corners.html" %}
   </div>
 </div>

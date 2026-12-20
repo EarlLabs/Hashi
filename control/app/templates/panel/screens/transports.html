@@ -1,38 +1,53 @@
-{#
-  Transports — the read-only capability table, discovered from the image.
-
-  design/README.md §5: name (mono), family, ports (mono), how a user receives it, on a
-  filtering network, with the footnote below. Its columns are kept exactly, and its one
-  sentence of example copy is not: the handoff writes the warning against a named
-  protocol's row, and no template here may name a transport. Every string on this
-  screen arrives already composed in `transports` from services/console.py, which reads
-  each one out of the transport's OWN declaration — so there is nothing in this file
-  for a scan to find, because there is nothing in this file to write.
-
-  THE ONE THING THIS SCREEN IS FOR. A protocol that a filtering network identifies must
-  never read here as a working exit: otherwise the owner offers a user in a filtering
-  country a protocol that cannot come up, and it is reported as "hashi is broken" —
-  the most expensive bug report this project can generate. It says so in the cell, and
-  the reason gets its own row underneath in words the operator can act on, the way a
-  degraded node's reason does in panel/nodes_table.html.
-
-  No colour carries that warning, deliberately. The console has exactly one hue outside
-  the steel accent and it belongs to a request that was refused or failed
-  (docs/decisions.md, 2026-09-10); a standing fact about a protocol is not one. So the
-  loud row is the one in ordinary text and every calm row is muted, which is the same
-  distinction panel/hops_table.html draws for a hop that leads nowhere.
-
-  No self-swapping fragment and no `-changed` trigger, unlike the other three fleet
-  screens. Nothing this panel can do changes which protocols the image ships, so a
-  refresh URL here would exist only to be listed.
-
-  What is NOT on this screen, and may never be: anything that moves when a user
-  connects. Nothing here moves even when the OPERATOR acts — the whole table is a
-  property of the image.
-#}
+{# Render client placements only. Relay ends are managed in Hops. #}
+{% from "panel/table.html" import table %}
 {% include "panel/console_header.html" %}
 <div class="panel">
-  <div class="stack-6">
+  <section class="screen-enter" hx-get="/panel/transports"
+           hx-trigger="nodes-changed from:body" hx-target="#main" hx-swap="innerHTML">
+    <div class="bar">
+      <h3 id="table-heading">Listeners</h3>
+      <button class="btn btn-secondary" type="button" aria-haspopup="dialog"
+              hx-get="/panel/transports/new" hx-target="#dialog-slot">enable transport</button>
+    </div>
+    {% call table(['Node', 'Protocol', 'State'], 'No listeners configured.' if not fleet.nodes.values()|selectattr('ways')|list else '') %}
+      {% for node in fleet.nodes.values() %}
+      {% for leg in node.ways %}
+      <tr>
+        <td>{{ node.name }}</td>
+        <td{% if restoring and leg.id in restoring %} class="wraps"{% endif %}
+            title="{{ leg.transport }} · {{ leg.socket }}">
+          <a href="/panel/?inspect={{ leg.key }}#fleet-detail" hx-get="/panel/?inspect={{ leg.key }}"
+             hx-target="#main" hx-push-url="true">{{ leg.protocol }} <span class="mono">{{ leg.port }}</span></a>
+          {% if restoring and leg.id in restoring %}
+          <div class="hint-form" id="restore-{{ leg.id }}">{{ restoring[leg.id].description }}</div>
+          {% endif %}
+        </td>
+        <td><span class="tag {{ 'tag-accent' if leg.state == 'enabled' else 'tag-neutral' }}">{{ leg.state }}</span></td>
+        <td>
+          {% if leg.state == 'enabled' %}
+          <button type="button" class="btn btn-secondary"
+                  hx-get="/panel/transports/{{ leg.id }}/withdraw" hx-target="#dialog-slot">disable</button>
+          {% else %}
+          <button type="button" class="btn btn-secondary" hx-disabled-elt="this"
+                  {% if restoring and leg.id in restoring %}aria-describedby="restore-{{ leg.id }}"{% endif %}
+                  hx-post="/panel/transports/{{ leg.id }}/offer" hx-target="#dialog-slot">enable</button>
+          {% endif %}
+        </td>
+      </tr>
+      {% endfor %}
+      {% endfor %}
+    {% endcall %}
+    <details>
+      <summary>Details · protocol catalog and full configuration</summary>
+      {% if fleet.nodes %}
+      <div class="row-actions listener-management">
+        {% for node in fleet.nodes.values() %}
+        <button class="btn btn-secondary" type="button"
+                hx-get="/panel/nodes/{{ node.id }}/transports" hx-target="#dialog-slot">manage <span class="dialog-body">{{ node.name }}</span></button>
+        {% endfor %}
+      </div>
+      {% endif %}
+      <p class="hint-form">Listener state shows the configured offer. Apply the node to update its host.</p>
     {% if transports %}
     <div class="table-scroll">
       <table class="table">
@@ -155,5 +170,6 @@
       </p>
     </div>
     {% endif %}
-  </div>
+    </details>
+  </section>
 </div>

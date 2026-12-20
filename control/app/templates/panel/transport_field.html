@@ -1,0 +1,23 @@
+{% macro box(group, parameter, values, errors, compact=false) %}
+{# Both forms bind the operator's field name, hint and refusal to the same
+   control. Only the picker disables inactive groups, so only it can enforce
+   required fields natively. Placeholders never submit a value. #}
+{% set field = group ~ "-" ~ parameter.name %}
+<div class="param-field{% if compact %} field{% endif %}">
+  <label{% if not compact %} class="mono"{% endif %} for="enable-{{ field }}">{{ parameter.name|replace('_', ' ')|capitalize if compact else parameter.name }}</label>
+  <input class="input" id="enable-{{ field }}" name="{{ field }}" type="text"
+         value="{{ values.get(field, "") }}" placeholder="{{ parameter.placeholder }}"
+         autocomplete="off" spellcheck="false"
+         {% if compact and parameter.required %}required{% endif %}
+         {% if parameter.hint or errors.get(field) %}aria-describedby="{% if parameter.hint %}enable-{{ field }}-hint{% endif %}{% if parameter.hint and errors.get(field) %} {% endif %}{% if errors.get(field) %}enable-{{ field }}-error{% endif %}"{% endif %}
+         {% if errors.get(field) %}aria-invalid="true"{% endif %}>
+  {% if parameter.hint %}
+  {% if compact %}<details><summary>Field help</summary>{% endif %}
+  <div class="field-hint" id="enable-{{ field }}-hint">{{ parameter.hint }}</div>
+  {% if compact %}</details>{% endif %}
+  {% endif %}
+  {% if errors.get(field) %}
+  <div class="field-error" id="enable-{{ field }}-error" role="alert">{{ errors[field] }}</div>
+  {% endif %}
+</div>
+{% endmacro %}

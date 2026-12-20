@@ -1,0 +1,36 @@
+{% from "panel/access_dialog.html" import sheet, manage, link_name %}
+{% call sheet(user.nickname ~ ' · ' ~ link_name(selected)) %}
+  {% if warning %}<div class="banner banner-failure" role="alert">
+    <span class="banner-label">not confirmed</span><span>{{ warning }}</span>
+  </div>{% endif %}
+  {% include "panel/not_pushed.html" %}
+  {% if handed %}
+    <div class="field">
+      <span id="subscription-label">Subscription URL</span>
+      <div class="input mono dialog-code" role="textbox" aria-readonly="true" tabindex="0" aria-labelledby="subscription-label"
+           id="subscription-url-1">{{ handed.links[0].url }}</div>
+    </div>
+    <div class="dialog-body">{{ access_label if inherit else link_labels.get(selected.id, 'No nodes') }}</div>
+    <small class="dialog-body">Currently included · {{ included|join(', ') or 'none' }}</small>
+    <div class="dialog-actions">
+      <button type="button" class="btn btn-secondary" hx-get="/panel/users/{{ user.id }}/links/{{ selected.id }}/access">edit link</button>
+      <button type="button" class="btn btn-secondary" data-close-dialog>done</button>
+      <button type="button" class="btn btn-primary" data-copy-from="subscription-url-1">copy link</button>
+    </div>
+    <details>
+      <summary>Details</summary>
+      <p class="dialog-body">{{ link_name(selected) }} · {{ handed.credential }}</p>
+      {% for item in handed.links %}
+        <strong>{{ item.heading }}</strong>
+        <p>{{ item.use }} {{ item.carries }}</p>
+        {% if not loop.first %}
+          <div class="mono dialog-code" id="subscription-url-{{ loop.index }}">{{ item.url }}</div>
+          <button type="button" class="btn btn-secondary" data-copy-from="subscription-url-{{ loop.index }}">copy {{ item.heading }}</button>
+        {% endif %}
+      {% endfor %}
+      {{ manage(user, 'manage links') }}
+    </details>
+  {% else %}
+    <div role="alert">This link is no longer active.</div>{{ manage(user) }}
+  {% endif %}
+{% endcall %}

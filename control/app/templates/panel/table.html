@@ -1,0 +1,29 @@
+{% from "panel/access_dialog.html" import dialog_header %}
+{# Main tables always name the same columns, even before the first record.
+   Keep the final action heading visually blank and label it for readers. #}
+{% macro table(labels, empty='', actions='Actions') %}
+<div class="table-scroll" tabindex="0" role="region" aria-labelledby="table-heading">
+  <table class="table primary-table">
+    <thead><tr>
+      {% for label in labels %}<th scope="col">{{ label }}</th>{% endfor %}
+      <th scope="col" aria-label="{{ actions }}"></th>
+    </tr></thead>
+    <tbody>
+      {% if empty %}
+      <tr><td class="no-records" colspan="{{ labels|length + 1 }}">{{ empty }}</td></tr>
+      {% else %}
+      {{ caller() }}
+      {% endif %}
+    </tbody>
+  </table>
+</div>
+{% endmacro %}
+
+{# Choices are local to the row. Each operation still goes through its
+   authenticated dialog, with the same validation and confirmation. #}
+{% macro choices(id, title) %}
+<dialog class="choices" id="{{ id }}" aria-labelledby="{{ id }}-title">
+  {% call dialog_header(id ~ '-title', native=true) %}{{ title }}{% endcall %}
+  <div class="dlg-content">{{ caller() }}</div>
+</dialog>
+{% endmacro %}

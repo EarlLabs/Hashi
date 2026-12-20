@@ -31,7 +31,8 @@ import logging
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, select, text
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from control.app import settings as settings_module
@@ -54,10 +55,10 @@ from control.app.models import (
     NodeState,
     NodeTransport,
     PendingWithdrawal,
-    Subscription,
     TransportPurpose,
 )
 from control.app.services import (
+    access,
     addresses,
     audit,
     delivery,
@@ -128,8 +129,7 @@ WHERE_TO_RETRY = "the Nodes screen"
 # both readers and is written once.
 ENABLE_ONE_HERE = "Enable a transport on this node, then apply it."
 OFFER_ONE_AGAIN = (
-    "Offer one of its transports again — which puts that transport back in every user's "
-    "link — and apply."
+    "Offer one of its transports again — making it available to eligible links — and apply."
 )
 NOTHING_STOPS_A_SERVING_HOST = (
     "Nothing else in this control plane stops a node serving what it was last given."
@@ -199,8 +199,8 @@ NO_SSH_KEY = (
 #     transports dialog, the primary button beside it, and the Nodes empty state all say
 #     so. A first-run operator sent to look for "offer" finds nothing named that.
 #   * and on the withdrawn-row path it named the remedy without its cost. Offering the
-#     row again grants every active user material on it and puts it back in every
-#     subscription — a change to everyone's link, made to cut one person off — and it is
+#     row again makes it available to eligible links, a change to other people's
+#     links made to cut one person off. Re-offering and applying is
 #     the only in-product way out: removing the row does not push, a state change does
 #     not reach the host, and this apply refuses again.
 #
@@ -608,15 +608,14 @@ async def render_for_node(session: AsyncSession, node: Node) -> dict[str, str]:
             continue
 
         result = await session.execute(
-            select(Credential).join(Subscription, Subscription.id == Credential.subscription_id)
-            .where(Credential.node_transport_id == node_transport.id,
-                   Credential.user_id == Subscription.user_id, Subscription.revoked_at.is_(None))
+            select(Credential).where(
+                Credential.node_transport_id == node_transport.id,
+                access.credential_allowed(require_serving=False),
+            )
         )
         # What this transport says about giving each consumer an address of its own,
         # resolved once per row rather than per credential — M17.
         spec = addresses.spec_for(node_transport.transport_name)
-        owner = (await relay.bound_owner(session, node_transport)
-                 if node_transport.dedicated else None)
         credentials = [
             # The user's own client-scoped material travels with the subject, and it
             # has to. A VLESS server config needs only the subject, so this looked
@@ -638,11 +637,6 @@ async def render_for_node(session: AsyncSession, node: Node) -> dict[str, str]:
             # here is how they would come to disagree.
             addresses.edge_credential(row, spec)
             for row in result.scalars().unique()
-            # A revoked user's rows are deleted rather than flagged, so this is a
-            # belt-and-braces filter rather than the mechanism — see
-            # services/users.py:revoke for why deletion is the real guarantee.
-            if row.user.is_active and node.owner_user_id in (None, row.user_id)
-            and owner in (None, row.user_id)
         ]
         # The watch's own identity on this transport, if one was minted — M43.1 (HW-11).
         # It rides in every render so a re-apply or a rotation never locks the probe out.
@@ -744,6 +738,7 @@ async def enabled_transports(session: AsyncSession, node: Node) -> list[NodeTran
         .where(NodeTransport.node_id == node.id)
         .where(NodeTransport.enabled.is_(True))
         .order_by(NodeTransport.transport_name)
+        .execution_options(populate_existing=True)
     )
     return list(listed.scalars().unique())
 
@@ -1016,11 +1011,6 @@ async def _nothing_to_apply(
         refusal += DELIVERY_MAY_STILL_BE_THERE
     if delivery_material:
         refusal = refusal.replace(NOTHING_CHANGED_ON_THE_NODE, DELIVERY_TAKEN_BACK)
-    if node.owner_user_id is not None:
-        refusal = refusal.replace(
-            OFFER_ONE_AGAIN,
-            "Offer a transport to the assigned active user again, then apply this node.",
-        )
     return refusal
 
 
@@ -1108,9 +1098,8 @@ async def _record_failure(
     session: AsyncSession,
     node: Node,
     reason: str,
-    granted: Sequence[Credential] = (),
 ) -> None:
-    """Log why an apply failed, undo what it granted, then mark the node degraded.
+    """Log why an apply failed, then mark the node degraded.
 
     In that order.
 
@@ -1132,26 +1121,11 @@ async def _record_failure(
     names no user and no connection, which is what makes it loggable at all (core
     invariants §6).
 
-    ``granted`` IS WHAT THIS APPLY MINTED ON ITS WAY IN — M23, round 3 — and it is deleted
-    here rather than rolled back. Since this milestone an apply that puts a node into
-    service grants every active user BEFORE it renders, because the peers in the file are
-    exactly the people who hold a credential on the row; a failed push must still grant
-    nobody, which is the property ``test_an_apply_that_fails_grants_nobody`` holds. A
-    ``session.rollback()`` would do it in one line and would also discard the learned SSH
-    host key ``apply_node`` may have put on the node inside the connection block —
-    the pending edit ``nodes._node_to_write`` refreshes column by column to preserve. So
-    the credentials are deleted explicitly and everything else stands.
-
-    What that costs is worth naming: on the one failure where the push actually landed,
-    the host is left authorising peers whose key material this database no longer holds.
-    That is the ordinary orphaned-key-material shape of any interrupted push — the node
-    is degraded, so nobody is routed onto it, and the next apply rewrites the file whole.
+    First-apply grants were staged for rendering and rolled back before dialing.
+    Only a successful, still-current push installs them. An interrupted push may
+    still leave orphaned peers on the host until the next complete apply.
     """
     logger.error("apply failed for node %s: %s", node.id, reason)
-    for credential in granted:
-        await session.delete(credential)
-    if granted:
-        await session.flush()
     try:
         await nodes.set_node_state(
             session,
@@ -1208,8 +1182,8 @@ async def _take_into_service(
     a hop end's consumer is the far NODE, and a user granted one would be routed straight
     past the entry node the topology exists to hide behind.
 
-    Does NOT commit: the caller owns the transaction that carries the applied digests, the
-    audit entries and this.
+    The caller renders inside a savepoint and retains these same identities for
+    the final transaction with the applied digests and audit entries.
     """
     user_facing = [row for row in rows if row.purpose == TransportPurpose.USERS]
 
@@ -1423,6 +1397,14 @@ def _pinned_delivery_target(node: Node) -> NodeTarget:
     return target_for(node, settings())
 
 
+async def reserve_host_writer(session: AsyncSession, node: Node) -> None:
+    """Refuse an overlapping apply without waiting under the topology lock."""
+    if not await session.scalar(text(
+        "SELECT pg_try_advisory_xact_lock(hashtextextended(:node, 49))"
+    ), {"node": node.id}):
+        raise Conflict("An apply is updating this host. Retry the save after it finishes.")
+
+
 async def prepare_owner_delivery(
     session: AsyncSession, node: Node, owner_id: str | None
 ) -> bool:
@@ -1438,6 +1420,7 @@ async def prepare_owner_delivery(
     recorded = node.delivery_placed_digest is not None or node.delivery_placed_until is not None
     if not _may_hold_delivery(node):
         return False
+    await reserve_host_writer(session, node)
 
     try:
         async with NodeConnection(_pinned_delivery_target(node)) as connection:
@@ -1461,6 +1444,7 @@ async def prepare_owner_delivery(
 async def withdraw_route_delivery(
     session: AsyncSession, node: Node, listener_id: str, *, keep_owner: str | None = None,
 ) -> None:
+    await reserve_host_writer(session, node)
     keep = await delivery.unaffected_artifact_hashes(session, node, listener_id, keep_owner)
     try:
         async with NodeConnection(_pinned_delivery_target(node)) as connection:
@@ -1475,6 +1459,7 @@ async def withdraw_route_delivery(
 
 async def publish_owner_delivery(session: AsyncSession, node: Node) -> None:
     """Replace live snapshots under the grant lock, from committed credentials only."""
+    await reserve_host_writer(session, node)
     try:
         rows = [row for row in await nodes.serving_transports(session) if row.node_id == node.id]
         artifacts = await delivery.artifacts_for_node(session, node, rows)
@@ -1524,9 +1509,66 @@ async def _publish_and_rebind_delivery(
     )
 
 
+async def _lock_host_writer(session: AsyncSession, node_id: str) -> None:
+    # Never wait for this lock under the population lock. An earlier host
+    # writer needs the latter to finish recording its result.
+    await session.execute(text(
+        "SELECT pg_advisory_xact_lock(hashtextextended(:node, 49))"
+    ), {"node": node_id})
+
+
+async def _acknowledge(session: AsyncSession, node_id: str, links: set[str]) -> None:
+    if links:
+        await session.execute(delete(PendingWithdrawal).where(
+            PendingWithdrawal.node_id == node_id,
+            PendingWithdrawal.subscription_id.in_(links),
+        ))
+
+
+async def _access_snapshot(session: AsyncSession, node_id: str) -> set:
+    """Compare eligible links and existing identities without loading key material."""
+    eligible = access.transport_scope(require_serving=False).subquery()
+    return set(await session.execute(
+        select(NodeTransport.id, NodeTransport.updated_at, eligible.c.subscription_id,
+               Credential.id.label("credential_id"), Credential.updated_at.label("credential_at"))
+        .outerjoin_from(NodeTransport, eligible, eligible.c.transport_id == NodeTransport.id)
+        .outerjoin(Credential, (Credential.node_transport_id == NodeTransport.id)
+                   & (Credential.subscription_id == eligible.c.subscription_id))
+        .where(NodeTransport.node_id == node_id, NodeTransport.enabled.is_(True))
+    ))
+
+
+async def _check_render(session, node, snapshot):
+    state = await session.scalar(select(Node.state).where(Node.id == node.id))
+    if (state != node.state or cannot_serve_again(state)
+            or snapshot != await _access_snapshot(session, node.id)):
+        raise NodeOperationFailed(
+            "Node access or state changed during apply. Check the node and apply again."
+        )
+
+
 async def apply_node(
     session: AsyncSession, *, node_id: str, only_if_serving: bool = False
 ) -> Applied:
+    """Apply committed changes in an independent identity map.
+
+    End the caller's read transaction before opening the worker. Closing the
+    worker rolls back every refusal without expiring the caller's loaded rows.
+    """
+    if session.in_transaction():
+        await session.commit()
+    held = session.identity_map.get(session.identity_key(Node, node_id))
+    try:
+        async with AsyncSession(session.bind, expire_on_commit=False, autoflush=False) as worker:
+            return await _apply_node(worker, node_id=node_id, only_if_serving=only_if_serving)
+    finally:
+        # Keep a caller's cached node in sync with a recorded failure too.
+        if held is not None:
+            async with session.begin():
+                await session.get(Node, node_id, populate_existing=True)
+
+
+async def _apply_node(session: AsyncSession, *, node_id: str, only_if_serving: bool) -> Applied:
     """Render, validate, push and verify one node. Returns what was applied.
 
     Marks the node degraded on any failure after the first byte is written, and
@@ -1546,17 +1588,6 @@ async def apply_node(
     session is left in service by a fan-out rather than degraded — see the ``target_for``
     arm below.
     """
-    await nodes.lock_grant_population(session)
-    # When a withdrawal is outstanding, an older render must finish before the
-    # revocation push renders and replaces it. Ownership uses the population lock
-    # above, so no new marker can arrive during this push.
-    pending_links = await session.scalars(
-        select(PendingWithdrawal.subscription_id)
-        .where(PendingWithdrawal.node_id == node_id)
-        .order_by(PendingWithdrawal.subscription_id)
-        .with_for_update()
-    )
-    has_pending_withdrawals = bool(pending_links.all())
     node = await nodes.get_node(session, node_id)
 
     # Re-read off the ROW rather than trusted off the copy this session is holding, for
@@ -1571,16 +1602,8 @@ async def apply_node(
     # for the fan-out: a stale ``active`` in memory over a row that says degraded would
     # grant nobody on a node going back into service.
     #
-    # A READ, NOT A LOCK, exactly as ``_node_to_write`` says — and the window this one
-    # leaves open is longer than that one's, because what sits between this read and the
-    # write it decides is a host being dialled rather than two statements. An operator
-    # who retires a node while an apply to it is in flight loses the race: that apply
-    # finishes, and it finishes active and granted, because both decisions were taken
-    # from the row as it read here. The repair is to retire it again once the apply has
-    # landed, which works — ``active -> retired`` is legal and the state endpoint takes
-    # it. Named rather than closed, for the reason ``_node_to_write`` gives: one operator,
-    # one console, and the lock this would need is on the table the delivery endpoint
-    # joins against.
+    # Retirement can proceed while the host is being reached. Recheck the
+    # state under the admission lock before recording any successful apply.
     await session.refresh(node, [
         "state", "owner_delivery_pending", "ssh_host_key", "ssh_host", "ssh_port",
         "ssh_user", "ssh_private_key"
@@ -1621,11 +1644,16 @@ async def apply_node(
 
     node_settings = settings()
 
-    # The rows this apply is about, read once and used three times — M23, round 3. It was
-    # ``render_for_node``'s own empty return that answered "is anything enabled here", and
-    # that answer had to move above the render, because ``_take_into_service`` below runs
-    # before the render and must not mint anything for a node with nothing to push.
+    # Discover an empty placement without blocking retirement. It takes the
+    # host lock first, whereas a normal render takes only the topology lock.
+    # No unlocked selection is used for preparation: compare every row and
+    # revision with the locked projection and refresh a changed selection.
     enabled = await enabled_transports(session, node)
+    if enabled:
+        await nodes.lock_topology(session)
+        snapshot = await _access_snapshot(session, node_id)
+        if {(r.id, r.updated_at) for r in enabled} != {(r.id, r.updated_at) for r in snapshot}:
+            enabled = await enabled_transports(session, node)
 
     # NOTHING ENABLED IS NOT A FAILURE — M18.1, and the position of this check is the
     # whole of it. It sits ABOVE everything this function writes and OUTSIDE both try
@@ -1644,6 +1672,9 @@ async def apply_node(
         # whatever it was last given. See ``_take_delivery_back`` for why a removal is
         # allowed on a path a push was refused on, and ``_nothing_to_apply`` for what the
         # operator is told in each of its three outcomes.
+        await session.commit()
+        await _lock_host_writer(session, node_id)
+        await _check_render(session, node, set())
         raise NothingToApply(
             await _nothing_to_apply(
                 session,
@@ -1661,10 +1692,12 @@ async def apply_node(
     # and each hands every active user a credential on whatever has just become theirs to
     # reach. Above the render since round 3, so the file carries them — see
     # ``_take_into_service``, which is where the whole of that reasoning lives.
-    granted = await _take_into_service(session, node, enabled) if becoming_serving else []
-
-    # The watch's own credential goes on every user-facing row in the same push (HW-11).
+    pending_links = set(await session.scalars(
+        select(PendingWithdrawal.subscription_id).where(PendingWithdrawal.node_id == node_id)
+    ))
     await probe_credentials.ensure_for_node(session, node.id)
+    staging = await session.begin_nested() if becoming_serving else None
+    granted = await _take_into_service(session, node, enabled) if becoming_serving else []
 
     configs = await render_for_node(session, node)
 
@@ -1708,6 +1741,10 @@ async def apply_node(
     # away; what the alternative costs is a database read inside the connection block,
     # where a slow query holds a half-restarted node open.
     artifacts = await delivery.artifacts_for_node(session, node, enabled)
+    if staging:
+        # SQLAlchemy returns newly inserted objects to transient state. Keep
+        # their exact minted values, including the addresses in the render.
+        await staging.rollback()
 
     for config_name, config in configs.items():
         # The FORMAT comes from the transport's own declaration, so the right checker
@@ -1787,8 +1824,18 @@ async def apply_node(
                 "fan-out could not dial node %s, left in service: %s", node.id, exc.message
             )
             raise
-        await _record_failure(session, node, exc.message, granted)
+        await _record_failure(session, node, exc.message)
         raise
+
+    # A first push can publish a staged identity before its final commit.
+    # Make the host discoverable to a concurrent narrowing, even if this
+    # process stops after writing the host. A marker grants no access.
+    staged_links = {credential.subscription_id for credential in granted}
+    if staged_links:
+        await session.execute(insert(PendingWithdrawal).values([
+            {"node_id": node_id, "subscription_id": link_id} for link_id in sorted(staged_links)
+        ]).on_conflict_do_nothing())
+    await session.commit()
 
     # Whether a session was opened at all — fix round 5, the owner's decision of
     # 2026-10-02. False until the line inside ``async with`` runs, so a NodeUnreachable
@@ -1803,7 +1850,12 @@ async def apply_node(
             # later connection is pinned and an interception fails loudly.
             if connection.learned_host_key:
                 await _record_first_host_key(session, node, target, connection.learned_host_key)
+                await session.commit()
 
+            # Serialize host writers only. A scope change can commit while SSH
+            # is in flight and its follow-up apply will write after this one.
+            await _lock_host_writer(session, node_id)
+            await _check_render(session, node, snapshot)
             await node_stack.prepare(connection)
             for config_name, config in configs.items():
                 await node_stack.place_config(
@@ -1993,7 +2045,7 @@ async def apply_node(
                 not_listening.extend(rebound.not_listening)
                 if service in rebound.unchecked:
                     unmeasured = tuple(sorted({*unmeasured, service}))
-                    delivery_unchecked = has_pending_withdrawals or node.owner_delivery_pending
+                    delivery_unchecked = bool(pending_links) or node.owner_delivery_pending
                 port_only = tuple(sorted((*port_only, *rebound.port_only)))
                 if service in rebound.staying_up and (
                     rebound.staying_up[service] != node_stack.digest_of(listener.site)
@@ -2035,7 +2087,11 @@ async def apply_node(
             else:
                 await session.commit()
             raise NodeOperationFailed(UNREACHED_KEPT.format(reason=reason)) from exc
-        await _record_failure(session, node, str(exc), granted)
+        await _record_failure(session, node, str(exc))
+        if cannot_serve_again(node.state):
+            raise NodeOperationFailed(
+                f"the node could not be configured and remains {node.state}: {exc}"
+            ) from exc
         raise NodeOperationFailed(
             f"the node could not be configured and has been marked degraded: {exc}"
         ) from exc
@@ -2071,7 +2127,7 @@ async def apply_node(
             "so what reached the node is unknown; the traceback is in the control "
             "plane's log"
         )
-        await _record_failure(session, node, reason, granted)
+        await _record_failure(session, node, reason)
         raise NodeOperationFailed(
             f"the node could not be configured and has been marked degraded: {reason}"
         ) from exc
@@ -2136,8 +2192,7 @@ async def apply_node(
             # A FINDING ALREADY STANDING IS KEPT rather than replaced: this measurement
             # reproduced a fault, it did not contradict one, and the probe's sentence is
             # the fuller of the two (it says what each fault means). Committed either way —
-            # this arm writes no state, but it may be holding the host key a first
-            # connection learned, which ``_record_failure``'s commit used to carry.
+            # this arm writes no state and must release the host writer lock.
             logger.error("apply verdict for node %s, left in service: %s", node.id, detail)
             if node.last_probe_finding is None:
                 await nodes.record_probe(
@@ -2151,7 +2206,7 @@ async def apply_node(
                     advice=next_step([*not_running, *not_listening, *not_serving], restarted),
                 )
             )
-        await _record_failure(session, node, detail, granted)
+        await _record_failure(session, node, detail)
         # ``ConfigNotServing`` since M23, and the type is the whole of the change — this
         # sentence was already true on the apply banner. What was not true was the
         # revocation's, which composes from the KIND rather than from these words and had
@@ -2177,6 +2232,20 @@ async def apply_node(
         raise ConfigNotServing(
             f"{not_serving} {ORPHANED_ON_THE_HOST}" if granted else not_serving
         )
+
+    # A confirmed full replacement still proves absence for links omitted
+    # from the render, even if the node was parked during SSH. Never commit
+    # stale grants or clear evidence for an identity the host may now hold.
+    await nodes.lock_topology(session)
+    try:
+        await _check_render(session, node, snapshot)
+    except NodeOperationFailed:
+        if not unmeasured:
+            carried = {row.subscription_id for row in snapshot if row.credential_id is not None}
+            await _acknowledge(session, node_id, pending_links - carried - staged_links)
+            await session.commit()
+        raise
+    session.add_all(granted)
 
     now = datetime.datetime.now(datetime.UTC)
     # Queried rather than read off ``node.transports``, for the same reason as in
@@ -2298,10 +2367,7 @@ async def apply_node(
     # that tells the operator which of the two clears a finding and what each one
     # establishes.
     if not unmeasured:
-        if has_pending_withdrawals:
-            await session.execute(
-                delete(PendingWithdrawal).where(PendingWithdrawal.node_id == node.id)
-            )
+        await _acknowledge(session, node_id, pending_links | staged_links)
         node.last_probe_at = None
         node.last_probe_finding = None
 
@@ -2315,7 +2381,7 @@ async def apply_node(
         # An entry is written only past every failure arm above, so a push that failed
         # leaves no record claiming the node went into service — which is the same rule
         # the ``node-applied`` entry below already follows, and the same rule
-        # ``_record_failure`` follows when it deletes what the fan-out minted.
+        # keeps staged grants out of the database until success.
         #
         # The state is a member of a closed enum and the node's name is the whole of the
         # rest: no reason, no transports, no digests. ``state_detail`` is 500 characters

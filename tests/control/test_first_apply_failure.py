@@ -505,14 +505,14 @@ async def test_a_serving_node_whose_last_transport_was_withdrawn_keeps_serving(
     # AND IT IS TOLD THE TRUTH ABOUT THIS CASE, which is not the truth about a node that
     # never had a transport — M18.1's review. Here the host is up and still running the
     # config that authorises everyone who held a credential on the withdrawn row, and the
-    # only way out the product has is to offer a transport again, which puts it back in
-    # every user's link. A sentence that merely said "enable one, then apply" would be
+    # only way out the product has is to offer a transport again, which restores it to
+    # eligible links. A sentence that merely said "enable one, then apply" would be
     # sending the operator to a remedy without its cost, on the one path where there is a
     # person who should already be cut off.
     said = refused.json()["error"]["message"]
     assert "still running the config it was last given" in said, said
     assert "still serving everyone who holds a credential on it" in said, said
-    assert "back in every user's link" in said, said
+    assert "available to eligible links" in said, said
     assert said != apply.NOTHING_TO_APPLY_YET, (
         "a node with every row withdrawn is answered as though it had never had one"
     )
@@ -558,7 +558,7 @@ async def test_a_withdrawn_row_nothing_was_ever_pushed_to_is_not_said_to_be_serv
     assert "No transport on this node has ever been applied" in said, said
     # The way out is still the withdrawn one — the row is there to be offered back — and
     # it still carries what that costs.
-    assert "back in every user's link" in said, said
+    assert "available to eligible links" in said, said
     # And the judgement that holds on every one of these three sentences: an apply is not
     # what stops a node serving, and nothing else here is either. In the API's words,
     # because this is the API's answer — the console reads the same fact as "this panel".

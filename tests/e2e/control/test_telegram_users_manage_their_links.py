@@ -65,7 +65,7 @@ async def test_approved_users_and_owner_manage_their_links(telegram, telegram_ow
     cleanup = [user_id]
     try:
         first = await command(telegram, owner, sender, "/links", handle.upper())
-        assert "1 / 5" in first
+        assert "1 / 15" in first
         assert len(link_ids(first)) == 1
         assert (await client.get(paths(first)[0])).status_code == 200
         changed = await operator.patch(f"/api/users/{user_id}", json={"link_limit": 2})
@@ -92,7 +92,7 @@ async def test_approved_users_and_owner_manage_their_links(telegram, telegram_ow
         inventory = (await operator.get("/api/users")).json()
         cleanup.extend(user["id"] for user in inventory if user["nickname"] == f"@{renamed}")
         fresh = await command(telegram, owner, sender, "/links", renamed)
-        assert "1 / 5" in fresh
+        assert "1 / 15" in fresh
         assert (await client.get(paths(fresh)[0])).status_code == 200
         assert (await client.get(paths(first)[0])).status_code == 404
         assert (await client.get(paths(added)[0])).status_code == 404
@@ -122,7 +122,7 @@ async def test_owner_lists_and_removes_users_created_outside_telegram(
         legacy_links = (await operator.get(f"/api/users/{user['id']}/links")).json()
         sibling_links = (await operator.get(f"/api/users/{other['id']}/links")).json()
         listed = await command(telegram, telegram_owner_id, telegram_owner_id, '/users')
-        assert f"{user['nickname']} — active\nLinks: 2 / 5\nTelegram: not connected" in listed
+        assert f"{user['nickname']} — active\nLinks: 2 / 15\nTelegram: not connected" in listed
         assert other['nickname'] in listed
         assert f"/removeuser {user['id']}" in listed
         assert not paths(listed)
@@ -164,7 +164,7 @@ async def test_owner_connects_telegram_to_existing_user_without_creating_another
         assert f"Connected @{handle} to {user['nickname']}" in reply
         assert {row['id'] for row in (await operator.get('/api/users')).json()} == old_users
         own = await command(telegram, telegram_owner_id, sender, '/links', handle.upper())
-        assert '2 / 5' in own
+        assert '2 / 15' in own
         assert set(link_ids(own)) == {link['id'] for link in old_links}
         for link in old_links:
             path = httpx.URL(link['url']).raw_path.decode()
@@ -175,6 +175,6 @@ async def test_owner_connects_telegram_to_existing_user_without_creating_another
             telegram, telegram_owner_id, sender, f"/connectuser {user['id']} @other"
         )
         listed = await command(telegram, telegram_owner_id, telegram_owner_id, '/users')
-        assert f"{user['nickname']} — active\nLinks: 2 / 5\nTelegram: @{handle} — ready" in listed
+        assert f"{user['nickname']} — active\nLinks: 2 / 15\nTelegram: @{handle} — ready" in listed
     finally:
         assert (await operator.post(f"/api/users/{user['id']}/revoke")).status_code == 200

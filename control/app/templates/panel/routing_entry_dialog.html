@@ -1,33 +1,39 @@
-{# Add to one of the owner's two lists — M34. #}
+{% from "panel/access_dialog.html" import dialog_header %}
+{# A route change keeps the destination fixed. #}
 <div class="dialog-backdrop">
-  <div class="dialog blueprint" role="dialog" aria-modal="true" aria-labelledby="routing-entry-title">
-    <div class="dialog-title" id="routing-entry-title">Add to your lists</div>
-    <form class="dialog-form" hx-post="/panel/routing/entries"
+  <div class="dialog dialog-sheet" role="dialog" aria-modal="true" aria-labelledby="routing-entry-title">
+    {% call dialog_header("routing-entry-title") %}{{ "Edit route" if entry else "Add routing rule" }}{% endcall %}
+    <form class="dlg-content dialog-form with-details" hx-post="/panel/routing/entries{% if entry %}/{{ entry.id }}/edit{% endif %}"
           hx-target="#dialog-slot" hx-swap="innerHTML">
       <div class="field">
-        <label for="routing-entry-list">list</label>
-        <select class="input" id="routing-entry-list" name="which">
-          <option value="always"{% if values.get('which') == 'always' %} selected{% endif %}>always direct — open from the entry</option>
-          <option value="never"{% if values.get('which') == 'never' %} selected{% endif %}>never direct — keep on the hop, whatever a source says</option>
-        </select>
-      </div>
-      <div class="field">
-        <label for="routing-entry-value">site or network</label>
-        <input class="input" id="routing-entry-value" name="value" type="text"
+        <label for="routing-entry-value">Domain or network</label>
+        <input class="input" id="routing-entry-value" name="value" type="text" placeholder="example.org" {% if entry %}readonly{% else %}required{% endif %}
                value="{{ values.get('value', '') }}" autocomplete="off"
                aria-describedby="routing-entry-hint{% if error %} routing-entry-error{% endif %}"
                {% if error %}aria-invalid="true"{% endif %}>
-        <div class="field-hint" id="routing-entry-hint">
-          A name, which covers every name under it, or an address range.
-        </div>
         {% if error %}<div class="field-error" id="routing-entry-error" role="alert">{{ error }}</div>{% endif %}
       </div>
-      <div class="dialog-body">This changes the lists, not the entries: apply them afterwards.</div>
+      <div class="field">
+        <label for="routing-entry-list">Route</label>
+        <select class="input" id="routing-entry-list" name="which">
+          <option value="always"{% if values.get('which') == 'always' %} selected{% endif %}>Direct</option>
+          <option value="never"{% if values.get('which') == 'never' %} selected{% endif %}>Tunnel</option>
+        </select>
+      </div>
+      <details>
+        <summary>Details</summary>
+        <p class="hint-form" id="routing-entry-hint">A domain includes its subdomains. You can also enter an address range. Tunnel takes precedence.</p>
+        <p class="hint-form">Use Apply entries in Routing details to deploy changes.</p>
+      </details>
       <div class="dialog-actions">
+        {% if entry %}
+        <button class="btn btn-secondary" type="button"
+                hx-post="/panel/routing/entries/{{ entry.id }}/remove"
+                hx-target="#dialog-slot">remove</button>
+        {% endif %}
         <button class="btn btn-secondary" type="button" data-close-dialog>cancel</button>
-        <button class="btn btn-primary" type="submit">add entry</button>
+        <button class="btn btn-primary" type="submit">{{ "save" if entry else "save rule" }}</button>
       </div>
     </form>
-    {% include "panel/corners.html" %}
   </div>
 </div>

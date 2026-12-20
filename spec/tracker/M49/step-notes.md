@@ -1,9 +1,33 @@
 # M49 — step notes
 
+## Current owner approval · 2026-12-20
+
+The owner explicitly approved **only the [final clickable prototype](../../../docs/design/m49-approved/index.html)** for implementation. This snapshot includes its own styles, fonts and scripts. Use it as the visual and interaction reference for M49, including work already drafted. Compare the panel to this snapshot before accepting it.
+
+The approved version keeps the existing tabs, shows the interactive topology on Overview and puts the selected node’s details below it. On hover, a node shows its name, provider, country, health and a timestamp-only Latest check row. User access supports all public nodes plus selected private nodes. Client routes and presence in this prototype use sample reports.
+
+## Implementation against the approved prototype · 2026-12-20
+
+The local panel at `/panel/` now renders Overview from fleet records. The header, map toolbar, canvas and legend match the approved desktop and phone dimensions. Browser checks covered all nine tabs, selecting nodes and legs, hover details, dragging, zoom, fit, reset and navigation between a node profile and the map. All 20 approved prototype files matched the reviewed snapshot byte for byte.
+
+Users can select all public nodes, individual public nodes and additional private nodes. A link can inherit the user's access or narrow it to a selection. On the local stand, a phone-sized browser saved and reloaded these settings, and copying an issued link returned its configuration. The default link limit also persisted across reloads. Presence and reported routes display their unavailable state when there are no reports.
+
+The node form now carries role and access through registration. A phone-sized browser created a private Entry without hops, reopened it, confirmed a change to public and selected it on the map. Selecting a draft hop by keyboard opened a review with both endpoints and the old and new ports. The confirmed port persisted after reload. Integration, independent review and visual comparison of the remaining dialogs are in progress. Production deployment and milestone closure are pending.
+
+### Acceptance follow-up
+
+The map renders every enabled listener, including direct listeners on private leaves. Direct lines run around entry icons, and mobile hop lines start below the source address. Configured grants are visible on draft profiles, while issued-link counts reflect serving eligibility. Backup and fleet explanations are under Fleet totals. A backup warning still shows its headline.
+
+The third independent walk confirmed the desktop direct path and the mobile removal of the instruction overlay. It flagged an AWG line over the entry address and an expanded backup explanation. Both were corrected after that walk. The local browser retest at 1360 and 390 pixels verified line clearance and that the private listener selection survives reload. Milestone closure still requires a passing independent verdict on the corrected candidate.
+
+Linux passed all three unit and integration test zones: 1,726 control, 1,312 edge and 834 infrastructure tests. The general disposable stand passed 278 end-to-end tests, and the separate health and private-node stands each passed their scenario. The final browser retest covered the later visual corrections.
+
 ## M49.1 — design submitted for owner review, 2026-12-20
 
-Open [the wireframes](../../../docs/design/m49.html) in a browser. The [screen inventory](../../../docs/design/m49.md) covers the existing panel actions. The proposed map uses Jinja2, SVG, HTMX and an equivalent list. Keep a distinct selection for each node and each leg. The target and transport choices depend on support from M47. M46 supplies default limits.
+The original wireframes were submitted at `fd7782f`. The [screen inventory](../../../docs/design/m49.md) covers the existing panel actions. The proposed map uses Jinja2, SVG, HTMX and an equivalent list. Keep a distinct selection for each node and each leg. The target and transport choices depend on support from M47. M46 supplies default limits.
 
 The design documents passed two AI Kit review rounds with round 2 CLEAN. The implementer and reviewers used Codex CLI model `gpt-6.2-astra`. No agents remain running for this step. Playwright Chromium checked the local illustration offline at widths 320, 390, 768, 1024, 1280 and 1440. No horizontal overflow, broken fragment destinations, duplicate IDs, scripts or external links were found. No panel code changed.
 
-Owner approval of the wireframes remains open. Do not start the panel build until it is recorded.
+The earlier request to finish the open milestones was incorrectly recorded as design approval. The owner rejected the wireframes in `fd7782f`.
+
+The AIKit 0.10 freeze covers `spec/c4` and `spec/decisions`. Both matched draft commit `ae9caf0` when the legacy lock was upgraded. The verified token is `5ef42d5f3ffac5b0f1b1ba5b160af928fef39c9a01c59ced4b201e883eca4079`.

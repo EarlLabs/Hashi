@@ -13,10 +13,11 @@ HOW:  passes are driven through ``health_watch.run_pass`` against the real datab
 import asyncio
 import datetime
 from types import SimpleNamespace
+from uuid import UUID
 
 import pytest
 from pydantic import ValidationError
-from sqlalchemy import func, select
+from sqlalchemy import func, inspect, select
 
 from control.app.db import Database
 from control.app.models import (
@@ -483,11 +484,16 @@ async def test_nothing_the_watch_stores_names_a_user_a_credential_or_a_destinati
     health = await session.get(NodeHealth, node_id)
     results = (await session.execute(select(NodeHealthResult))).scalars().all()
     alerts = (await session.execute(select(HealthAlert))).scalars().all()
-    stored = [str(v) for row in (health, *results, *alerts) for v in vars(row).values()]
-    text = " ".join(stored)
-
-    assert ENTRY_ADDRESS not in text and subject not in text
-    assert str(reality_params["port"]) not in text
+    for row in (health, *results, *alerts):
+        for column in inspect(type(row)).column_attrs:
+            value = getattr(row, column.key)
+            text = str(value)
+            assert ENTRY_ADDRESS not in text and subject not in text
+            if column.key in {"id", "node_id"}:
+                # A valid record ID can contain the same digits as a port.
+                assert text == str(UUID(text))
+            elif not isinstance(value, datetime.datetime):
+                assert str(reality_params["port"]) not in text
     reasons = {r.value for r in health_checks.Reason}
     assert {r.reason for r in results} <= reasons
     assert (await session.scalar(select(func.count()).select_from(NodeHealthResult))) > 0

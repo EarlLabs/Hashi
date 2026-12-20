@@ -148,6 +148,11 @@ class Node(Base, TimestampMixin):
     """One host the fleet can route through."""
 
     __tablename__ = "nodes"
+    __table_args__ = (
+        CheckConstraint("declared_role IN ('Entry', 'Leaf')", name="ck_node_role"),
+    )
+
+    declared_role: Mapped[str | None] = mapped_column(String(5), nullable=True)
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
 
@@ -164,6 +169,11 @@ class Node(Base, TimestampMixin):
     # countries is a code change per country, and "a new exit country is a row"
     # would stop being true.
     location_label: Mapped[str] = mapped_column(String(64), nullable=False)
+
+    # The exit label also appears in client configurations and can be any
+    # location. Keep explicit country metadata independent of it.
+    country: Mapped[str | None] = mapped_column(String(2), nullable=True)
+    provider: Mapped[str | None] = mapped_column(String(60), nullable=True)
 
     # Where this node's users' destination names are looked up while its traffic leaves
     # through a hop — M16 (docs/decisions.md, 2026-09-09). An address the operator gives,
@@ -193,11 +203,8 @@ class Node(Base, TimestampMixin):
     # same address as ``resolver`` (``edge.direct.direct_resolver_problem``).
     direct_resolver: Mapped[str | None] = mapped_column(String(255), nullable=True)
 
-    # A PRIVATE node: when set, the one user who is granted anything on this node's rows.
-    # NULL is the fleet's ordinary node, granted to everyone. Enforced where credentials
-    # are minted (``users.grant_link_on``) rather than where subscriptions are rendered,
-    # because a subscription renders from credentials: a user who holds nothing on a node
-    # can neither see it in their list nor be accepted by it, so one check covers both.
+    # NULL means public. The primary owner's right follows this assignment so
+    # changing owners cannot leave an accidental additional grant behind.
     # RESTRICT rather than SET NULL: users are revoked, never deleted, and if one ever were,
     # silently turning their private node public would hand it to everybody.
     owner_user_id: Mapped[str | None] = mapped_column(
@@ -309,6 +316,8 @@ class Node(Base, TimestampMixin):
     # --- how `control` reaches this node over SSH ----------------------------
     # Control dials the node; the node never dials us (core invariants §1).
     ssh_host: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    # An existing host may have been entered explicitly even when it equals the address.
+    ssh_follows_address: Mapped[bool] = mapped_column(Boolean, server_default="false")
     ssh_port: Mapped[int] = mapped_column(Integer, nullable=False, default=22)
     ssh_user: Mapped[str] = mapped_column(String(32), nullable=False, default="root")
 

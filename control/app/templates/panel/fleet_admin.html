@@ -1,0 +1,60 @@
+{# The operator declares a map location. Only a registered host has machine
+   details and retained checks to display. #}
+{% from "panel/table.html" import choices %}
+{% set host = fleet.panel_host %}
+<section class="node-profile">
+  <div class="profile-head">
+    <div class="mini-head">
+      <span class="tag tag-outline">Control plane</span>
+      <h3>Admin panel</h3>
+    </div>
+    <div class="row-actions">
+      <button class="btn btn-secondary" type="button" aria-haspopup="dialog"
+              data-open="panel-host-dialog">panel host</button>
+      {% if host %}
+      <a class="btn btn-secondary" {{ select(host.key) }}>open host</a>
+      {% endif %}
+    </div>
+  </div>
+  {% if placement_error %}<p role="alert" class="field-error">{{ placement_error }}</p>{% endif %}
+  <div class="profile-groups">
+    <section>
+      <dl>
+        {% if host %}
+          {{ pair('Machine', host.name) }}
+          {{ pair('Placement', 'Shared with ' ~ host.role|lower) }}
+          {{ pair('Address', host.address) }}
+          {{ pair('Provider', host.provider or 'Unspecified') }}
+          {{ pair('Country', country(host)) }}
+          {{ pair('Host health', host.health) }}
+          {{ pair('Last success', host.last_probe if host.last_probe and not host.probe_failed else '—') }}
+          {{ pair('Last failure', host.last_probe if host.last_probe and host.probe_failed else '—') }}
+        {% else %}
+          {{ pair('Placement', 'Separate host' if fleet.panel_separate else 'Not declared') }}
+        {% endif %}
+      </dl>
+      {% if host %}<small class="quiet">Success and failure show only the latest retained manual probe.</small>{% endif %}
+    </section>
+  </div>
+</section>
+{% call choices('panel-host-dialog', 'Admin panel host') %}
+  <form method="post" action="/panel/overview/panel-host" hx-post="/panel/overview/panel-host"
+        hx-target="#fleet" hx-sync="#fleet:replace">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <div class="field">
+      <label for="panel-host">Runs on</label>
+      <select class="input" name="host" id="panel-host" aria-describedby="placement-hint">
+        <option value="unset" {% if not host and not fleet.panel_separate %}selected{% endif %}>Not declared</option>
+        {% for machine in fleet.nodes.values() %}
+        <option value="{{ machine.id }}" {% if machine is sameas host %}selected{% endif %}>{{ machine.name }} · {{ machine.role }}</option>
+        {% endfor %}
+        <option value="separate" {% if fleet.panel_separate %}selected{% endif %}>Separate host</option>
+      </select>
+      <small id="placement-hint">Changes the diagram only. The panel stays where it runs.</small>
+    </div>
+    <div class="dialog-actions">
+      <button class="btn btn-secondary" type="button" data-dismiss>cancel</button>
+      <button class="btn btn-primary" type="submit">show layout</button>
+    </div>
+  </form>
+{% endcall %}

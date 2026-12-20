@@ -15,7 +15,7 @@ async def test_a_user_has_many_links(client):
     name = f"multi-link-{uuid.uuid4().hex[:8]}"
     created = await client.post("/api/users", json={"nickname": name})
     assert created.status_code == 201, created.text
-    assert created.json()["effective_link_limit"] == 5
+    assert created.json()["effective_link_limit"] == 15
     user_id = created.json()["id"]
     path = f"/api/users/{user_id}"
     try:

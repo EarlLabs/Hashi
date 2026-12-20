@@ -11,10 +11,31 @@ HOW: users own many subscriptions, with a configurable active-link limit; each
 
 import datetime
 
-from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Integer, String, UniqueConstraint
-from sqlalchemy.orm import Mapped, mapped_column, relationship
+from sqlalchemy import (
+    Boolean,
+    CheckConstraint,
+    DateTime,
+    ForeignKey,
+    Integer,
+    String,
+    UniqueConstraint,
+    select,
+)
+from sqlalchemy.orm import Mapped, column_property, mapped_column, relationship
 
 from control.app.models.base import Base, EncryptedText, TimestampMixin, new_id
+
+
+class LinkDefault(Base):
+    """The one stored default used by users with a NULL override."""
+
+    __tablename__ = "link_defaults"
+    __table_args__ = (
+        CheckConstraint("id = 1", name="ck_link_defaults_singleton"),
+        CheckConstraint("link_limit > 0", name="ck_link_defaults_positive"),
+    )
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=False)
+    link_limit: Mapped[int] = mapped_column(Integer)
 
 
 class User(Base, TimestampMixin):
@@ -33,12 +54,14 @@ class User(Base, TimestampMixin):
     # NULL follows the configured default; an override belongs to this person.
     link_limit: Mapped[int | None] = mapped_column(Integer, nullable=True)
 
+    all_public: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
+
+    stored_limit = column_property(select(LinkDefault.link_limit).scalar_subquery())
+
     @property
     def effective_link_limit(self) -> int:
-        from control.app.settings import bound_settings
-
         return (self.link_limit if self.link_limit is not None
-                else bound_settings().default_user_link_limit)
+                else self.stored_limit)
 
     # Set when access was withdrawn. A timestamp rather than a delete so the
     # operator can see that a revocation happened and that it completed — and so a
@@ -72,6 +95,9 @@ class Subscription(Base, TimestampMixin):
     user_id: Mapped[str] = mapped_column(
         ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
     )
+
+    # An empty selection after a node disappears must never mean "inherit".
+    inherit_scope: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
 
     # The bearer credential, in the URL path. Indexed and unique because every
     # delivery request looks a token up, and it is the ONLY authentication on that
@@ -109,6 +135,34 @@ class Subscription(Base, TimestampMixin):
     def is_active(self) -> bool:
         """Live only if neither the subscription nor the user was revoked."""
         return self.revoked_at is None and self.user.revoked_at is None
+
+
+class UserNodeGrant(Base):
+    """An individual public selection or an additional private grant."""
+
+    __tablename__ = "user_node_grants"
+
+    user_id: Mapped[str] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    node_id: Mapped[str] = mapped_column(
+        ForeignKey("nodes.id", ondelete="CASCADE"), primary_key=True
+    )
+    # A public selection must never count as authorisation for a private node.
+    private: Mapped[bool] = mapped_column(Boolean)
+
+
+class SubscriptionNode(Base):
+    """One named node in a link's upper bound on user access."""
+
+    __tablename__ = "subscription_nodes"
+
+    subscription_id: Mapped[str] = mapped_column(
+        ForeignKey("subscriptions.id", ondelete="CASCADE"), primary_key=True
+    )
+    node_id: Mapped[str] = mapped_column(
+        ForeignKey("nodes.id", ondelete="CASCADE"), primary_key=True
+    )
 
 
 class PendingWithdrawal(Base):

@@ -1,3 +1,4 @@
+{% from "panel/access_dialog.html" import dialog_header %}
 {#
   A node's direct-sites switch — M34. On an entry with a hop, the sites on the Routing
   screen's lists are opened from this node's own address and their names looked up at the
@@ -8,9 +9,9 @@
   panel chose for every node, the hardcoded address CLAUDE.md forbids.
 #}
 <div class="dialog-backdrop">
-  <div class="dialog blueprint" role="dialog" aria-modal="true" aria-labelledby="node-direct-title">
-    <div class="dialog-title" id="node-direct-title">Direct sites on {{ node.name }}</div>
-    <form class="dialog-form" hx-post="/panel/nodes/{{ node.id }}/direct"
+  <div class="dialog dialog-sheet" role="dialog" aria-modal="true" aria-labelledby="node-direct-title">
+    {% call dialog_header("node-direct-title") %}Direct sites on {{ node.name }}{% endcall %}
+    <form class="dlg-content dialog-form" hx-post="/panel/nodes/{{ node.id }}/direct"
           hx-target="#dialog-slot" hx-swap="innerHTML">
       <div class="field">
         <label for="node-direct-resolver">resolver for listed sites</label>
@@ -46,6 +47,5 @@
         {% endif %}
       </div>
     </form>
-    {% include "panel/corners.html" %}
   </div>
 </div>

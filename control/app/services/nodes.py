@@ -13,14 +13,17 @@ HOW:  every transport-specific decision is delegated. Parameters are validated b
 """
 
 import datetime
+import ipaddress
 import json
 import logging
 
 import asyncssh
 from pydantic import ValidationError
-from sqlalchemy import select, text
+from sqlalchemy import delete, select, text
 from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import load_only, raiseload
 
 from control.app.errors import (
     Conflict,
@@ -38,8 +41,10 @@ from control.app.models import (
     NodeTransport,
     PendingWithdrawal,
     TransportPurpose,
+    User,
 )
-from control.app.services import addresses, audit, keymaterial, placement, transports
+from control.app.models.health import NodeHealth
+from control.app.services import access, addresses, audit, keymaterial, placement, transports
 from control.app.settings import bound_settings
 from edge.addressing import pool_problem
 from edge.egress import Egress, resolver_problem
@@ -381,17 +386,140 @@ async def _node_to_write(session: AsyncSession, node_id: str, *decided_by: str) 
     return node
 
 
+async def check_name(session: AsyncSession, name: str, *, excluding: str | None = None):
+    query = select(Node.name)
+    if excluding is not None:
+        query = query.where(Node.id != excluding)
+    folded = name.casefold()
+    if any(existing.casefold() == folded for existing in await session.scalars(query)):
+        raise Conflict(f"a node named {name!r} already exists")
+
+
+async def _claim_name(session: AsyncSession, name: str, *, excluding: str | None = None):
+    # Serialize claims through commit without imposing a unique index on fleets
+    # that already have case variants. Casefold the small registry consistently
+    # even on installations with a C database locale.
+    await session.execute(text(
+        "SELECT pg_advisory_xact_lock(hashtextextended(:name, 0))"
+    ), {"name": name.casefold()})
+    await check_name(session, name, excluding=excluding)
+
+
+class AddressInUse(Conflict):
+    field = "address"
+
+
+def _address_key(address: str) -> str:
+    """Compare DNS names and IP literals without resolving or rewriting the host."""
+    host = address.strip().removesuffix(".")
+    try:
+        return str(ipaddress.ip_address(host))
+    except ValueError:
+        return host.casefold()
+
+
+async def check_address(
+    session: AsyncSession, address: str, *, excluding: str | None = None, claim: bool = False,
+) -> None:
+    key = _address_key(address)
+    if claim:
+        # Claim after owner/node and name locks. A separate read after waiting
+        # sees a concurrent panel write committed since the original review.
+        await session.execute(text(
+            "SELECT pg_advisory_xact_lock(hashtextextended(:address, 1))"
+        ), {"address": key})
+    query = select(Node.address)
+    if excluding is not None:
+        query = query.where(Node.id != excluding)
+    if any(_address_key(existing) == key for existing in await session.scalars(query)):
+        raise AddressInUse("Enter a unique hostname or IP address.")
+
+
+async def _commit_labels(session: AsyncSession, name: str) -> None:
+    # A second operator can claim the name between the check and the write.
+    try:
+        await session.commit()
+    except IntegrityError as exc:
+        await session.rollback()
+        if getattr(exc.orig, "sqlstate", None) != "23505":
+            raise
+        raise Conflict(f"a node named {name!r} already exists") from None
+
+
+async def label_record(session: AsyncSession, node_id: str, *, lock: bool = False) -> Node:
+    """Load only non-secret fields for the editor and its version check."""
+    if "\x00" in node_id:
+        raise NotFound("no such node")
+    query = select(Node).where(Node.id == node_id).options(
+        load_only(Node.id, Node.name, Node.location_label, Node.country, Node.provider,
+                  Node.address, Node.state, Node.owner_user_id, Node.updated_at,
+                  Node.ssh_host, Node.ssh_follows_address, Node.declared_role,
+                  Node.owner_delivery_pending),
+        raiseload("*"),
+    )
+    if lock:
+        query = query.with_for_update().execution_options(populate_existing=True)
+    node = await session.scalar(query)
+    if node is None:
+        raise NotFound("no such node")
+    return node
+
+
+async def save_details(
+    session: AsyncSession, node: Node, *, name: str, location_label: str,
+    provider: str | None, country: str | None, declared_role: str | None, address: str,
+) -> None:
+    """Save a locked, version-checked record. Never redirect a trusted SSH connection."""
+    if name != node.name:
+        await _claim_name(session, name, excluding=node.id)
+    if node.address != address:
+        if reason := await address_restriction(session, node):
+            raise DomainError(reason)
+        await check_address(session, address, excluding=node.id, claim=True)
+        if node.ssh_follows_address or not node.ssh_host:
+            node.ssh_host = address
+            node.ssh_follows_address = True
+        node.address = address
+        node.last_probe_at = node.last_probe_finding = None
+        await session.execute(delete(NodeHealth).where(NodeHealth.node_id == node.id))
+    node.declared_role = declared_role
+    node.name, node.location_label = name, location_label
+    node.country, node.provider = country, provider
+    if session.is_modified(node, include_collections=False):
+        audit.record(session, AuditAction.NODE_UPDATED, first_label=node.name)
+        await _commit_labels(session, name)
+
+
+async def address_restriction(session: AsyncSession, node: Node) -> str | None:
+    """Only an unconfigured draft can move without replacing a host or its identity."""
+    if await session.scalar(select(Node.id).where(
+        Node.id == node.id, (Node.ssh_host_key.is_not(None) | Node.ssh_private_key.is_not(None)),
+    )):
+        return "Connect a new node to verify the SSH identity at a different address."
+    if node.state != NodeState.DRAFT or node.owner_delivery_pending or await session.scalar(
+        select(NodeTransport.id).where(NodeTransport.node_id == node.id).limit(1)
+    ):
+        return "Connect a new node to replace a configured host."
+    return None
+
+
 async def create_node(
     session: AsyncSession,
     *,
     name: str,
     address: str,
     location_label: str,
+    provider: str | None = None,
+    country: str | None = None,
+    declared_role: str | None = None,
+    owner_user_id: str | None = None,
+    ssh_host_key: str | None = None,
     resolver: str | None = None,
     ssh_host: str | None = None,
     ssh_port: int = DEFAULT_SSH_PORT,
     ssh_user: str = DEFAULT_SSH_USER,
     ssh_private_key: str | None = None,
+    unique_address: bool = False,
 ) -> Node:
     """Register a node. It starts in ``draft`` and carries no traffic yet.
 
@@ -402,9 +530,8 @@ async def create_node(
     A key that will not load is refused HERE and not stored. It is ordinary bad input —
     a paste that lost its last line, a key with a passphrase — and the alternative is
     what it used to be: the record accepted, and the mistake reported at the first apply
-    as an internal error naming an exception class and pointing at a container log. The
-    node's other fields cannot be edited afterwards, so the moment to say so is this one
-    — the key itself can be pasted again from the Nodes screen since M23
+    as an internal error naming an exception class and pointing at a container log.
+    The key can be pasted again from the Nodes screen since M23
     (``set_ssh_key``), which is what makes "optional now" on the dialog true.
     """
     # Truthiness rather than ``is not None``: an empty string means "not supplied"
@@ -424,20 +551,40 @@ async def create_node(
         if problem:
             raise DomainError(problem)
 
-    existing = await session.execute(select(Node).where(Node.name == name))
-    if existing.scalars().first() is not None:
-        raise Conflict(f"a node named {name!r} already exists")
+    # Take the users lock needed by the owner foreign key before either
+    # advisory claim, even for public drafts. Waiting for it at INSERT can
+    # deadlock with a topology writer waiting for the same name or address.
+    await lock_grant_population(session)
 
+    # A new draft has no grants or published files. Assign it in the insert so
+    # a private draft can never be observed as a public node.
+    if owner_user_id is not None:
+        owner = await session.scalar(select(User.nickname).where(
+            User.id == owner_user_id, User.revoked_at.is_(None)
+        ).with_for_update())
+        if owner is None:
+            raise DomainError(OWNER_INACTIVE)
+
+    await _claim_name(session, name)
+    # Shared public addresses remain valid for migrations through the API.
+    if unique_address:
+        await check_address(session, address, claim=True)
     node = Node(
+        declared_role=declared_role,
+        owner_user_id=owner_user_id,
         name=name,
         address=address,
         location_label=location_label,
+        country=country,
+        ssh_host_key=ssh_host_key,
+        provider=(provider or "").strip() or None,
         resolver=resolver or None,
         state=NodeState.DRAFT,
         # Defaults to the routable address, since the common case is one host doing
         # both jobs — but it is a separate column because an entry node fronting a
         # leaf is reached at a different address than the one clients dial.
         ssh_host=ssh_host or address,
+        ssh_follows_address=not ssh_host,
         ssh_port=ssh_port,
         ssh_user=ssh_user,
         ssh_private_key=ssh_private_key,
@@ -447,15 +594,18 @@ async def create_node(
     # host, not the location: an address against a time is the record the charter says
     # is absent, and the name is the only part of this row the panel names it by.
     audit.record(session, AuditAction.NODE_ADDED, first_label=node.name)
-    await session.commit()
+    if owner_user_id is not None:
+        audit.record(session, AuditAction.NODE_ASSIGNED_TO_USER,
+                     first_label=node.name, second_label=owner)
+    await _commit_labels(session, name)
     logger.info("node created: %s", node.id)
     return node
 
 
 # Said where a private node would become a hop's far end — from either side.
 PRIVATE_NODE_IS_NO_EXIT = (
-    "{name} belongs to one user, so it cannot be a hop's far end: everyone on the entry "
-    "would leave through it. Make it everyone's first, or keep it private and direct."
+    "{name} is private, so it cannot be a hop's far end on a shared route. Make it public first "
+    "or use a dedicated route."
 )
 OWNER_INACTIVE = "that user is revoked or does not exist, so a node cannot be given to them"
 
@@ -470,23 +620,18 @@ async def lock_grant_population(session: AsyncSession) -> None:
 
 
 async def set_owner(session: AsyncSession, *, node_id: str, owner_user_id: str | None) -> Node:
-    """Give a node to one user (``owner_user_id``) or back to everyone (``None``).
+    """Choose a primary private owner or make the node public within configured scopes.
 
     Ownership and grants commit together. Published subscription files use those committed
     grants; transport configuration changes on the next apply.
 
-    * everyone else's credentials on this node's rows are deleted, so the node leaves
-      their subscription now and leaves the node's own config at the next apply;
-    * if the node is serving, whoever may now hold it (the owner, or every active user)
-      is granted on its user-facing rows, so the change needs no unrelated event to show.
+    Primary access follows ownership. Additional grants survive a private transfer.
+    Withdraw credentials for excluded users and prepare serving rows for eligible links.
 
     Refused while the node is a hop's far end, for ``PRIVATE_NODE_IS_NO_EXIT``'s reason.
     Saving the current selection retries unfinished delivery without recording another change.
     """
     # Deferred for the cycle ``apply`` names: ``users`` imports this module.
-    from sqlalchemy.orm import raiseload  # noqa: PLC0415
-
-    from control.app.models import Credential, User  # noqa: PLC0415
     from control.app.services import apply, users  # noqa: PLC0415
 
     # Grants lock their user before minting. Wait for those transactions before
@@ -543,28 +688,13 @@ async def set_owner(session: AsyncSession, *, node_id: str, owner_user_id: str |
         if node.owner_user_id not in (previous_owner_id, owner_user_id):
             raise DomainError("Ownership changed again. Reopen the dialog to see who receives it.")
 
-    if owner is not None:
-        others = (
-            select(Credential)
-            .join(NodeTransport, Credential.node_transport_id == NodeTransport.id)
-            .where(NodeTransport.node_id == node.id)
-            .where(Credential.user_id != owner_user_id)
-        )
-        locations = others.with_only_columns(Credential.subscription_id, NodeTransport.node_id)
-        await session.execute(
-            insert(PendingWithdrawal)
-            .from_select(["subscription_id", "node_id"], locations.distinct())
-            .on_conflict_do_nothing()
-        )
-        for credential in (await session.scalars(others)).unique():
-            await session.delete(credential)
-
-    node.owner_user_id = owner_user_id
-    await session.flush()
+    additional = await access.change_owner(session, node, owner_user_id)
+    await access.withdraw_ineligible(session, NodeTransport.node_id == node.id)
 
     rows = [row for row in await serving_transports(session) if row.node_id == node.id]
     if rows:
-        for user in [owner] if owner is not None else await users.list_users(session):
+        recipients = [owner] if owner and not additional else await users.list_users(session)
+        for user in recipients:
             if user.is_active:
                 await users.grant_on(session, user, rows)
 
@@ -614,9 +744,6 @@ async def _set_bound_owner(
     session: AsyncSession, node: Node, owner_id: str | None,
 ) -> Node:
     """Reconcile both paths together. Checkpoint each SSH pin before touching snapshots."""
-    from sqlalchemy.orm import raiseload  # noqa: PLC0415
-
-    from control.app.models import Credential, User  # noqa: PLC0415
     from control.app.services import apply, users  # noqa: PLC0415
 
     leaf_id = node.id
@@ -681,20 +808,12 @@ async def _set_bound_owner(
                             await apply.withdraw_route_delivery(
                                 session, host, listener.id, keep_owner=owner_id
                             )
-        if owner_id is not None:
-            others = (select(Credential).join(NodeTransport,
-                      Credential.node_transport_id == NodeTransport.id)
-                      .where(affected, Credential.user_id != owner_id))
-            locations = others.with_only_columns(Credential.subscription_id, NodeTransport.node_id)
-            await session.execute(insert(PendingWithdrawal).from_select(
-                ["subscription_id", "node_id"], locations.distinct()).on_conflict_do_nothing())
-            for credential in (await session.scalars(others)).unique():
-                await session.delete(credential)
-        leaf.owner_user_id = owner_id
-        await session.flush()
+        additional = await access.change_owner(session, leaf, owner_id)
+        await access.withdraw_ineligible(session, affected)
         rows = [row for row in await serving_transports(session)
                 if row.node_id == leaf_id or row.id in listener_ids]
-        for user in ([owner] if owner is not None else await users.list_users(session)):
+        recipients = [owner] if owner and not additional else await users.list_users(session)
+        for user in recipients:
             if user.is_active:
                 await users.grant_on(session, user, rows)
         audit.record(session,
@@ -1256,7 +1375,7 @@ async def sized_pool(
     if not against_the_fleet:
         return
 
-    people = await addresses.fleet_size(session, owner_id=node.owner_user_id)
+    people = await addresses.node_size(session, node.id)
     if pool_size < people:
         short = POOL_SIZE_BELOW_THE_FLEET.format(size=pool_size, people=people)
         raise ParamsRefused(
@@ -1343,6 +1462,7 @@ async def set_transport_enabled(
         )
 
     if node_transport.enabled == enabled:
+        await session.commit()
         return node_transport
 
     if enabled:
@@ -1485,6 +1605,10 @@ async def remove_transport(session: AsyncSession, *, node_transport_id: str) -> 
     node = await get_node(session, node_transport.node_id)
     transport_name = node_transport.transport_name
 
+    # Removing inventory leaves the last host configuration running. Retain
+    # every link's location in this transaction before its credentials cascade.
+    await remember_withdrawals(session, node_transport)
+
     # ``await`` because the cascade may have to LOAD the credentials it is about to
     # delete, and a lazy load on an async session only runs inside this call.
     await session.delete(node_transport)
@@ -1524,7 +1648,10 @@ async def set_node_state(
     # answered with a sentence on either instead of arriving at the database and coming
     # back as an opaque 500 — ``STATE_DETAIL_MAX_LENGTH`` is the column's own width, and
     # the two must not drift.
-    await lock_grant_population(session)
+    if state == NodeState.RETIRED:
+        await lock_topology(session)
+    else:
+        await lock_grant_population(session)
     if detail is not None and len(detail) > STATE_DETAIL_MAX_LENGTH:
         raise DomainError(STATE_DETAIL_TOO_LONG)
 
@@ -1589,6 +1716,15 @@ async def set_node_state(
             AuditAction.NODE_STATE_CHANGED,
             first_label=node.name,
             second_label=str(state),
+        )
+
+    if changed and state == NodeState.RETIRED:
+        # Remember the old hosts even when the retired one cannot be contacted.
+        await session.flush()
+        listeners = await _dedicated_listeners(session, node.id)
+        await access.withdraw_ineligible(
+            session, (NodeTransport.node_id == node.id)
+            | NodeTransport.id.in_([row.id for row in listeners])
         )
 
     if became_serving:

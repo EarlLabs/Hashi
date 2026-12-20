@@ -111,10 +111,12 @@ def test_pn_1_enable_notes_name_the_recipient_for_each_delivery_format() -> None
     names = ["vless-reality", "amneziawg"]
     public = console.enabling_notes(names)
     private = console.enabling_notes(names, private=True)
-    assert public[names[0]] == console.ENABLING_IN_EVERY_LINK
-    assert public[names[1]] == console.ENABLING_NOT_IN_THE_LINK
-    assert "the assigned active user's link" in private[names[0]]
-    assert "the assigned active user material" in private[names[1]]
+    for name in names:
+        assert "Public" in public[name] and "user access and link selection" in public[name]
+        assert "owner or additional users" in private[name] and "include this node" in private[name]
+    assert "Subscription link on refresh" in public[names[0]]
+    assert "config-file link" in public[names[1]]
+    assert "Subscription link on refresh" in private[names[0]]
     assert "config-file link" in private[names[1]]
 
 
@@ -129,8 +131,9 @@ async def test_pn_1_pn_3_panel_reports_only_eligible_transports(
     assert (await client.post(f"/api/nodes/{private}/apply")).status_code == 200
 
     enable = await client.get(f"/panel/nodes/{private}/transports")
-    assert "the assigned active user's link" in html.unescape(enable.text)
-    assert "Enabling grants the assigned active user material" in enable.text
+    assert "owner or additional users" in html.unescape(enable.text)
+    assert "Once serving · Subscription link on refresh" in enable.text
+    assert "Once serving · Share the separate config-file link" in enable.text
     assert "every active user" not in enable.text
     form = await client.get("/panel/users/new")
     assert "the serving nodes set to everyone" in form.text

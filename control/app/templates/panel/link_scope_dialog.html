@@ -1,0 +1,32 @@
+{% from "panel/access_dialog.html" import sheet, manage, link_name %}
+{% call sheet('Link limit reached' if at_limit else ('Edit link for ' if selected else 'Add link for ') ~ user.nickname ~ (' · ' ~ link_name(selected) if selected else '')) %}
+  {% if at_limit %}
+    <div class="dialog-body">User · {{ user.nickname }}</div>
+    <div>Limit · {{ user.effective_link_limit }}</div>
+    <div class="dialog-actions">{{ manage(user) }}</div>
+  {% else %}
+  <form method="post" hx-post="/panel/users/{{ user.id }}/links/{{ selected.id ~ '/access' if selected else 'new' }}"
+        hx-disabled-elt="find [type=submit]">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <fieldset class="options">
+      <legend>Nodes for this link</legend>
+      <label class="option"><input type="radio" name="scope" value="public" {% if inherit %}checked data-initial-focus{% endif %}>Use user access</label>
+      <small class="hint-form">{{ access_label }}</small>
+      <label class="option"><input type="radio" name="scope" value="pick" {% if not inherit %}checked data-initial-focus{% endif %}>Choose nodes</label>
+      <fieldset data-node-picks {% if inherit %}hidden disabled{% endif %}>
+        {% for node in eligible %}
+        <label class="option">
+          <input type="checkbox" name="node" value="{{ node.id }}" {% if node.id in picked %}checked{% endif %}>
+          <span class="dialog-body">{{ node.name }}</span> <small class="dialog-body">{{ 'private' if node.owner_user_id else 'public' }}</small>
+        </label>
+        {% else %}<small>No serving nodes</small>{% endfor %}
+      </fieldset>
+    </fieldset>
+    {% if error %}<div class="field-error" role="alert" tabindex="-1" data-access-error>{{ error }}</div>{% endif %}
+    <div class="dialog-actions">
+      {{ manage(user, 'cancel') }}
+      <button type="submit" class="btn btn-primary">{{ 'save link' if selected else 'create link' }}</button>
+    </div>
+  </form>
+  {% endif %}
+{% endcall %}

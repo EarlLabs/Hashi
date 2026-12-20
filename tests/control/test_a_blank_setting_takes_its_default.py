@@ -47,7 +47,7 @@ def test_a_blank_interval_is_the_default_and_not_a_boot_failure(environment) -> 
     assert settings.finding_remeasure_interval == defaults["finding_remeasure_interval"].default
     assert settings.node_settle_timeout == defaults["node_settle_timeout"].default
     assert settings.audit_retention_days == defaults["audit_retention_days"].default
-    assert settings.default_user_link_limit == 5
+    assert "default_user_link_limit" not in Settings.model_fields
 
 
 def test_a_value_that_is_set_is_the_value(environment) -> None:

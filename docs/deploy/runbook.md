@@ -1400,7 +1400,9 @@ apply the leaf afterwards, or the host goes on serving what it was last given. T
 to have done first: watched a user's traffic actually come out of the entry, and given
 everyone still on the old tunnel time to load the new link, because this is the press that
 takes their working route away. Removal is the irreversible one and there is no reason at
-all to reach for it on this path.
+all to reach for it on this path. The removal dialog describes its cost:
+
+> absent from future downloads and refreshes. The material minted for it is gone.
 
 **What this costs** is the C+L | E row of *Where the three roles go*: `HASHI_SECRET_KEY`
 never travels to Russia, and the control plane's own refresh URL is now outside it. The

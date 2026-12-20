@@ -58,6 +58,7 @@ from control.app.models import (
     TransportPurpose,
     User,
 )
+from control.app.services import access
 from edge.addressing import carriage_problem, host_of, pool
 from edge.node import Credential as EdgeCredential
 from edge.registry import PeerAddress, discover
@@ -462,6 +463,14 @@ def edge_credential(
     return EdgeCredential(subject=credential.subject, secrets=secrets)
 
 
+async def node_size(session: AsyncSession, node_id: str) -> int:
+    """Count eligible links before a new direct listener exists, including first apply."""
+    scope = access.node_scope(links=True, require_serving=False).subquery()
+    return await session.scalar(select(func.count()).select_from(scope).where(
+        scope.c.node_id == node_id
+    ))
+
+
 async def fleet_size(session: AsyncSession, *, extra: int = 0, owner_id: str | None = None) -> int:
     """How many active links every serving pool must hold, plus proposed additions.
 
@@ -497,21 +506,34 @@ async def shortfalls_among(
     is not allowed to have. ``serving_transports`` already filters the same way, so this
     is not a change to what ``shortfalls`` answers.
     """
-    public_size = await fleet_size(session, extra=extra)
-
+    pools = [row for row in rows if row.purpose == TransportPurpose.USERS
+             and spec_for(row.transport_name) is not None]
+    if not pools:
+        return []
+    scope = access.transport_scope(require_serving=False, include_disabled=True).subquery()
+    counts = dict((await session.execute(
+        select(scope.c.transport_id, func.count()).where(
+            scope.c.transport_id.in_([row.id for row in pools])
+        ).group_by(scope.c.transport_id)
+    )).all())
+    eligible = await access.effective_transport_ids(session, user_id) if user_id else None
     short: list[Shortfall] = []
-    for row in rows:
-        if row.purpose != TransportPurpose.USERS:
-            continue
-        if spec_for(row.transport_name) is None:
-            continue
+    for row in pools:
         node = await session.get(Node, row.node_id)
-        people = public_size
-        if node and node.owner_user_id:
-            people = await fleet_size(
-                session, owner_id=node.owner_user_id,
-                extra=extra if node.owner_user_id == user_id else 0,
-            )
+        people = counts.get(row.id, 0)
+        if extra:
+            if eligible is not None:
+                if row.id not in eligible:
+                    continue
+            elif node.owner_user_id is not None:
+                continue
+            elif row.dedicated:
+                from control.app.services import relay  # noqa: PLC0415
+
+                far = await relay.eligible_far_node(session, row)
+                if far is None or far.owner_user_id is not None:
+                    continue
+            people += extra
         size = row.pool_size or 1
         if size >= people:
             continue
@@ -595,3 +617,17 @@ def too_small(short: list[Shortfall]) -> str:
         f"pool: {listed}. Nothing has been changed — make the pool bigger on that "
         "transport first."
     )
+
+
+async def check_link(
+    session: AsyncSession, serving: list[NodeTransport], user_id: str, link_id: str,
+) -> None:
+    """Check a flushed link against only the pools its selection actually uses."""
+    if not any(spec_for(row.transport_name) for row in serving):
+        return
+    eligible = await access.effective_transport_ids(
+        session, user_id, link_id, require_serving=False
+    )
+    short = await shortfalls_among(session, [row for row in serving if row.id in eligible])
+    if short:
+        raise Conflict(too_small(short))

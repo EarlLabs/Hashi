@@ -1,22 +1,4 @@
-{#
-  The users table, on its own so a mutation can refresh it without a page load.
-
-  Swaps itself, exactly like panel/overview_body.html: one file is both the first
-  paint and every refresh, so there is no second rendering that could disagree with
-  this one about what a row says.
-
-  `serving` is how many node-transports are currently serving. It decides the "no node is serving yet"
-  warning — a link handed out with nothing serving resolves to an empty config, and
-  the user reports a broken client rather than a fleet with no nodes.
-#}
-{#
-  `hx-disinherit="hx-indicator"`: the skeleton belongs to THIS element's own refresh
-  and to nothing inside it. htmx inherits hx-indicator down the tree, so without
-  this every row button — "show link", "revoke" — took the whole table away and
-  replaced it with the loading skeleton while it fetched a dialog that changes
-  nothing about the list. Disinheriting leaves each button its own default
-  indicator, which is the button itself (see .btn.htmx-request in app.css).
-#}
+{% from "panel/table.html" import table, choices %}
 <div id="users-table" class="stack-6"
      hx-get="/panel/users/table" hx-trigger="users-changed from:body, nodes-changed from:body"
      hx-target="this" hx-swap="outerHTML" hx-indicator="this"
@@ -28,164 +10,68 @@
     <div class="skeleton-row"></div>
   </div>
 
-  <div class="loaded stack-6">
-    {% if users %}
+  <div class="loaded screen-enter">
+    <div class="bar"><h3 id="table-heading">Users · {{ users|length }}</h3></div>
+    <p class="hint-form">Presence and reported routes are unavailable. Manage a user to open or issue links.</p>
+    {% call table(['Name', 'Presence', 'Reported route', 'Node access', 'Links'],
+                  'No users yet. Use “add user” in the header.' if not users else '') %}
+      {% for user in users %}
+      <tr {% if not user.is_active %}class="row-inert"{% endif %}>
+        <td><span>{{ user.nickname }}</span></td>
+        <td class="text-muted">Unavailable</td>
+        <td class="text-muted">No report</td>
+        <td>
+          {% if user.is_active %}{{ user.access }}
+          {% else %}{{ access_withdrawn or '—' }}{% endif %}
+        </td>
+        <td>{{ user.active_links }} / {{ user.link_limit }}
+          <span class="subrow">{{ "default" if user.inherits_limit else "override" }}{% if user.active_links > user.link_limit %} · over limit{% endif %}</span>
+        </td>
+        <td>
+          {% if user.is_active %}
+          <button type="button" class="btn btn-secondary" title="manage links"
+                  hx-get="/panel/users/{{ user.id }}/links" hx-target="#dialog-slot" hx-swap="innerHTML">manage</button>
+          {% else %}<span class="tag tag-neutral">revoked</span>{% endif %}
+        </td>
+      </tr>
+      {% endfor %}
+    {% endcall %}
+    {% if withdrawal_doubt %}<div class="banner" role="status"><span class="banner-label">note</span>{{ withdrawal_doubt }}</div>{% endif %}
     {% if not serving %}
-    {#
-      A NOTICE, not a failure: nothing went wrong, there is simply nothing serving
-      yet. It says so in its own word and wears the quiet frame, because the failure
-      banner sits in the same column above it (panel/banner.html) and the two reading
-      alike is how an operator misses the one that matters.
-    #}
-    <div class="banner" role="status">
-      <span class="banner-label">note</span>
-      <span>
-        No node is serving yet, so every link below resolves to an empty
-        configuration. Put a node for everyone into service and the same links start working —
-        nobody re-imports anything.
-      </span>
-    </div>
+    <p class="hint-form" role="status"><span class="banner-label">note</span> No node is serving yet. Links resolve to an empty configuration.</p>
     {% endif %}
-    {#
-      WHAT ADDING A USER DID NOT DO — M26's first acceptance walk, and since M32 the
-      block every screen shares (panel/not_pushed.html), with a button that applies the
-      node it names. A SEPARATE block from the withdrawal note below rather than a clause
-      added to it: that one is about access taken away and not confirmed gone, which is
-      the opposite direction.
-    #}
-    {% include "panel/not_pushed.html" %}
-    {% if withdrawal_doubt %}
-    {#
-      What a withdrawal on this screen cannot promise — M23, round 2. The walk revoked
-      somebody, the push to one node failed, the alert said so correctly and then went
-      away with the next click — and the row it left behind read "revoked / no access"
-      about a person whose tunnel was carrying traffic at that moment.
-
-      A NOTICE and not a failure banner, in the same frame as the one above it: nothing
-      has gone wrong here, and the request that did go wrong already had its own banner.
-      This is a standing fact about the fleet, which is why it is composed once in
-      services/console.py from the Nodes screen's own readings rather than per row — the
-      credential rows that would say WHICH nodes a revoked person was on are exactly what
-      a revocation deletes.
-    #}
-    <div class="banner" role="status">
-      <span class="banner-label">note</span>
-      <span>{{ withdrawal_doubt }}</span>
-    </div>
-    {% endif %}
-    <div class="table-scroll">
-      <table class="table">
-        <thead>
-          <tr>
-            <th>nickname</th>
-            <th>status</th>
-            <th>added</th>
-            <th>links</th>
-            {# THE UNIT IS THE NODE-TRANSPORT and the header says so since M23's eighth
-               round, which read `2 / 2` here with ONE node in service. The cell counts
-               what a user's link carries an entry for — one per protocol per node —
-               so a person missing the second protocol on the only node in the fleet is
-               a fault this column can still show. See services/console.py. #}
-            <th>transports served</th>
-            <th class="right">actions</th>
-          </tr>
-        </thead>
-        <tbody>
-          {% for user in users %}
-          <tr {% if not user.is_active %}class="row-inert"{% endif %}>
-            {# `.wraps`: a nickname is the operator's own text and may be one
-               unbroken 64-character run, so this is the cell that gives way. No
-               other cell in the row may break a word — see .table td.wraps. #}
-            <td class="wraps">{{ user.nickname }}</td>
-            <td>
-              <span class="tag {{ 'tag-accent' if user.is_active else 'tag-neutral' }}">
-                {{ "active" if user.is_active else "revoked" }}
-              </span>
-            </td>
-            <td class="text-muted nowrap">{{ user.added.strftime("%d %b %Y") }}</td>
-            <td class="mono nowrap">{{ user.active_links }} / {{ user.link_limit }}</td>
-            {#
-              Coverage, not activity: how many of the serving node-transports this
-              person holds a credential on. It is a fact about OUR configuration —
-              it does not move when they connect and it does not move when they
-              don't — which is why it survives decision 6 while "last seen" does not.
-              A row reading 2 / 3 is a fault in the fleet, not a habit of a person.
-            #}
-            <td class="mono nowrap">
-              {% if user.is_active %}
-                {{ user.transports_served }} / {{ user.transports_serving }}
-              {% else %}—{% endif %}
-            </td>
-            <td class="right">
-              {% if user.is_active %}
-              <span class="row-actions">
+    {% if users %}
+    <details>
+      <summary>Details{% if not_pushed %} · {{ not_pushed.short }}{% endif %}</summary>
+      {% include "panel/not_pushed.html" %}
+      <div class="table-scroll">
+        <table class="table">
+          <thead><tr>
+            <th>nickname</th><th>status</th><th>added</th><th>links</th>
+            <th>transports served</th><th class="right">actions</th>
+          </tr></thead>
+          <tbody>
+            {% for user in users %}
+            <tr>
+              <td class="wraps">{{ user.nickname }}</td>
+              <td>{{ "active" if user.is_active else "revoked" }}</td>
+              <td class="text-muted nowrap">{{ user.added.strftime("%d %b %Y") }}</td>
+              <td class="mono nowrap">{{ user.active_links }} / {{ user.link_limit }}</td>
+              <td class="mono nowrap">{% if user.is_active %}{{ user.transports_served }} / {{ user.transports_serving }}{% else %}—{% endif %}</td>
+              <td class="right">
+                {% if user.is_active %}
                 <button class="btn btn-secondary" type="button"
-                        hx-get="/panel/users/{{ user.id }}/links"
-                        hx-target="#dialog-slot" hx-swap="innerHTML">manage links</button>
+                        hx-get="/panel/users/{{ user.id }}/subscription" hx-target="#dialog-slot" hx-swap="innerHTML">show link</button>
                 <button class="btn btn-secondary" type="button"
-                        hx-get="/panel/users/{{ user.id }}/subscription"
-                        hx-target="#dialog-slot" hx-swap="innerHTML">show link</button>
-                {#
-                  UI-PATTERNS §3: a destructive action is not coloured red and it
-                  confirms in a dialog. There is no "restore" beside it, unlike the
-                  prototype's toggle — revoking destroys the key material, so it is
-                  one way, and design/README.md says to replace the toggle with a
-                  confirm dialog and a disabled row state. This is that.
-                #}
-                <button class="btn btn-secondary" type="button"
-                        hx-get="/panel/users/{{ user.id }}/revoke"
-                        hx-target="#dialog-slot" hx-swap="innerHTML">revoke</button>
-              </span>
-              {% else %}
-              {#
-                What the OPERATOR did, not a claim about what the person can reach —
-                M23, round 2. It read "no access", which is a statement about a host this
-                panel may not have been able to update: the walk measured it printed over
-                a tunnel that was carrying.
-
-                AND NOTHING AT ALL while that cannot be confirmed — round 3, where the
-                walk read the replacement sentence on the row of somebody downloading a
-                megabyte through the real leaf, directly under the note saying the
-                withdrawal was not confirmed. The cell was the sentence contradicting the
-                note. `access_withdrawn` is `None` exactly while the note is up
-                (services/console.py's `withdrawn_cell`, composed from the same reading),
-                and what stands in for it is the em dash this table already uses for "no
-                answer to give here" — the transports-served cell one column over.
-
-                Not a per-row hedge, deliberately: a sentence about THIS person would have
-                to name the nodes they were on, and a revocation deletes exactly the rows
-                that would say. The doubt is stated once, above the table.
-              #}
-              {% if access_withdrawn %}
-              <span class="text-muted">{{ access_withdrawn }}</span>
-              {% else %}
-              <span class="text-muted">—</span>
-              {% endif %}
-              {% endif %}
-            </td>
-          </tr>
-          {% endfor %}
-        </tbody>
-      </table>
-    </div>
-    {% else %}
-    {#
-      The empty state a first-time operator meets. It names the next action and the
-      order that actually works, rather than reporting that a table is empty.
-    #}
-    <div class="empty">
-      <div class="empty-title">No users yet</div>
-      <p class="empty-body text-muted">
-        {% if serving %}
-        Use "add user" in the header. You give them a nickname; they get a first link covering the serving nodes available to them. Use "manage links" to add
-        separate links for their devices or change their limit.
-        {% else %}
-        Nothing is serving yet, so a link issued now would resolve to an empty
-        configuration. Add a node and put it into service first — then "add user" in
-        the header issues a link that works immediately.
-        {% endif %}
-      </p>
-    </div>
+                        hx-get="/panel/users/{{ user.id }}/revoke" hx-target="#dialog-slot" hx-swap="innerHTML">revoke</button>
+                {% endif %}
+              </td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </details>
     {% endif %}
   </div>
 </div>

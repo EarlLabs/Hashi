@@ -22,9 +22,11 @@ suite that silently passes without a database is a suite that proves nothing.
 
 import dataclasses
 import datetime
+import html
 import inspect
 import os
 import pathlib
+import re
 import socket
 from collections.abc import Iterator
 from typing import NamedTuple
@@ -124,6 +126,8 @@ async def clean_database() -> None:
         # next run fail on a stale constraint instead of on its own behaviour.
         await connection.run_sync(Base.metadata.drop_all)
         await connection.run_sync(Base.metadata.create_all)
+        await connection.execute(Base.metadata.tables["link_defaults"].insert(),
+                                 {"id": 1, "link_limit": 15})
     await engine.dispose()
 
 
@@ -815,3 +819,91 @@ async def a_user_no_node_was_told_about(session, nickname: str) -> str:
 
     user = await users.create_user(session, nickname=nickname)
     return user.id
+
+
+def a_hop_transport() -> str:
+    """Whichever installed transport may carry a hop. Never a literal.
+
+    The suite discovers it the same way the panel does, so this file does not become
+    the place a protocol name is written down — and a fleet whose hop transport is
+    replaced does not need this file edited.
+    """
+    installed = transports_service.hop_transports()
+    assert installed, "this image ships nothing that can carry a hop"
+    return installed[0]
+
+
+def hop_side(address: str, peer: str, port: int = 51820) -> dict:
+    """One end's operator-supplied parameters, as the API takes them.
+
+    The same block ``tests/e2e/control/test_a_hop_never_reaches_a_user.py`` uses.
+    RFC 5737 documentation addresses are not private, so the tunnel addresses are
+    RFC 1918 — the transport's own model refuses a public range, for the reason it
+    states there.
+    """
+    return {
+        "port": port,
+        "tunnel_address": address,
+        "peer_tunnel_address": peer,
+        "mtu": 1280,
+        "junk_packet_count": 4,
+        "junk_packet_min_size": 40,
+        "junk_packet_max_size": 80,
+        "init_packet_magic_header": 1020327352,
+        "response_packet_magic_header": 2060487442,
+        "underload_packet_magic_header": 3679305607,
+        "transport_packet_magic_header": 1436947798,
+    }
+
+
+async def two_nodes(client) -> tuple[str, str]:
+    """An entry and a leaf. Named so they cannot collide with ``a_serving_node``'s,
+    which the decision-9 sweep creates in the same database."""
+    ids = []
+    for name, address, label in (
+        ("entry-1", "192.0.2.20", "Entryland"),
+        ("exit-1", "192.0.2.10", "Exitland"),
+    ):
+        created = await client.post(
+            "/api/nodes",
+            json={"name": name, "address": address, "location_label": label},
+        )
+        assert created.status_code == 201, created.text
+        ids.append(created.json()["id"])
+    return ids[0], ids[1]
+
+
+async def a_hop(client) -> str:
+    """One established hop. Returns the ENTRY end's id, which is what addresses it."""
+    entry_id, leaf_id = await two_nodes(client)
+    created = await client.post(
+        "/api/hops",
+        json={
+            "entry_node_id": entry_id,
+            "leaf_node_id": leaf_id,
+            "transport_name": a_hop_transport(),
+            "entry_params": hop_side("10.44.0.1/24", "10.44.0.2/24"),
+            "leaf_params": hop_side("10.44.0.2/24", "10.44.0.1/24"),
+        },
+    )
+    assert created.status_code == 201, created.text
+    return created.json()["entry"]["id"]
+
+
+async def ssh_key_review(client, node_id):
+    """Submit the review issued for this node's current SSH destination."""
+    response = await client.get(f"/panel/nodes/{node_id}/ssh-key")
+    assert response.status_code == 200
+    return re.search(r'name="review" value="([^"]+)"', response.text)[1]
+
+
+async def confirm_panel_hop(client, form):
+    """Submit the same settings a second time with the panel's review ticket."""
+    headers = {"HX-Request": "true"}
+    review = await client.post("/panel/hops", data=form, headers=headers)
+    assert review.status_code == 200 and "Review hop" in review.text, review.text
+    confirmed = {html.unescape(key): html.unescape(value) for key, value in re.findall(
+        r'<input type="hidden" name="([^"]+)" value="([^"]*)"', review.text
+    )}
+    assert confirmed["confirmation"]
+    return await client.post("/panel/hops", data=confirmed, headers=headers)

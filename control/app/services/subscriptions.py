@@ -35,7 +35,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
 from control.app.models import Credential, Node, NodeTransport, Subscription, TransportPurpose, User
-from control.app.services import addresses, keymaterial, nodes, relay
+from control.app.services import access, addresses, keymaterial, nodes, relay
 from edge.egress import EgressNotRenderable
 from edge.node import Credential as EdgeCredential
 from edge.node import NodeView
@@ -159,27 +159,19 @@ def compose_label(entry: ClientEntry) -> str:
     return entry.display_label or entry.country_label
 
 
-async def _rows_rendered_over(
-    session: AsyncSession, over: Sequence[NodeTransport] | None
-) -> set[str]:
-    """Which node-transport ids the three renderers below build a user's material from.
-
-    Defaults to every row the fleet is currently serving, which is the answer the
-    delivery route wants and the only answer this module had until M27.2: a node that
-    is draft, degraded or retired must never appear in anybody's configuration.
-
-    ``over`` REPLACES that filter rather than narrowing it, and a caller passing rows is
-    asserting they are ones a user may be routed onto — it is not checked here, because
-    the rows are objects the caller already holds and re-deriving the state filter from
-    them would be a second copy of ``nodes.serving_transports``. The one caller is
-    ``services/delivery.py``, which passes the rows an apply is pushing to one node: the
-    material placed on a host has to be what that host was just configured to serve,
-    and a node going into service is not in ``serving_transports`` until the apply that
-    is placing the material commits.
-    """
+async def _renderable_credentials(
+    session: AsyncSession, user: User, subscription_id: str | None,
+    over: Sequence[NodeTransport] | None,
+) -> list[Credential]:
+    """A host apply may prepare its own draft rows. Scope always applies."""
+    link_id = await _selected_link(session, user, subscription_id)
+    query = select(Credential).where(
+        Credential.user_id == user.id, Credential.subscription_id == link_id,
+        access.credential_allowed(require_serving=over is None),
+    )
     if over is not None:
-        return {node_transport.id for node_transport in over}
-    return {node_transport.id for node_transport in await nodes.serving_transports(session)}
+        query = query.where(Credential.node_transport_id.in_([row.id for row in over]))
+    return list((await session.scalars(query)).unique())
 
 
 async def _selected_link(
@@ -195,18 +187,12 @@ async def _selected_link(
     )
 
 
-async def _subscriber_view(
-    session: AsyncSession, row: NodeTransport, user: User,
-) -> NodeView | None:
-    # A link issuer can retain these nodes across a concurrent ownership commit.
-    await session.refresh(row.node, ["owner_user_id"])
+async def _subscriber_view(session: AsyncSession, row: NodeTransport) -> NodeView | None:
     view = nodes.node_view(row.node)
-    if row.node.owner_user_id not in (None, user.id):
-        return None
     if not row.dedicated and row.bound_hop_id is None:
         return view
     far = await relay.eligible_far_node(session, row, require_serving=True)
-    if far is None or far.owner_user_id not in (None, user.id):
+    if far is None:
         return None
     return dataclasses.replace(
         view, display_name=f"{far.name} via {row.node.name}", location_label=far.location_label,
@@ -248,24 +234,12 @@ async def entries_for(
     gone) and — where ``over`` is left at its default, which is every caller a user's
     own fetch reaches — a user on a draft or degraded node yields nothing for it,
     because the node-transport is not serving. A caller that passes ``over`` gets the
-    entries for those rows and no state filter at all; see ``_rows_rendered_over``.
+    eligible entries on those rows, including a host being put into service.
     """
-    serving = await _rows_rendered_over(session, over)
-
-    result = await session.execute(
-        select(Credential).where(
-            Credential.user_id == user.id,
-            Credential.subscription_id == await _selected_link(session, user, subscription_id),
-        )
-    )
-
     rendered: list[ClientEntry] = []
-    for credential in result.scalars().unique():
-        if credential.node_transport_id not in serving:
-            continue
-
+    for credential in await _renderable_credentials(session, user, subscription_id, over):
         node_transport = credential.node_transport
-        view = await _subscriber_view(session, node_transport, user)
+        view = await _subscriber_view(session, node_transport)
         if view is None:
             continue
         transport = profile(node_transport.transport_name)
@@ -323,22 +297,10 @@ async def config_files_for(
     only route a user touches, and a refusal anywhere in it is a 500 that takes away
     every node they have, not just the one it was about.
     """
-    serving = await _rows_rendered_over(session, over)
-
-    result = await session.execute(
-        select(Credential).where(
-            Credential.user_id == user.id,
-            Credential.subscription_id == await _selected_link(session, user, subscription_id),
-        )
-    )
-
     produced: list[ClientConfig] = []
-    for credential in result.scalars().unique():
-        if credential.node_transport_id not in serving:
-            continue
-
+    for credential in await _renderable_credentials(session, user, subscription_id, over):
         node_transport = credential.node_transport
-        view = await _subscriber_view(session, node_transport, user)
+        view = await _subscriber_view(session, node_transport)
         if view is None:
             continue
         transport = profile(node_transport.transport_name)
