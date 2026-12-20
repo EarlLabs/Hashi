@@ -32,8 +32,9 @@ from urllib.parse import quote
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import aliased
 
-from control.app.models import Credential, NodeTransport, Subscription, User
+from control.app.models import Credential, Node, NodeTransport, Subscription, TransportPurpose, User
 from control.app.services import addresses, keymaterial, nodes, relay
 from edge.egress import EgressNotRenderable
 from edge.node import Credential as EdgeCredential
@@ -212,6 +213,31 @@ async def _subscriber_view(
     )
 
 
+async def _route_fields(session: AsyncSession, row: NodeTransport) -> str:
+    """Describe the configured exit, including a shared hop that is temporarily down."""
+    far_end = aliased(NodeTransport)
+    query = (
+        select(Node.name).select_from(NodeTransport)
+        .outerjoin(far_end, far_end.id == NodeTransport.peer_node_transport_id)
+        .outerjoin(Node, Node.id == far_end.node_id)
+        .where(NodeTransport.node_id == row.node_id,
+               NodeTransport.purpose == TransportPurpose.RELAY_ENTRY)
+    )
+    if row.dedicated:
+        query = query.where(NodeTransport.id == row.bound_hop_id)
+    else:
+        query = query.where(NodeTransport.dedicated.is_(False))
+    exits = (await session.scalars(query.limit(2))).all()
+    if len(exits) > 1 or (exits and exits[0] is None):
+        return ""
+    far = exits[0] if exits else None
+    parts = (far or row.node.name, row.transport_name, row.node.name if far else "")
+    return "&".join(
+        f"hashi_{key}={quote(part, safe='')}"
+        for key, part in zip(("node", "transport", "via"), parts, strict=True)
+    )
+
+
 async def entries_for(
     session: AsyncSession, user: User, *, over: Sequence[NodeTransport] | None = None,
     subscription_id: str | None = None
@@ -252,13 +278,16 @@ async def entries_for(
             # their whole access broken by a node they were merely also given.
             continue
 
-        rendered.append(
-            transport.profile.render_client(
-                view,
-                nodes.render_params(node_transport),
-                EdgeCredential(subject=credential.subject),
-            )
+        entry = transport.profile.render_client(
+            view,
+            nodes.render_params(node_transport),
+            EdgeCredential(subject=credential.subject),
         )
+        fields = await _route_fields(session, node_transport)
+        if fields:
+            separator = "&" if "?" in entry.entry else "?"
+            entry = dataclasses.replace(entry, entry=f"{entry.entry}{separator}{fields}")
+        rendered.append(entry)
 
     # Sorted by the label a user actually reads, so the list in their client does
     # not reorder itself between refreshes — a reordering list looks like nodes

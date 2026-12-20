@@ -17,8 +17,10 @@ HOW:  the pure half (what the dialog asks) needs no database. The rest is the zo
 """
 
 import base64
+from html import escape
 from urllib.parse import parse_qs, urlsplit
 
+import pytest
 from sqlalchemy import select, text
 
 from control.app.models import NodeState, NodeTransport
@@ -79,10 +81,10 @@ def test_the_dialog_reads_server_names_as_a_list() -> None:
 # --- the dialog's submission reaches every link (database) -------------------
 
 
-async def a_node(client) -> str:
+async def a_node(client, name="entry-xe") -> str:
     created = await client.post(
         "/api/nodes",
-        json={"name": "entry-xe", "address": "192.0.2.45", "location_label": "Testland"},
+        json={"name": name, "address": "192.0.2.45", "location_label": "Testland"},
     )
     assert created.status_code == 201, created.text
     return created.json()["id"]
@@ -96,14 +98,14 @@ async def a_users_link(client, nickname: str) -> str:
     return issued.json()["url"].rsplit("/", 1)[-1]
 
 
-async def enable_from_the_dialog(client, node_id: str) -> None:
+async def enable_from_the_dialog(client, node_id: str, name: str = "entry-xe") -> None:
     submitted = await client.post(
         f"/panel/nodes/{node_id}/transports",
         data={"transport_name": NAME, **{f"{NAME}-{k}": v for k, v in TYPED.items()}},
         headers=HTMX,
     )
     assert submitted.status_code == 200, submitted.text
-    assert "enabled on entry-xe" in submitted.text, submitted.text
+    assert f"enabled on {escape(name)}" in submitted.text, submitted.text
 
 
 async def test_the_dialog_places_it_and_mints_its_material(client, session) -> None:
@@ -136,15 +138,16 @@ async def test_the_dialog_places_it_and_mints_its_material(client, session) -> N
     assert "xhttp_path_secret" not in raw
 
 
-async def test_every_users_link_carries_the_route(client, session) -> None:
-    """A user from before the enable and one from after both get one XHTTP entry.
+@pytest.mark.parametrize("name", ["entry-xe", "entry & /?#"], ids=["original", "PN-13 escaped"])
+async def test_every_users_link_carries_the_route(client, session, name) -> None:
+    """PN-13: earlier and later users retain their XHTTP parameters and direct route label.
 
     Same URL as before the enable — nothing re-issued — which is the owner's scenario:
     enable on the entry, apply, and every link already has the route.
     """
     before = await a_users_link(client, "before-xe")
-    node_id = await a_node(client)
-    await enable_from_the_dialog(client, node_id)
+    node_id = await a_node(client, name)
+    await enable_from_the_dialog(client, node_id, name)
     from control.app.services import nodes
 
     await nodes.set_node_state(session, node_id=node_id, state=NodeState.ACTIVE)
@@ -160,6 +163,10 @@ async def test_every_users_link_carries_the_route(client, session) -> None:
         assert entry.startswith("vless://")
         assert "@192.0.2.45:443?" in entry, entry
         query = query_of(entry)
+        fields = parse_qs(urlsplit(entry).query, keep_blank_values=True)
+        assert fields["hashi_node"] == [name]
+        assert fields["hashi_via"] == [""]
+        assert fields["hashi_transport"] == [NAME]
         assert query["type"] == "xhttp"
         assert query["security"] == "reality"
         assert query["sni"] == "sub.example.com"

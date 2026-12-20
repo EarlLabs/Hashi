@@ -350,11 +350,12 @@ def test_a_user_facing_row_on_a_node_with_a_hop_exits_through_it() -> None:
     (USER_TRANSPORT, None), ("vless-xhttp", None),
     (USER_TRANSPORT, "entry"), (USER_TRANSPORT, "leaf"),
 ])
+@pytest.mark.parametrize("_rule", [None], ids=["PN-13"])
 async def test_pn_5_pn_6_pn_7_pn_8_owner_route_survives_reload(
     client, session, settings, reality_params, hop_params, accepting_nodes, transport, monkeypatch,
-    survivor
+    survivor, _rule
 ):
-    """PN-5, PN-6, PN-7, PN-8: dedicated grants and source isolation survive reload."""
+    """PN-13, PN-5, PN-6, PN-7, PN-8: dedicated grants and source isolation survive reload."""
     from unittest.mock import AsyncMock
 
     from sqlalchemy import delete, select
@@ -411,6 +412,14 @@ async def test_pn_5_pn_6_pn_7_pn_8_owner_route_survives_reload(
         entries = await subscriptions.entries_for(session, await users.get_user(session, person))
         assert len(entries) == expected
         assert any("via" in route.display_label for route in entries) == (person == owner)
+        from urllib.parse import parse_qs, urlsplit
+
+        fields = [parse_qs(urlsplit(route.entry).query) for route in entries]
+        assert {f["hashi_node"][0] for f in fields} == (
+            {"leaf-nl", "private"} if person == owner else {"leaf-nl"}
+        )
+        assert all(f["hashi_via"] == ["entry-ru"] and f["hashi_transport"] == [transport]
+                   for f in fields)
     shared = next(end for end in await relay.hop_ends(session, entry_id) if not end.dedicated)
     shared.enabled = False
     await session.flush()
