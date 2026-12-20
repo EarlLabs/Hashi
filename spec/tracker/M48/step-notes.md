@@ -21,3 +21,9 @@ AI Kit used Codex CLI model `gpt-6.2-astra` for the implementer and five indepen
 The existing M45 listener can forward the device handshake. Keep the public socket on Xray and point it at the private Caddy binding. The panel overlay adds no published ports. The [smoke](../../../tests/infra/panel-policy-smoke.sh) accepts `--shared` to exercise the production XHTTP renderer with a synthetic upstream. Each refused identity must produce a fatal certificate alert from the peer with no new upstream request. A generic reset is insufficient.
 
 AI Kit used Codex CLI model `gpt-6.2-astra` for the implementer and two review rounds. Round 2 returned CLEAN. No agents remain running for this step. Linux passed 831 infra tests. The isolated lifecycle smoke passed directly on stock Caddy 2.8.4 and through Xray 26.11.9. M48.5 covers the full app and Compose integration.
+
+## M48.4 — 2026-12-20
+
+The [device guide](../../../docs/deploy/device-certificates.md) covers opt-in activation, installation, private transfer, login, revocation, recovery, rollback and the owner field checks. Check revocation with a new connection. An existing TLS connection can finish.
+
+AI Kit used Codex CLI model `gpt-6.2-astra` for the implementer and one independent review round. The reviewer returned CLEAN. No agents remain running for this step. The guide's shell examples passed syntax checks. Linux verification passed 1,565 control, 1,312 edge, 831 infra and 275 end-to-end cases. Five static and ten MinIO cases skipped. The physical-device instructions have not been tested on the owner's Mac and iPhone.

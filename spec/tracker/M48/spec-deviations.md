@@ -13,3 +13,7 @@ No additional deviations. The public panel stays disabled until explicit activat
 ## M48.3
 
 No deviations. The existing handoff preserves client authentication. The tests exercise it with an internal server issuer.
+
+## M48.4
+
+No deviations. The owner guide explicitly separates the live field check.
