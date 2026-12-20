@@ -23,7 +23,7 @@ the owner's approval to start them in sequence.
 
 1. **M45** — XHTTP as the entry's one way in, on 443.
 2. **M43** — node health watch with Telegram alerts. Stand acceptance passed on 2026-12-20.
-3. **M44** — private nodes and the owner's client scripts (started on `feat/private-nodes`).
+3. **M44** — private nodes and the owner's client scripts. Stand acceptance passed on 2026-12-20.
 4. **M48** — the panel on the open internet behind mTLS.
 5. **M49** — the panel redesign: the fleet as a map.
 6. **M47** — the entry's hop over TCP instead of AmneziaWG.
@@ -227,7 +227,6 @@ One file per milestone since 2026-12-13: open ones in `milestones/`, closed and 
 - → M47 — The entry leaves the country over TCP, not AmneziaWG · [M47](milestones/M47.md)
 - → M46 — The link limit is set in the panel, for everyone or for one user, and applies at once · [M46](milestones/M46.md)
 - → M45 — XHTTP becomes the Russian entry's one way in, on 443 · [M45](milestones/M45.md)
-- → M44 — A node for one user, reachable directly and through the entry · [M44](milestones/M44.md)
 - → M35 — Russian destinations bypass the tunnel on the user's device, by rules the subscription delivers · [M35](milestones/M35.md)
 
 ## Done
@@ -256,6 +255,7 @@ One file per milestone since 2026-12-13: open ones in `milestones/`, closed and 
 - ✅ M26 — "Everything is deployed by one script" is not what ships · [M26](milestones/done/M26.md)
 - ✅ M29 — One word for the person who uses this, and the product already picked a different one than the code did · [M29](milestones/done/M29.md)
 - ✅ M28 — The control plane must be restorable on a machine it has never run on · [M28](milestones/done/M28.md)
+- ✅ M44 — A node for one user, reachable directly and through the entry · verified 2026-12-20 · [M44](milestones/done/M44.md)
 - ✅ M43 — The owner hears about a dead node from Telegram, not from a user · verified 2026-12-20 · [M43](milestones/done/M43.md)
 - ✅ M42 — Approved Telegram users manage their own links · [M42](milestones/done/M42.md)
 - ✅ M41 — A user owns multiple links with configurable limits · [M41](milestones/done/M41.md)
