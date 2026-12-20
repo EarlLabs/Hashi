@@ -30,9 +30,10 @@
         {% if error %}<div class="field-error" id="node-owner-error" role="alert">{{ error }}</div>{% endif %}
       </div>
       <div class="dialog-body">
-        Changing it changes the links at once and the host at the next apply of
-        {{ node.name }}. Give a new node its user before the first apply and nobody else
-        ever holds it.
+        This selection controls who receives the direct route and any dedicated entry route.
+        {% if apply_hosts %}
+        Apply {{ apply_hosts|join(" and ") }} to update credentials on the hosts.
+        {% endif %}
       </div>
       <div class="dialog-actions">
         <button class="btn btn-secondary" type="button" data-close-dialog>cancel</button>

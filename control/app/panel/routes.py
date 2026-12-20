@@ -1344,8 +1344,10 @@ async def _hop_form(
     them one of their boxes is wrong is the shape of a form nobody trusts.
     """
     installed = transports.hop_transports()
+    fleet = await nodes.list_nodes(session)
     return {
-        "nodes": await nodes.list_nodes(session),
+        "nodes": fleet,
+        "listener_templates": console.listener_templates(fleet),
         "transports": installed,
         "tuning": {
             name: _in_the_pages_words(transports.hop_tuning(name)) for name in installed
@@ -1429,6 +1431,11 @@ async def establish_hop(
             if parameter.required and not typed.get(field):
                 errors[field] = NO_DEFAULT
 
+    port = typed.get("listener_port", "")
+    if port and (not port.isascii() or not port.isdecimal() or len(port) > 5
+                 or not 1 <= int(port) <= 65535):
+        return await _refuse_hop(request, session, values=typed,
+                                 failure="Choose a listener port between 1 and 65535.")
     if errors:
         return await _refuse_hop(request, session, values=typed, errors=errors)
 
@@ -1447,6 +1454,9 @@ async def establish_hop(
             entry_node_id=typed.get("entry_node_id", ""),
             leaf_node_id=typed.get("leaf_node_id", ""),
             transport_name=transport_name,
+            dedicated=typed.get("dedicated") == "yes",
+            template_id=typed.get("template_id") or None,
+            listener_port=int(port) if port else None,
             entry_params=supplied("entry"),
             leaf_params=supplied("leaf"),
         )
@@ -1573,7 +1583,7 @@ async def tear_down_hop(
         return _mutation(request, banner=wording.for_the_page(exc.message))
     return _mutation(
         request,
-        toast=console.tear_down_summary(affected),
+        toast=console.tear_down_summary(await console.applicable_hosts(session, affected)),
         events="hops-changed, nodes-changed",
     )
 
@@ -3525,12 +3535,13 @@ async def routing_lookup(
 
 
 async def _owner_dialog_context(session, node, *, error: str | None) -> dict:
-    people = await users.list_users(session)
+    people = await console.owner_choices(session)
     return {
+        "apply_hosts": await console.owner_apply_hosts(session, node.id),
         "node": node,
-        "users": [user for user in people if user.is_active],
+        "users": [user for user in people if user.revoked_at is None],
         "revoked_owner": next(
-            (u for u in people if u.id == node.owner_user_id and not u.is_active), None
+            (u for u in people if u.id == node.owner_user_id and u.revoked_at is not None), None
         ),
         "error": error,
     }
@@ -3541,7 +3552,7 @@ async def node_owner_dialog(
     node_id: str, request: Request, session: AsyncSession = Depends(session_dependency)
 ):
     """Who receives a node: everyone, or one user."""
-    node = await nodes.get_node(session, node_id)
+    node = await console.owner_dialog_node(session, node_id)
     return TEMPLATES.TemplateResponse(
         request,
         "panel/node_owner_dialog.html",
@@ -3566,7 +3577,7 @@ async def set_node_owner(
     except DomainError as exc:
         # The service may have deleted and granted before refusing; none of it stands.
         await session.rollback()
-        node = await nodes.get_node(session, node_id)
+        node = await console.owner_dialog_node(session, node_id)
         return TEMPLATES.TemplateResponse(
             request,
             "panel/node_owner_dialog.html",
@@ -3575,10 +3586,11 @@ async def set_node_owner(
             ),
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
         )
+    hosts = await console.owner_apply_hosts(session, node_id)
     return _mutation(
         request,
         toast=f"{node.name} is now {'private' if node.owner_user_id else 'for everyone'}"
-        " — apply it to carry the change to the host",
+        + (f" — apply {' and '.join(hosts)} to update credentials" if hosts else ""),
         keeping=node.name,
         events="nodes-changed",
     )

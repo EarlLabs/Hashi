@@ -83,6 +83,7 @@ class AuditAction(enum.StrEnum):
     NODE_SSH_KEY_SET = "node-ssh-key-set"
     # A node given to one user or back to everyone. Labels: the node name, then the
     # user's nickname or the word "everyone".
+    NODE_ASSIGNED_TO_USER = "node-assigned-to-user"
     NODE_OWNER_SET = "node-owner-set"
     # M36. The node record pointed at the host that replaced its old one: SSH host,
     # account and port, optionally its address, and the host-key pin replaced. Recorded

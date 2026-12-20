@@ -484,6 +484,8 @@ async def set_owner(session: AsyncSession, *, node_id: str, owner_user_id: str |
     Saving the current selection retries unfinished delivery without recording another change.
     """
     # Deferred for the cycle ``apply`` names: ``users`` imports this module.
+    from sqlalchemy.orm import raiseload  # noqa: PLC0415
+
     from control.app.models import Credential, User  # noqa: PLC0415
     from control.app.services import apply, users  # noqa: PLC0415
 
@@ -500,7 +502,8 @@ async def set_owner(session: AsyncSession, *, node_id: str, owner_user_id: str |
         if owner_user_id is not None:
             await _require_public_entry(session, node_id)
             owner = await session.scalar(
-                select(User).where(User.id == owner_user_id).with_for_update(of=User)
+                select(User).options(raiseload("*"))
+                .where(User.id == owner_user_id).with_for_update(of=User)
                 .execution_options(populate_existing=True)
             )
             if owner is None or not owner.is_active:
@@ -513,7 +516,8 @@ async def set_owner(session: AsyncSession, *, node_id: str, owner_user_id: str |
             leaf_end = await session.scalar(
                 select(NodeTransport.id)
                 .where(NodeTransport.node_id == node.id)
-                .where(NodeTransport.purpose == TransportPurpose.RELAY_LEAF)
+                .where(NodeTransport.purpose == TransportPurpose.RELAY_LEAF,
+                       NodeTransport.dedicated.is_(False))
                 .limit(1)
             )
             if leaf_end is not None:
@@ -574,7 +578,7 @@ async def set_owner(session: AsyncSession, *, node_id: str, owner_user_id: str |
     node.owner_delivery_pending = pending
     audit.record(
         session,
-        AuditAction.NODE_OWNER_SET,
+        AuditAction.NODE_ASSIGNED_TO_USER if owner else AuditAction.NODE_OWNER_SET,
         first_label=node.name,
         second_label=owner.nickname if owner is not None else "everyone",
     )
@@ -610,6 +614,8 @@ async def _set_bound_owner(
     session: AsyncSession, node: Node, owner_id: str | None,
 ) -> Node:
     """Reconcile both paths together. Checkpoint each SSH pin before touching snapshots."""
+    from sqlalchemy.orm import raiseload  # noqa: PLC0415
+
     from control.app.models import Credential, User  # noqa: PLC0415
     from control.app.services import apply, users  # noqa: PLC0415
 
@@ -620,7 +626,10 @@ async def _set_bound_owner(
         leaf = await _lock_owner_assignment(session, leaf_id)
         if leaf.owner_user_id != original:
             raise DomainError("Ownership changed again. Reopen the dialog before saving.")
-        owner = await session.get(User, owner_id, populate_existing=True) if owner_id else None
+        owner = await session.get(
+            User, owner_id, populate_existing=True,
+            options=[raiseload("*")],
+        ) if owner_id else None
         if owner_id and (owner is None or not owner.is_active):
             raise DomainError(OWNER_INACTIVE)
         if owner_id:
@@ -646,6 +655,9 @@ async def _set_bound_owner(
                 pins[host.id] = host.ssh_host_key
                 break
         else:
+            if original == owner_id:
+                # The committed grants already match. Retry only pending publications.
+                break
             unmarked = [host for host in hosts if not host.owner_delivery_pending
                         and await apply.prepare_owner_delivery(session, host, None)]
             if not unmarked:
@@ -655,37 +667,39 @@ async def _set_bound_owner(
             await session.commit()
         session.expire_all()
 
-    listener_ids = {row.id for row in listeners}
-    affected = (NodeTransport.node_id == leaf_id) | NodeTransport.id.in_(listener_ids)
-    for host in hosts:
-        if host.owner_delivery_pending and owner_id is not None:
-            if host.id == leaf_id:
-                await apply.prepare_owner_delivery(session, host, owner_id)
-            else:
-                for listener in listeners:
-                    if listener.node_id == host.id:
-                        await apply.withdraw_route_delivery(
-                            session, host, listener.id, keep_owner=owner_id
-                        )
-    if owner_id is not None:
-        others = (select(Credential).join(NodeTransport,
-                  Credential.node_transport_id == NodeTransport.id)
-                  .where(affected, Credential.user_id != owner_id))
-        locations = others.with_only_columns(Credential.subscription_id, NodeTransport.node_id)
-        await session.execute(insert(PendingWithdrawal).from_select(
-            ["subscription_id", "node_id"], locations.distinct()).on_conflict_do_nothing())
-        for credential in (await session.scalars(others)).unique():
-            await session.delete(credential)
-    leaf.owner_user_id = owner_id
-    await session.flush()
-    rows = [row for row in await serving_transports(session)
-            if row.node_id == leaf_id or row.id in listener_ids]
-    for user in ([owner] if owner is not None else await users.list_users(session)):
-        if user.is_active:
-            await users.grant_on(session, user, rows)
     pending = [host.id for host in hosts if host.owner_delivery_pending]
     if original != owner_id:
-        audit.record(session, AuditAction.NODE_OWNER_SET, first_label=leaf.name,
+        listener_ids = {row.id for row in listeners}
+        affected = (NodeTransport.node_id == leaf_id) | NodeTransport.id.in_(listener_ids)
+        for host in hosts:
+            if host.owner_delivery_pending and owner_id is not None:
+                if host.id == leaf_id:
+                    await apply.prepare_owner_delivery(session, host, owner_id)
+                else:
+                    for listener in listeners:
+                        if listener.node_id == host.id:
+                            await apply.withdraw_route_delivery(
+                                session, host, listener.id, keep_owner=owner_id
+                            )
+        if owner_id is not None:
+            others = (select(Credential).join(NodeTransport,
+                      Credential.node_transport_id == NodeTransport.id)
+                      .where(affected, Credential.user_id != owner_id))
+            locations = others.with_only_columns(Credential.subscription_id, NodeTransport.node_id)
+            await session.execute(insert(PendingWithdrawal).from_select(
+                ["subscription_id", "node_id"], locations.distinct()).on_conflict_do_nothing())
+            for credential in (await session.scalars(others)).unique():
+                await session.delete(credential)
+        leaf.owner_user_id = owner_id
+        await session.flush()
+        rows = [row for row in await serving_transports(session)
+                if row.node_id == leaf_id or row.id in listener_ids]
+        for user in ([owner] if owner is not None else await users.list_users(session)):
+            if user.is_active:
+                await users.grant_on(session, user, rows)
+        audit.record(session,
+                     AuditAction.NODE_ASSIGNED_TO_USER if owner else AuditAction.NODE_OWNER_SET,
+                     first_label=leaf.name,
                      second_label=owner.nickname if owner else "everyone")
     await session.commit()
     for host_id in pending:

@@ -385,16 +385,62 @@ class NodeRow:
     direct: str | None = None
     # The one user a private node is granted to, as a sentence; ``None`` for everyone's.
     owner: str | None = None
+    routes: tuple[str, ...] = ()
+    owner_delivery_pending: bool = False
+
+
+async def owner_apply_hosts(session: AsyncSession, node_id: str) -> list[str]:
+    peer_ids = select(NodeTransport.peer_node_transport_id).where(
+        NodeTransport.node_id == node_id, NodeTransport.dedicated.is_(True),
+        NodeTransport.purpose == TransportPurpose.RELAY_LEAF,
+    )
+    entries = select(NodeTransport.node_id).where(
+        NodeTransport.id.in_(peer_ids), NodeTransport.dedicated.is_(True),
+        NodeTransport.purpose == TransportPurpose.RELAY_ENTRY,
+    )
+    hosts = await session.execute(select(Node.name, Node.state).where(
+        (Node.id == node_id) | Node.id.in_(entries)
+    ).order_by(Node.name))
+    return [name for name, state in hosts if not apply.cannot_serve_again(state)]
+
+
+async def owner_dialog_node(session: AsyncSession, node_id: str):
+    node = (await session.execute(select(Node.id, Node.name, Node.owner_user_id)
+                                  .where(Node.id == node_id))).one_or_none()
+    if node is None:
+        raise NotFound("no such node")
+    return node
+
+
+async def owner_choices(session: AsyncSession):
+    """The selector only needs identity labels and revocation status."""
+    return (await session.execute(select(
+        User.id, User.nickname, User.revoked_at
+    ).order_by(User.created_at, User.id))).all()
+
+
+def listener_templates(fleet):
+    installed = discover()
+    return [
+        (row.id, f"{node.name} — {placed_as(row.transport_name, row.config_name)}")
+        for node in fleet if node.owner_user_id is None
+        for row in node.transports
+        if row.enabled and row.purpose == TransportPurpose.USERS and row.bound_hop_id is None
+        and row.transport_name in installed
+        and installed[row.transport_name].serves_users_through_a_hop
+    ]
 
 
 async def owner_note(session: AsyncSession, node: Node) -> str | None:
     """The Nodes screen's line for a private node, or ``None`` for everyone's."""
     if node.owner_user_id is None:
         return None
-    owner = await session.get(User, node.owner_user_id)
+    owner = (await session.execute(
+        select(User.nickname, User.revoked_at).where(User.id == node.owner_user_id)
+    )).one_or_none()
     if owner is None:
         return "private: assigned user unavailable — nobody receives this node."
-    if not owner.is_active:
+    if owner.revoked_at is not None:
         return f"private: assigned to {owner.nickname} (revoked) — nobody receives this node."
     if node.state not in NodeState.serving():
         return (
@@ -466,6 +512,9 @@ class HopRow:
     transport: str
     state: str
     since: datetime.datetime | None
+    dedicated: bool = False
+    apply_hosts: tuple[str, ...] = ()
+    listener_name: str | None = None
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -1535,7 +1584,9 @@ class Overview:
     backup: BackupStanding
 
 
-async def drift_of(session: AsyncSession, node: Node) -> str:
+async def drift_of(
+    session: AsyncSession, node: Node, *, current_rows: set[str] | None = None
+) -> str:
     """How far a node's applied configuration is from what we would push now.
 
     Decision 6, and it is a better cell than the "load" it replaces: it answers "is
@@ -1590,11 +1641,12 @@ async def drift_of(session: AsyncSession, node: Node) -> str:
         # serving nobody. Named for what it is instead.
         return NOTHING_ENABLED if not applied else NEVER_APPLIED
 
-    behind = sum(
-        1
-        for name, config in rendered.items()
-        if applied.get(name) != node_stack.digest_of(config)
-    )
+    matching = {name for name, config in rendered.items()
+                if applied.get(name) == node_stack.digest_of(config)}
+    if current_rows is not None:
+        current_rows.update(row.id for row in node.transports
+                            if row.enabled and row.applied_at and row.config_name in matching)
+    behind = len(rendered) - len(matching)
     if behind == len(rendered) and not any(applied.values()):
         return NEVER_APPLIED
     if behind == 0:
@@ -1975,6 +2027,48 @@ async def node_rows(session: AsyncSession, settings: Settings) -> list[NodeRow]:
     every host unreachable paints exactly as fast as a healthy one. If a fleet ever
     grows past that, the answer is a stored digest of the last render, not a probe.
     """
+    fleet = await nodes.list_nodes(session)
+    by_id = {node.id: node for node in fleet}
+    ends = {row.id: row for node in fleet for row in node.transports}
+    current_rows: set[str] = set()
+    drift = {n.id: await drift_of(session, n, current_rows=current_rows) for n in fleet}
+    route_notes = {}
+    for node in fleet:
+        leaves = [row for row in node.transports
+                  if row.dedicated and row.purpose == TransportPurpose.RELAY_LEAF]
+        if node.owner_user_id is None and not leaves:
+            continue
+        recipient = node.owner_user_id is None or await session.scalar(
+            select(User.id).where(User.id == node.owner_user_id, User.revoked_at.is_(None))
+        )
+        serving = recipient and node.state in NodeState.serving()
+        direct = [row for row in node.transports if row.enabled
+                  and row.purpose == TransportPurpose.USERS and not row.bound_hop_id]
+        status = "unavailable"
+        if serving and direct:
+            status = "configured — pending apply"
+            if all(row.id in current_rows for row in direct):
+                status = "applied"
+        notes = [f"{node.name} direct — {status}"]
+        for leaf in leaves:
+            near = ends.get(leaf.peer_node_transport_id)
+            if near is None:
+                notes.append("Through entry unavailable — missing peer")
+                continue
+            entry = by_id[near.node_id]
+            available = False
+            for listener in entry.transports:
+                if listener.bound_hop_id == near.id:
+                    far = await relay.eligible_far_node(session, listener, require_serving=True)
+                    available = bool(recipient and entry.is_serving() and far)
+                    break
+            status = "unavailable"
+            if available:
+                status = "configured — pending apply"
+                if node.is_serving() and {listener.id, near.id, leaf.id} <= current_rows:
+                    status = "applied"
+            notes.append(f"{node.name} via {entry.name} — {status}")
+        route_notes[node.id] = tuple(notes)
     return [
         NodeRow(
             id=node.id,
@@ -1983,11 +2077,13 @@ async def node_rows(session: AsyncSession, settings: Settings) -> list[NodeRow]:
             address=node.address,
             state=str(node.state),
             state_detail=node.state_detail,
-            drift=await drift_of(session, node),
+            drift=drift[node.id],
             probe=probe_note(node),
             delivery=delivery_note(node, settings),
             direct=direct_note(node),
             owner=await owner_note(session, node),
+            routes=route_notes.get(node.id, ()),
+            owner_delivery_pending=node.owner_delivery_pending,
             transports=tuple(
                 TransportChip(
                     name=placed_as(row.transport_name, row.config_name),
@@ -1999,7 +2095,7 @@ async def node_rows(session: AsyncSession, settings: Settings) -> list[NodeRow]:
                 for row in sorted(node.transports, key=lambda row: row.transport_name)
             ),
         )
-        for node in await nodes.list_nodes(session)
+        for node in fleet
     ]
 
 
@@ -2429,7 +2525,7 @@ def fleet_doubt(rows: Sequence[NodeRow]) -> list[str]:
 async def user_rows(session: AsyncSession) -> list[UserRow]:
     """Count held and eligible serving transports on the same ownership boundary."""
     serving = await nodes.serving_transports(session)
-    far_nodes = {row.id: await relay.eligible_far_node(session, row)
+    far_nodes = {row.id: await relay.eligible_far_node(session, row, require_serving=True)
                  for row in serving if row.dedicated or row.bound_hop_id is not None}
     result = []
     for user in await users.list_users(session):
@@ -2465,6 +2561,9 @@ async def hop_rows(session: AsyncSession) -> list[HopRow]:
     and calling it established is the panel telling the operator that traffic is
     flowing through something nothing has pushed.
     """
+    listeners = dict((await session.execute(select(
+        NodeTransport.bound_hop_id, NodeTransport.config_name
+    ).where(NodeTransport.bound_hop_id.is_not(None)))).all())
     rows = []
     for entry, leaf in await relay.list_hops(session):
         if leaf is None:
@@ -2479,6 +2578,10 @@ async def hop_rows(session: AsyncSession) -> list[HopRow]:
         rows.append(
             HopRow(
                 id=entry.id,
+                dedicated=entry.dedicated,
+                listener_name=listeners.get(entry.id),
+                apply_hosts=tuple(end.node.name for end in (entry, leaf)
+                                  if end and not apply.cannot_serve_again(end.node.state)),
                 entry_node=entry.node.name,
                 leaf_node=leaf.node.name if leaf else None,
                 transport=entry.transport_name,
@@ -2486,6 +2589,16 @@ async def hop_rows(session: AsyncSession) -> list[HopRow]:
                 since=since,
             )
         )
+    orphans = await session.scalars(select(NodeTransport).where(
+        NodeTransport.dedicated.is_(True),
+        NodeTransport.purpose == TransportPurpose.RELAY_LEAF,
+        NodeTransport.peer_node_transport_id.is_(None),
+    ))
+    for leaf in orphans.unique():
+        rows.append(HopRow(leaf.id, "missing entry", leaf.node.name, leaf.transport_name,
+                           HOP_INCOMPLETE, None, dedicated=True,
+                           apply_hosts=(() if apply.cannot_serve_again(leaf.node.state)
+                                        else (leaf.node.name,))))
     return rows
 
 
@@ -3270,6 +3383,11 @@ def offer_summary(node: str, transport: str, *, deliverable: bool, private: bool
     )
 
 
+async def applicable_hosts(session: AsyncSession, ids: list[str]) -> list[str]:
+    hosts = await session.execute(select(Node.id, Node.state).where(Node.id.in_(ids)))
+    return [host for host, state in hosts if not apply.cannot_serve_again(state)]
+
+
 def tear_down_summary(affected: list[str]) -> str:
     """What tearing a hop down leaves the operator to do, as one sentence.
 
@@ -3279,6 +3397,8 @@ def tear_down_summary(affected: list[str]) -> str:
     — one of them when the hop was already half missing.
     """
     count = len(affected)
+    if not count:
+        return "hop torn down — no remaining host can be applied"
     noun = "node" if count == 1 else "nodes"
     verb = "it stops" if count == 1 else "they stop"
     return (

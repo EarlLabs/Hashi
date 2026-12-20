@@ -23,3 +23,11 @@ Migration 0018 adds dedicated bindings. For a private exit use `POST /api/hops` 
 Ownership, grants and removal serialize before locking nodes. A publication failure retains the hop IDs for retry. Removing a surviving half returns its own node ID. Missing or disabled peer bindings withhold only the affected route. Health checks use the bound peer for dedicated listeners and ignore disabled shared hops.
 
 AI Kit used the same CLI model for the implementer and four independent review rounds. Round 4 returned CLEAN after confirming the dedicated and ordinary health checks, shared entry protection, removal contention, retry and both half-hop cases. No agents remain running for this step. Linux passed 55 focused tests and 1,562 control checks with two WireGuard skips.
+
+## M44.4 — 2026-12-20
+
+Nodes shows each private route and its apply state. A dedicated route becomes available after the listener and both hop ends have applied. Subscriber visibility requires a serving far node. Pending grants survive a temporary withdrawal. Reassigning or publishing the leaf preserves the dedicated binding and the ordinary entry exit. Incomplete hop dialogs name the surviving hosts and any listener that will be removed.
+
+Keep ownership labels independent of subscription decryption. Read the nickname and revocation time directly. Show pending delivery on the affected host even after a partial withdrawal left the node public. Saving the current assignment again retries delivery. The panel regressions cover the ownership POST, reloading Nodes, refreshing subscriptions for both users and checking the shared exit.
+
+AI Kit used Codex CLI model `gpt-6.2-astra` for the implementer and six independent review rounds. Round 6 returned CLEAN. No agents remain running for this step. Linux passed 41 focused tests and 1,564 control tests with two WireGuard skips.

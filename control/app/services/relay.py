@@ -101,8 +101,14 @@ class EligibleExit(NamedTuple):
     owner_user_id: str | None
 
 
-async def eligible_far_node(session: AsyncSession, row: NodeTransport) -> EligibleExit | None:
+async def eligible_far_node(
+    session: AsyncSession, row: NodeTransport, *, require_serving: bool = False,
+) -> EligibleExit | None:
     """Only a live reciprocal binding supplies ownership. NULL ownership then means public."""
+    from control.app.services.apply import cannot_serve_again  # noqa: PLC0415
+
+    applicable = [state for state in NodeState if not cannot_serve_again(state)]
+    entry = aliased(Node)
     near, far = aliased(NodeTransport), aliased(NodeTransport)
     result = await session.execute(
         select(Node.name, Node.location_label, Node.owner_user_id)
@@ -110,7 +116,10 @@ async def eligible_far_node(session: AsyncSession, row: NodeTransport) -> Eligib
         .join(near, near.id == NodeTransport.bound_hop_id)
         .join(far, far.id == near.peer_node_transport_id)
         .join(Node, Node.id == far.node_id)
+        .join(entry, entry.id == near.node_id)
         .where(
+            Node.state.in_(NodeState.serving() if require_serving else applicable),
+            entry.state.in_(applicable),
             NodeTransport.id == row.id, NodeTransport.dedicated.is_(True),
             NodeTransport.enabled.is_(True), NodeTransport.purpose == TransportPurpose.USERS,
             near.node_id == NodeTransport.node_id, near.purpose == TransportPurpose.RELAY_ENTRY,

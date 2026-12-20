@@ -11,3 +11,7 @@ No deviations. The routing guard remains installed when a dedicated interface st
 ## M44.3
 
 The request for a dedicated hop must be explicit to preserve existing shared-hop semantics. The existing hop request now accepts `dedicated`, `template_id` and `listener_port`. Regenerate the API contract at sync. There is no new endpoint or change to the approved access rules.
+
+## M44.4
+
+No deviations. The panel retains the dedicated entry path on publication per ADR 0004.

@@ -214,6 +214,13 @@
             <td class="text-muted wraps" colspan="7">{{ node.probe }}</td>
           </tr>
           {% endif %}
+          {% if node.owner_delivery_pending %}
+          <tr class="row-detail"><td class="text-muted wraps" colspan="7">delivery update pending —
+            open “who gets it” and save {% if node.owner %}the recipient selection{% else %}everyone again{% endif %} to retry.</td></tr>
+          {% endif %}
+          {% for route in node.routes %}
+          <tr class="row-detail"><td class="text-muted wraps" colspan="7">{{ route }}</td></tr>
+          {% endfor %}
           {% if node.owner %}
           <tr class="row-detail">
             <td class="text-muted wraps" colspan="7">{{ node.owner }}</td>

@@ -391,6 +391,7 @@ async def test_pn_5_pn_6_pn_7_pn_8_owner_route_survives_reload(
     listener_name = listener.config_name
     held = select(Credential.user_id).where(Credential.node_transport_id == listener_id)
     assert set(await session.scalars(held)) == {owner}
+    await nodes.set_node_state(session, node_id=far, state=NodeState.ACTIVE)
     await probe_credentials.ensure_for_node(session, entry_id)
     assert await probe_credentials.find(session, listener_id)
     await session.commit()
@@ -475,6 +476,9 @@ async def test_pn_5_pn_6_pn_7_pn_8_owner_route_survives_reload(
             assert response.status_code == 200 and response.json()["needs_apply"] == [far]
             assert (await client.delete(f"/api/hops/{delete_id}")).status_code == 404
             return
+        confirmation = await client.get(f"/panel/hops/{near_id}/dissolve")
+        assert confirmation.status_code == 200 and "Only the entry end remains" in confirmation.text
+        assert f"dedicated listener {listener_name} on entry-ru" in confirmation.text
         from control.app.services import links
 
         added = await client.post("/api/users", json={"nickname": "ordinary"})
@@ -586,3 +590,155 @@ async def test_pn_5_pn_8_two_private_hops_need_unambiguous_listener_placement(
         finally:
             removal.cancel()
             await asyncio.gather(removal, return_exceptions=True)
+
+
+async def test_pn_9_pn_10_panel_dedicated_route(
+    anonymous, client, session, reality_params, hop_params, accepting_nodes,
+):
+    """PN-9, PN-10: inspect, publish, reassign and remove the route from the panel."""
+    from base64 import b64decode
+    from urllib.parse import unquote, urlsplit
+
+    from sqlalchemy import select
+
+    from control.app.models import AuditAction, AuditEntry, Credential, NodeTransport
+    from control.app.services import users
+
+    from .conftest import GENERATED_SSH_KEY
+    from .test_a_private_node_reaches_only_its_user import HX, _node, _user
+    from .test_what_a_user_gets_from_a_delivery_host_that_is_behind import the_token
+
+    entry = await entry_node_serving_users(client, session, reality_params)
+    await nodes.set_ssh_key(session, node_id=entry, ssh_private_key=GENERATED_SSH_KEY)
+    await hop_to_a_leaf(client, hop_params, entry)
+    far = await _node(client, reality_params, name="private")
+    await nodes.set_node_state(session, node_id=far, state=NodeState.ACTIVE)
+    owner = await _user(client, "everyone")
+    other = await _user(client, "other")
+    endpoint = f"/panel/nodes/{far}/owner"
+    assert (await client.post(endpoint, data={"owner": owner}, headers=HX)).status_code == 200
+    dialog = await client.get("/panel/hops/new")
+    assert 'name="listener_port"' in dialog.text and "private (private)" in dialog.text
+    template = (await nodes.user_facing_on(session, entry))[0]
+    form = dict(entry_node_id=entry, leaf_node_id=far, transport_name=HOP_TRANSPORT,
+                dedicated="yes", template_id=template.id, listener_port="4444")
+    for side, address, peer in (("entry", "10.45.0.1/24", "10.45.0.2/24"),
+                                ("leaf", "10.45.0.2/24", "10.45.0.1/24")):
+        params = dict(hop_params, port=51822, tunnel_address=address, peer_tunnel_address=peer)
+        form.update({f"{side}-{key}": str(value) for key, value in params.items()})
+    denied = await anonymous.post("/panel/hops", data=form)
+    assert denied.status_code == 303 and denied.headers["location"] == "/panel/login"
+    assert (await client.post("/panel/hops", data=form, headers=HX)).status_code == 200
+    listener = await session.scalar(select(NodeTransport).where(
+        NodeTransport.node_id == entry, NodeTransport.bound_hop_id.is_not(None)))
+    hop = listener.bound_hop_id
+    assert listener.applied_at is None and listener.params["port"] == 4444
+    sibling = await _node(client, reality_params, name="second", address="192.0.2.72")
+    chosen = await client.post(f"/panel/nodes/{sibling}/owner", data={"owner": owner}, headers=HX)
+    assert chosen.status_code == 200
+    second_form = {**form, "leaf_node_id": sibling, "listener_port": "4445"}
+    for side, address, peer in (("entry", "10.46.0.1/24", "10.46.0.2/24"),
+                                ("leaf", "10.46.0.2/24", "10.46.0.1/24")):
+        second_form.update({f"{side}-port": "51821", f"{side}-tunnel_address": address,
+                            f"{side}-peer_tunnel_address": peer})
+    assert (await client.post("/panel/hops", data=second_form, headers=HX)).status_code == 200
+    direct = (await nodes.user_facing_on(session, far))[0]
+    held = select(Credential.user_id, Credential.node_transport_id).where(
+        Credential.node_transport_id.in_([direct.id, listener.id]))
+    roles = select(AuditEntry.second_label).where(
+        AuditEntry.action == AuditAction.NODE_ASSIGNED_TO_USER, AuditEntry.first_label == "private")
+    assert "everyone" in set(await session.scalars(roles))
+    table = (await client.get("/panel/nodes/table")).text
+    assert "private direct — configured — pending apply" in table
+    assert "private via entry-ru — configured — pending apply" in table
+    await apply.apply_node(session, node_id=far)
+    table = (await client.get("/panel/nodes/table")).text
+    assert "private direct — applied" in table
+    assert "private via entry-ru — configured — pending apply" in table
+    await apply.apply_node(session, node_id=entry)
+    assert "private via entry-ru — applied" in (await client.get("/panel/nodes/table")).text
+    tokens = {person: await the_token(session, person) for person in (owner, other)}
+    for state in (NodeState.DRAFT, NodeState.ACTIVE, NodeState.DEGRADED, NodeState.ACTIVE):
+        await nodes.set_node_state(session, node_id=far, state=state)
+        serving = state in NodeState.serving()
+        refreshed = await client.get("/sub/" + tokens[owner])
+        assert refreshed.status_code == 200
+        labels = {unquote(urlsplit(uri).fragment).split(" · ")[-1]
+                  for uri in b64decode(refreshed.content).decode().splitlines()}
+        assert ("private" in labels) == serving
+        assert ("private via entry-ru" in labels) == serving
+        assert "entry-ru" in labels
+        table = (await client.get("/panel/nodes/table")).text
+        assert ("private direct — unavailable" in table) == (not serving)
+        assert ("private via entry-ru — unavailable" in table) == (not serving)
+        assert (owner, listener.id) in set(await session.execute(held))
+    for choice, expected in (("everyone", {owner, other}), (owner, {owner}), (other, {other})):
+        saved = await client.post(endpoint, data={"owner": choice}, headers=HX)
+        assert saved.status_code == 200
+        assert set(await session.execute(held)) == {
+            (user, row) for user in expected for row in (direct.id, listener.id)
+        }
+        table = (await client.get("/panel/nodes/table")).text
+        if choice == "everyone":
+            assert "private direct — configured — pending apply" in table
+            assert "private via entry-ru — configured — pending apply" in table
+        for person, token in tokens.items():
+            refreshed = await client.get("/sub/" + token)
+            assert refreshed.status_code == 200
+            labels = {unquote(urlsplit(uri).fragment).split(" · ")[-1]
+                      for uri in b64decode(refreshed.content).decode().splitlines()}
+            assert ("private" in labels) == (person in expected)
+            assert ("private via entry-ru" in labels) == (person in expected)
+            assert "entry-ru" in labels
+        assert await relay.exit_through_hop(session, await nodes.get_node(session, entry)) == (
+            ENTRY_EXIT_ADDRESS)
+
+    await users.revoke(session, user_id=other)
+    assert "private via entry-ru — unavailable" in (await client.get("/panel/nodes/table")).text
+    saved = await client.post(endpoint, data={"owner": "everyone"}, headers=HX)
+    assert saved.status_code == 200
+    await nodes.set_node_state(session, node_id=far, state=NodeState.RETIRED)
+    table = (await client.get("/panel/nodes/table")).text
+    assert "private direct — unavailable" in table and "private via entry-ru — unavailable" in table
+    refreshed = await client.get("/sub/" + tokens[owner])
+    assert refreshed.status_code == 200
+    labels = {unquote(urlsplit(uri).fragment).split(" · ")[-1]
+              for uri in b64decode(refreshed.content).decode().splitlines()}
+    assert "entry-ru" in labels and not {"private", "private via entry-ru"} & labels
+    assert await relay.eligible_far_node(session, listener) is None
+    newcomer = await _user(client, "newcomer")
+    assert not any(user == newcomer for user, _ in await session.execute(held))
+    removal = f"/panel/hops/{hop}/dissolve"
+    assert "Remove the dedicated listener" in (await client.get(removal)).text
+    assert (await client.post(removal, headers=HX)).status_code == 200
+    table = (await client.get("/panel/nodes/table")).text
+    assert "private via entry-ru" not in table
+    assert "second via entry-ru — unavailable" in table
+    await nodes.set_node_state(session, node_id=sibling, state=NodeState.ACTIVE)
+    assert "second via entry-ru — configured — pending apply" in (
+        await client.get("/panel/nodes/table")).text
+    second_listener = await session.scalar(select(NodeTransport).where(
+        NodeTransport.node_id == entry, NodeTransport.bound_hop_id.is_not(None)))
+    near = await session.get(NodeTransport, second_listener.bound_hop_id)
+    leaf_id = near.peer_node_transport_id
+    near.enabled = False
+    await session.commit()
+    assert "second via entry-ru — unavailable" in (await client.get("/panel/nodes/table")).text
+    near.enabled = True
+    await session.commit()
+    await nodes.set_node_state(session, node_id=entry, state=NodeState.RETIRED)
+    assert await relay.eligible_far_node(session, second_listener) is None
+    assert "second via entry-ru — unavailable" in (await client.get("/panel/nodes/table")).text
+    await session.delete(near)
+    await session.commit()
+    table = (await client.get("/panel/nodes/table")).text
+    assert "Through entry unavailable — missing peer" in table
+    assert f"/panel/hops/{leaf_id}/dissolve" in (await client.get("/panel/hops/table")).text
+    confirmation = (await client.get(f"/panel/hops/{leaf_id}/dissolve")).text
+    assert "Only the leaf end remains" in confirmation and "apply second" in confirmation
+    endpoint = f"/panel/nodes/{sibling}/owner"
+    assert "Apply second to update credentials" in (await client.get(endpoint)).text
+    saved = await client.post(endpoint, data={"owner": "everyone"}, headers=HX)
+    assert saved.status_code == 200 and "apply second to update credentials" in saved.text
+    reassigned = await client.post(endpoint, data={"owner": owner}, headers=HX)
+    assert reassigned.status_code == 200 and "apply second to update credentials" in reassigned.text

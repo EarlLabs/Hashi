@@ -204,7 +204,7 @@ async def _subscriber_view(
         return None
     if not row.dedicated and row.bound_hop_id is None:
         return view
-    far = await relay.eligible_far_node(session, row)
+    far = await relay.eligible_far_node(session, row, require_serving=True)
     if far is None or far.owner_user_id not in (None, user.id):
         return None
     return dataclasses.replace(

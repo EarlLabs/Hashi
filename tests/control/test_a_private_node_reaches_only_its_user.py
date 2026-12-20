@@ -611,6 +611,9 @@ async def test_pn_3_old_delivery_link_after_ownership_save(
             committed = await nodes.get_node(session, node_id)
             assert committed.owner_user_id is None and committed.owner_delivery_pending
             assert await _entries(session, other) == 1
+            table = await client.get("/panel/nodes/table")
+            assert table.status_code == 200 and "delivery update pending" in table.text
+            assert "save everyone again" in table.text and f'hx-get="{endpoint}"' in table.text
             monkeypatch.setattr(host, "run", run)
             assert (await client.post(endpoint, data={"owner": "everyone"})).status_code == 200
             for params in ({}, archive):
@@ -620,6 +623,8 @@ async def test_pn_3_old_delivery_link_after_ownership_save(
                 assert same_bytes(restored, expected)
             session.expire_all()
             assert not (await nodes.get_node(session, node_id)).owner_delivery_pending
+            table = await client.get("/panel/nodes/table")
+            assert table.status_code == 200 and "delivery update pending" not in table.text
         elif failure == "offline":
             assert response.status_code == 422
             assert "Previously issued delivery links may still serve" in response.text
@@ -650,23 +655,41 @@ async def test_pn_3_old_delivery_link_after_ownership_save(
                 response = await client.post(endpoint, data={"owner": other})
                 assert response.status_code == 422
                 assert "Ownership was saved" in response.text
+                table = (await client.get("/panel/nodes/table")).text
+                assert "delivery update pending" in table
                 assert attempted == 2
                 assert (await reader.get(kept_url)).status_code == 404
                 monkeypatch.setattr(host, "write_file", write)
 
-                async def unreadable(*args):
-                    raise apply.SecretUnreadable()
-
-                with monkeypatch.context() as retry:
-                    retry.setattr(delivery, "artifacts_for_node", unreadable)
+                stored = await session.scalar(text(
+                    "SELECT token FROM subscriptions WHERE user_id = :user"
+                ), {"user": other})
+                update_token = text("UPDATE subscriptions SET token = :token WHERE user_id = :user")
+                await session.execute(update_token, {"user": other, "token": "invalid-fixture"})
+                await session.commit()
+                try:
+                    for path in ("/panel/nodes", "/panel/nodes/table"):
+                        screen = await client.get(path)
+                        assert screen.status_code == 200
+                        assert "delivery update pending" in screen.text
+                        assert f'hx-get="{endpoint}"' in screen.text
+                    dialog = await client.get(endpoint)
+                    assert dialog.status_code == 200
+                    assert f'value="{other}" selected' in dialog.text
                     refused = await client.post(endpoint, data={"owner": other})
                     assert refused.status_code == 422
+                    assert 'role="alert"' in refused.text
+                    assert "save the same selection" in refused.text
                     assert "Ownership was saved" in refused.text
                     assert "stored secret could not be decrypted" in refused.text
                     assert "HASHI_SECRET_KEY" in refused.text
                     session.expire_all()
                     committed = await nodes.get_node(session, node_id)
                     assert committed.owner_user_id == other and committed.owner_delivery_pending
+
+                finally:
+                    await session.execute(update_token, {"user": other, "token": stored})
+                    await session.commit()
 
             if failure == "unbound":
                 async def unbound(connection):
