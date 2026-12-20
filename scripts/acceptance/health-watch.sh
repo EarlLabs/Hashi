@@ -4,8 +4,9 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 
 lease=.e2e/artifacts/m43-owner
-compose=(docker compose --env-file deploy/e2e.env
-  -f deploy/docker-compose.yml -f deploy/docker-compose.dev.yml -f deploy/docker-compose.e2e.yml
+compose=(docker compose --env-file deploy/e2e.env -f deploy/docker-compose.yml)
+if [[ "${M44_PRIVATE_WALK:-0}" != 1 ]]; then compose+=(-f deploy/docker-compose.dev.yml); fi
+compose+=(-f deploy/docker-compose.e2e.yml
   -f deploy/docker-compose.health-stand.yml --profile prober --profile telegram-bot --profile telegram-alert-egress)
 
 export DEV_API_PORT="${E2E_API_PORT:-54200}" DEV_DB_PORT="${E2E_DB_PORT:-54232}"
@@ -65,7 +66,9 @@ if [[ "$1" == reserve || ( "$1" == up && -z "${M43_GATE_PROJECT:-}" ) ]]; then
   mkdir "$lease" || { echo "A health walk already owns this checkout." >&2; exit 1; }
   echo "$project" >"$lease/project"
   # A named container reserves this engine across concurrent checkouts.
-  if ! docker create --cidfile "$lease/guard" --name hashi-m43-stand-lock --label "io.hashi.owner=$project" \
+  create=(docker create)
+  if [[ "${M44_PRIVATE_WALK:-0}" == 1 ]]; then create+=(--pull never); fi
+  if ! "${create[@]}" --cidfile "$lease/guard" --name hashi-m43-stand-lock --label "io.hashi.owner=$project" \
       --entrypoint /bin/true postgres:16.4-alpine >/dev/null; then
     rm -f "$lease/project" "$lease/guard"
     rmdir "$lease"
@@ -98,6 +101,9 @@ empty_regular_project() {
   done
 }
 
+if [[ "${M44_PRIVATE_WALK:-0}" == 1 ]]; then
+  compose+=(-f deploy/docker-compose.private-control.yml)
+fi
 compose+=(-p "$project")
 if [[ "${ACCEPTANCE_BROWSER:-0}" == 1 ]]; then compose+=(--profile browser); fi
 export M43_FIXTURE_DIR="$PWD/.e2e/artifacts/$project"
@@ -120,8 +126,19 @@ case "$1" in
     trap 's=$?; if (( s )); then cleanup || exit 1; fi' EXIT
     trap 'exit 1' INT TERM
     touch "$lease/booting"
-    (umask 077; .venv/bin/python .e2e/gen_egress_configs.py)
-    "${compose[@]}" up -d --build --wait
+    if [[ "${M44_PRIVATE_WALK:-0}" == 1 ]]; then
+      services=(db control)
+      if [[ "${ACCEPTANCE_BROWSER:-0}" == 1 ]]; then services+=(browser); fi
+      if ! "${compose[@]}" config --format json "${services[@]}" 2>/dev/null |
+        .venv/bin/python .e2e/private_mounts.py "${services[@]}" 2>/dev/null; then
+        echo "Private stand mount or service isolation refused." >&2
+        exit 1
+      fi
+      "${compose[@]}" up -d --no-build --pull never --wait "${services[@]}"
+    else
+      (umask 077; .venv/bin/python .e2e/gen_egress_configs.py)
+      "${compose[@]}" up -d --build --wait
+    fi
     ;;
   project) echo "$project" ;;
   psql) "${compose[@]}" exec -T db sh -c 'exec psql -v ON_ERROR_STOP=1 -q -U "$POSTGRES_USER" -d "$POSTGRES_DB"' ;;

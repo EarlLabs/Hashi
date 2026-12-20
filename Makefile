@@ -122,6 +122,17 @@ e2e-verify:
 	  trap '$$stand down || exit 1' EXIT; \
 	  M43_EMPTY_STAND=1 E2E_API_HOST="$(E2E_API_HOST)" E2E_API_PORT="$(E2E_API_PORT)" \
 	    $(PY) -m pytest -q tests/e2e/control/test_health_watch_on_an_empty_stand.py
+	@$(MAKE) --no-print-directory e2e-private-nodes
+
+.PHONY: e2e-private-nodes
+e2e-private-nodes:
+	$(need_venv)
+	@set -e; test "$(E2E_PROJECT)" = hashi-e2e; export M44_PRIVATE_WALK=1; \
+	  unset M43_GATE_PROJECT; stand=scripts/acceptance/health-watch.sh; \
+	  $(NO_ATTESTATIONS) $$stand up; \
+	  trap 'scripts/acceptance/private-nodes.sh down && $$stand down || exit 1' EXIT; \
+	  trap 'exit 1' HUP INT TERM; \
+	  M44_EMPTY_STAND=1 $(PY) -m pytest -q tests/e2e/control/test_private_subscription_refresh.py
 
 # Static verification of all three zones. Deliberately does NOT include e2e:
 # those need a booted stack, and a `make test` that silently requires Docker is a

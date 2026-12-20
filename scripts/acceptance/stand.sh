@@ -27,6 +27,14 @@
 # M43_HEALTH_WALK=1 selects the empty health stand. After up, run health-watch.sh
 # setup to seed it. Keep the setting for drive.py and stand.sh down.
 set -euo pipefail
+if [[ "${M44_PRIVATE_WALK:-0}" == 1 ]]; then
+  export M43_HEALTH_WALK=1
+  unset ACCEPTANCE_DB_ROLE ACCEPTANCE_DB_PASSWORD
+  if [[ "${1:-}" == up && -n "${M43_GATE_PROJECT:-}" ]]; then
+    echo "Private stand startup requires a fresh lease." >&2
+    exit 1
+  fi
+fi
 if [[ "${M43_HEALTH_WALK:-0}" == 1 ]]; then export ACCEPTANCE_BROWSER=1; fi
 
 # Defaults mirror the Makefile's, and are overridable for the same single reason
@@ -55,7 +63,13 @@ cd "$ROOT"
 say() { printf '[stand] %s\n' "$*"; }
 die() { printf '[stand] %s\n' "$*" >&2; exit 1; }
 
-healthz() { curl -fsS --max-time 5 "http://${E2E_API_HOST}:${E2E_API_PORT}/healthz" >/dev/null 2>&1; }
+healthz() {
+  if [[ "${M44_PRIVATE_WALK:-0}" == 1 ]]; then
+    scripts/acceptance/private-nodes.sh healthy >/dev/null 2>&1
+  else
+    curl -fsS --max-time 5 "http://${E2E_API_HOST}:${E2E_API_PORT}/healthz" >/dev/null 2>&1
+  fi
+}
 
 # Whether this stand carries the acceptance browser. ACCEPTANCE_BROWSER=0 walks it
 # with curl instead — faster, and the right choice for a scenario with nothing to
@@ -128,6 +142,10 @@ up() {
   fi
 
   if [[ "${M43_HEALTH_WALK:-0}" == 1 ]]; then trap - EXIT; fi
+  if [[ "${M44_PRIVATE_WALK:-0}" == 1 ]]; then
+    say "ready. Begin a drive.py session, use private-login, then provision with private-nodes.sh nodes."
+    return
+  fi
   cat <<EOF
 
 [stand] ready.
@@ -162,7 +180,9 @@ prove_the_hands() {
   if [ "$status" -eq 0 ]; then
     # The tree goes to /dev/null: this is a liveness check, and its answer is the
     # exit code. Anything the driver says on stderr is kept — that is the cause.
-    scripts/acceptance/drive.py open "http://${E2E_API_HOST}:${E2E_API_PORT}/panel/" \
+    local panel_url="http://${E2E_API_HOST}:${E2E_API_PORT}/panel/"
+    if [[ "${M44_PRIVATE_WALK:-0}" == 1 ]]; then panel_url="http://control:8000/panel/"; fi
+    scripts/acceptance/drive.py open "$panel_url" \
       --name "$HANDS_CHECK" >/dev/null || status=$?
   fi
   # Leave no session open: the agent's own `begin` starts a fresh one with the
@@ -183,6 +203,17 @@ grant_readonly() {
   # expectation eventually will, and will then report a pass.
   local -a psql=(make e2e-psql)
   if [[ "${M43_HEALTH_WALK:-0}" == 1 ]]; then psql=(scripts/acceptance/health-watch.sh psql); fi
+  local grants="GRANT SELECT ON ALL TABLES IN SCHEMA public TO ${RO_ROLE};
+ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT ON TABLES TO ${RO_ROLE};"
+  if [[ "${M44_PRIVATE_WALK:-0}" == 1 ]]; then
+    grants="GRANT SELECT (id,name,state,owner_user_id) ON nodes TO ${RO_ROLE};
+GRANT SELECT (id,nickname,revoked_at) ON users TO ${RO_ROLE};
+GRANT SELECT (id,node_id,transport_name,purpose,dedicated,bound_hop_id,applied_at)
+ ON node_transports TO ${RO_ROLE};
+GRANT SELECT (id,user_id) ON subscriptions TO ${RO_ROLE};
+GRANT SELECT (user_id,node_transport_id,subscription_id) ON credentials TO ${RO_ROLE};
+GRANT SELECT (node_transport_id,placed_at) ON probe_credentials TO ${RO_ROLE};"
+  fi
   "${psql[@]}" <<SQL
 DO \$\$
 BEGIN
@@ -202,11 +233,7 @@ REVOKE ALL ON SCHEMA public FROM ${RO_ROLE};
 REVOKE ALL ON ALL TABLES IN SCHEMA public FROM ${RO_ROLE};
 
 GRANT USAGE ON SCHEMA public TO ${RO_ROLE};
-GRANT SELECT ON ALL TABLES IN SCHEMA public TO ${RO_ROLE};
-
--- Tables a later migration creates must be readable too, or the truth source
--- goes blind on exactly the milestone that added a table.
-ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT ON TABLES TO ${RO_ROLE};
+$grants
 SQL
 }
 
@@ -221,6 +248,7 @@ down() {
   say "destroying the stand and its volumes"
   if [[ "${M43_HEALTH_WALK:-0}" == 1 ]]; then
     E2E_PROJECT=$(scripts/acceptance/health-watch.sh project)
+    if [[ "${M44_PRIVATE_WALK:-0}" == 1 ]]; then scripts/acceptance/private-nodes.sh down; fi
     scripts/acceptance/health-watch.sh down
   else
     make e2e-down
@@ -236,6 +264,11 @@ down() {
   left="$(docker ps -a --filter "label=com.docker.compose.project=${E2E_PROJECT}" \
           --format '{{.Names}}' | tr '\n' ' ')"
   [ -z "${left// /}" ] || die "the stand is down and these containers are still up: ${left}— every profile the overlay defines has to be in E2E_ALL_PROFILES in the Makefile"
+
+  if [[ "${M44_PRIVATE_WALK:-0}" == 1 ]]; then
+    say "private stand removed"
+    return
+  fi
 
   # And wait for the ports to actually close. `down` returns when the containers
   # are gone, not when the kernel has released what they published, and autopilot
