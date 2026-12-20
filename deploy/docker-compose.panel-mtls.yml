@@ -1,0 +1,11 @@
+# Optional. Mount a dedicated directory containing only validated public policy.
+services:
+  caddy:
+    command: ["caddy", "run", "--config", "/etc/panel-policy/current.json"]
+    volumes:
+      - type: bind
+        source: ${HASHI_PANEL_POLICY_DIR:?set the validated public policy directory}
+        target: /etc/panel-policy
+        read_only: true
+        bind:
+          create_host_path: false
