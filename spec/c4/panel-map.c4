@@ -1,0 +1,62 @@
+views {
+  dynamic view pm1 {
+    title 'PM1. Find a node or a leg on the fleet map'
+    variant sequence
+    owner -> hashi.controlPlane.panel 'GET /panel/'
+    hashi.controlPlane.panel -> owner 'Shows entry, leaves and private nodes with addresses. Each way in and each hop has its own transport and port label · PM-1'
+    alt {
+      when 'The owner selects a node' {
+        hashi.controlPlane.panel -> owner 'Shows addresses, ports, transports, apply and enable actions, and health when available · PM-1'
+      }
+      when 'The owner selects a line' {
+        hashi.controlPlane.panel -> owner 'Names both ends, transport, port and configuration state. No live sessions, traffic or user-to-route activity on any screen · PM-2'
+      }
+      when 'Using a phone, keyboard or screen reader' {
+        hashi.controlPlane.panel -> owner 'Offers the same named nodes, legs and actions in an ordered HTML list with visible focus and text state labels · PM-3'
+      }
+    }
+  }
+  dynamic view pm2 {
+    title 'PM2. Review the effect on this leg before applying'
+    variant sequence
+    owner -> hashi.controlPlane.panel 'Select the entry-to-leaf line'
+    alt {
+      when 'M47 provides the requested change' {
+        hashi.controlPlane.panel -> owner 'Choose another eligible leaf or transport. Preview the old and new leg and who is affected in one sentence before confirming · PM-4'
+      }
+      when 'The operation is unavailable' {
+        hashi.controlPlane.panel -> owner 'Show the configured leg read-only and keep existing hop operations reachable · PM-4'
+      }
+      when 'Configuration changed since preview or a request failed' {
+        hashi.controlPlane.panel -> owner 'Show the error or unknown outcome. Refresh current state and review the effect again before retrying · PM-5'
+      }
+    }
+  }
+  dynamic view pm3 {
+    title 'PM3. Add a user and hand over their link'
+    variant sequence
+    owner -> hashi.controlPlane.panel 'Open Users, add a user and select their links'
+    hashi.controlPlane.panel -> owner 'Copy the chosen link for the owner to send. Keep revocation reachable and longer explanations under Details · PM-6'
+    alt {
+      when 'M46 provides the limit operation' {
+        hashi.controlPlane.panel -> owner 'Offer the supported limit on the user detail screen · PM-6'
+      }
+      when 'The limit operation is unavailable' {
+        hashi.controlPlane.panel -> owner 'Keep link creation available independently · PM-6'
+      }
+    }
+  }
+  dynamic view pm4 {
+    title 'PM4. Add a node and enable a transport'
+    variant sequence
+    owner -> hashi.controlPlane.panel 'Open Add node, supply its details and review each check'
+    alt {
+      when 'A check fails' {
+        hashi.controlPlane.panel -> owner 'Name the failed check and allow correction · PM-7'
+      }
+      when 'The node is ready' {
+        hashi.controlPlane.panel -> owner 'Open node details, choose a transport and review the one-sentence effect before apply · PM-7'
+      }
+    }
+  }
+}
