@@ -8,13 +8,14 @@ HOW: lock the user row through each mutation, commit credentials before pushing,
 
 import datetime
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from control.app.errors import Conflict, DomainError, NotFound
 from control.app.models import AuditAction, Credential, Subscription, User
+from control.app.models.user import LinkDefault
 from control.app.services import addresses, audit, nodes, onboarding, subscriptions, users
-from control.app.settings import MAX_USER_LINK_LIMIT, bound_settings
+from control.app.settings import MAX_USER_LINK_LIMIT
 
 
 async def list_links(session: AsyncSession, user_id: str) -> list[Subscription]:
@@ -62,17 +63,42 @@ async def set_limit(session: AsyncSession, user_id: str, limit: int | None) -> U
     user = await _lock_user(session, user_id)
     if not user.is_active:
         raise Conflict("cannot change the link limit of a revoked user")
-    effective = limit if limit is not None else bound_settings().default_user_link_limit
-    active = sum(link.is_active for link in await list_links(session, user_id))
-    if effective < active:
-        raise Conflict(
-            f"this user has {active} active links; revoke links before lowering the limit"
-        )
     if user.link_limit != limit:
         user.link_limit = limit
         audit.record(session, AuditAction.USER_LINK_LIMIT_SET, first_label=user.nickname)
     await session.commit()
+    await session.refresh(user, ["stored_limit"])
     return user
+
+
+class LinkLimitReached(Conflict):
+    def __init__(self, limit: int) -> None:
+        self.limit = limit
+        super().__init__(f"this user has reached their limit of {limit} active links")
+
+
+async def default_limit(session: AsyncSession, *, lock: bool = False) -> int:
+    query = select(LinkDefault.link_limit).where(LinkDefault.id == 1)
+    if lock:
+        query = query.with_for_update(read=True)
+    value = await session.scalar(query)
+    if value is None:
+        raise Conflict("the default link limit is unavailable")
+    return value
+
+
+async def check_capacity(session: AsyncSession, user: User) -> None:
+    """Caller owns the user row (newly inserted or locked until commit)."""
+    effective = user.link_limit
+    if effective is None:
+        effective = await default_limit(session, lock=True)
+    active = await session.scalar(
+        select(func.count()).select_from(Subscription).where(
+            Subscription.user_id == user.id, Subscription.revoked_at.is_(None)
+        )
+    )
+    if active >= effective:
+        raise LinkLimitReached(effective)
 
 
 async def create_link(
@@ -84,11 +110,7 @@ async def create_link(
     user = await _lock_user(session, user_id)
     if not user.is_active:
         raise Conflict("cannot add a link to a revoked user")
-    active = sum(link.is_active for link in await list_links(session, user_id))
-    if active >= user.effective_link_limit:
-        raise Conflict(
-            f"this user has reached their limit of {user.effective_link_limit} active links"
-        )
+    await check_capacity(session, user)
     short = await addresses.shortfalls(session, extra=1, user_id=user_id)
     if short:
         raise Conflict(addresses.too_small(short))

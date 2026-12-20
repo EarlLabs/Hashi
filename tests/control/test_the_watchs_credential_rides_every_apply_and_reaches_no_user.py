@@ -139,12 +139,12 @@ async def test_the_probe_credential_is_in_no_user_count_and_no_link_limit(
     assert await session.scalar(select(func.count()).select_from(Credential)) == 1
     # And the link limit is exactly the configured one: the user already holds one link,
     # so the default limit leaves room for the rest and refuses the one past it.
-    limit = users[0]["link_limit"] if users[0].get("link_limit") else 5
+    limit = users[0]["effective_link_limit"]
     for number in range(limit - 1):
         made = await client.post(f"/api/users/{users[0]['id']}/links", json={"label": str(number)})
         assert made.status_code == 201, made.text
     refused = await client.post(f"/api/users/{users[0]['id']}/links", json={"label": "over"})
-    assert refused.status_code >= 400, refused.text
+    assert refused.status_code == 409, refused.text
 
 
 def test_a_wireguard_family_probe_takes_the_address_past_the_pool_not_a_slot() -> None:

@@ -1,0 +1,5 @@
+# M46 — carry-over
+
+## M46.1
+
+Round 2 confirmed the Medium cooldown finding resolved. A user refused at capacity can immediately remove a link.

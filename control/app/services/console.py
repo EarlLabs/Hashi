@@ -4083,7 +4083,7 @@ def _how_often(seconds: int) -> str:
     return f"every {seconds} seconds"
 
 
-def settings_rows(settings: Settings) -> list[SettingRow]:
+def settings_rows(settings: Settings, default_limit: int | None = None) -> list[SettingRow]:
     """Everything the Settings screen states, read off the live configuration object.
 
     ``settings`` is the object the application was built with
@@ -4101,14 +4101,15 @@ def settings_rows(settings: Settings) -> list[SettingRow]:
     that enforces it — a retention figure with no sweep behind it would be the same
     lie in a different field. It is still a statement and not a field.
     """
-    return [
+    stored = [] if default_limit is None else [
         SettingRow(
             label="default links per user",
-            value=str(settings.default_user_link_limit),
-            variables=("HASHI_DEFAULT_USER_LINK_LIMIT",),
-            note=("Maximum active links for a user without an override. "
-                  "Each link has its own credentials."),
-        ),
+            value=str(default_limit),
+            variables=(),
+            note="Maximum active links for a user without an override.",
+        )
+    ]
+    return stored + [
         SettingRow(
             label="subscription base URL",
             value=settings.public_base_url,

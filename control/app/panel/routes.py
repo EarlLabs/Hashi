@@ -2981,7 +2981,7 @@ async def _user_links_dialog(
     context = {
         "user": user, "issued": issued,
         "active_count": sum(link.is_active for link in issued),
-        "default_limit": request.app.state.settings.default_user_link_limit,
+        "default_limit": await links.default_limit(session),
         "warning": wording.for_the_page(warning) if warning else None,
         "error": wording.for_the_page(error) if error else None,
         "error_field": error_field, "values": values or {},
@@ -3181,32 +3181,10 @@ async def audit_screen(request: Request, session: AsyncSession = Depends(session
 # --- Settings (M10.2) --------------------------------------------------------
 
 @router.get("/settings", response_class=HTMLResponse)
-async def settings_screen(request: Request) -> Response:
-    """Settings — what this control plane is running with, and where each value changes.
-
-    READ-ONLY, and there is no POST beside it. ``docs/decisions.md`` (2026-09-11): the
-    design's Panel form is dropped whole rather than drawn and refused, because a form
-    that saves a value the process only reads from the environment at boot is a lie
-    told in a text field, and the narrower reading — draw it, refuse the save — is the
-    same lie with a worse error message.
-
-    It renders ``request.app.state.settings``: the live object this application was
-    built with, never ``os.environ`` and never a file. That is what makes the screen
-    true of the process the operator is signed into rather than of an env file that
-    may have been edited since boot — and it is what stops the screen going stale,
-    since there is no second copy of a value here to drift from the one in use.
-
-    The SECOND console screen with no session dependency (the Transports screen was
-    the first, and M9.3's note calling it "the only" one is superseded here). Nothing
-    on it is a fact about the fleet, so there is no query to make; it is on ``router``,
-    so it is still operator-only. A later step wanting a fleet fact on this screen adds
-    the session back — and at that point *"does it move when a user connects?"*
-    applies to whatever it wants to put here.
-
-    No self-swapping fragment and no ``-changed`` trigger, for the Transports screen's
-    reason: nothing this panel can do changes what this process was started with, so a
-    ``/panel/settings/table`` URL would exist only to be listed.
-    """
+async def settings_screen(
+    request: Request, session: AsyncSession = Depends(session_dependency)
+) -> Response:
+    """Show the stored link default alongside the running process configuration."""
     settings = request.app.state.settings
     return _screen(
         request,
@@ -3217,7 +3195,7 @@ async def settings_screen(request: Request) -> Response:
             "what this control plane is running with, and where each value is changed"
         ),
         context={
-            "configuration": console.settings_rows(settings),
+            "configuration": console.settings_rows(settings, await links.default_limit(session)),
             "admins": console.admin_rows(settings),
             # The screen's three standing sentences, handed over rather than written
             # in the template, for the reason every other console sentence lives in

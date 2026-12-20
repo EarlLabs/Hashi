@@ -9,20 +9,21 @@ import asyncio
 import base64
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import delete, select, update
 
 from control.app.models import Credential
 
 
-async def test_default_limit_and_revocation_free_a_slot(client):
+async def test_default_limit_and_revocation_free_a_slot_ll_8(client):
+    """LL-8: capacity refuses new links until revocation frees a slot."""
     user = (await client.post("/api/users", json={"nickname": "alice"})).json()
     path = f"/api/users/{user['id']}/links"
     response = await client.get(path)
     assert response.status_code == 200
-    assert user["effective_link_limit"] == 5
+    assert user["effective_link_limit"] == 15
     assert len(response.json()) == 1
     first = response.json()[0]
-    for number in range(2, 6):
+    for number in range(2, 16):
         response = await client.post(path, json={"label": f"device {number}"})
         assert response.status_code == 201, response.text
     assert (await client.post(path, json={"label": "too many"})).status_code == 409
@@ -32,11 +33,15 @@ async def test_default_limit_and_revocation_free_a_slot(client):
     assert (await client.get(first["url"])).status_code == 404
     assert (await client.post(path, json={"label": "replacement"})).status_code == 201
     links = (await client.get(path)).json()
-    assert sum(link["revoked_at"] is None for link in links) == 5
+    assert sum(link["revoked_at"] is None for link in links) == 15
 
 
-async def test_limit_override_and_concurrent_creation(client, settings):
-    settings.default_user_link_limit = 2
+async def test_limit_override_and_concurrent_creation_ll_7(client, session):
+    """LL-7: serialize competing admissions at the saved limit."""
+    from control.app.models.user import LinkDefault
+
+    await session.execute(update(LinkDefault).values(link_limit=2))
+    await session.commit()
     user = (await client.post("/api/users", json={"nickname": "alice"})).json()
     path = f"/api/users/{user['id']}"
     assert user["effective_link_limit"] == 2
@@ -44,12 +49,14 @@ async def test_limit_override_and_concurrent_creation(client, settings):
         *(client.post(f"{path}/links", json={"label": f"device {number}"}) for number in range(4))
     )
     assert sorted(response.status_code for response in responses) == [201, 409, 409, 409]
-    assert (await client.patch(path, json={"link_limit": 1})).status_code == 409
+    assert (await client.patch(path, json={"link_limit": 1})).status_code == 200
+    assert (await client.post(f"{path}/links", json={"label": "blocked"})).status_code == 409
     assert (await client.patch(path, json={"link_limit": 0})).status_code == 422
     assert (await client.patch(path, json={"link_limit": 2**31})).status_code == 422
     assert (await client.patch(path, json={"link_limit": 3})).status_code == 200
     assert (await client.post(f"{path}/links", json={"label": "third"})).status_code == 201
-    assert (await client.patch(path, json={"link_limit": None})).status_code == 409
+    assert (await client.patch(path, json={"link_limit": None})).status_code == 200
+    assert (await client.post(f"{path}/links", json={"label": "blocked"})).status_code == 409
 
 
 async def test_links_have_separate_credentials_and_user_revokes_them_all(
@@ -98,13 +105,13 @@ async def test_panel_manages_links_without_exposing_urls_in_inventory(client):
     first = (await client.get(api_path)).json()[0]
     page = await client.get(f"{path}/links")
     assert page.status_code == 200
-    assert "1 / 5" in page.text
+    assert "1 / 15" in page.text
     assert first["url"] not in page.text
     response = await client.post(f"{path}/links", data={"label": "<phone>"})
     assert response.status_code == 200, response.text
     assert "&lt;phone&gt;" in response.text
     assert "users-changed" in response.headers["HX-Trigger"]
-    assert (await client.post(f"{path}/link-limit", data={"link_limit": "1"})).status_code == 422
+    assert (await client.post(f"{path}/link-limit", data={"link_limit": "1"})).status_code == 200
     assert (await client.post(f"{path}/link-limit", data={"link_limit": "4"})).status_code == 200
     second = (await client.get(api_path)).json()[1]
     page = await client.get(f"{path}/subscription", params={"link_id": second["id"]})
@@ -244,6 +251,9 @@ async def test_stale_session_counts_the_links_that_are_active_now(client, sessio
     assert (await client.post(f"{path}/{second['id']}/revoke")).status_code == 200
     updated = await links.set_limit(session, user["id"], 1)
     assert updated.effective_link_limit == 1
+    await links.set_limit(session, user["id"], 2)
+    replacement, _ = await links.create_link(session, user["id"], label="replacement")
+    assert replacement.is_active
 
 
 @pytest.mark.parametrize("surface", ["api", "panel"])
@@ -294,3 +304,32 @@ async def test_refused_panel_values_are_preserved(client):
     assert refused.status_code == 422
     assert 'value="0"' in refused.text
     assert 'id="link-limit-error"' in refused.text
+
+
+async def test_ll_4_ll_5_ll_6_live_default_and_equal_override(client, session):
+    """LL-4, LL-5, LL-6: an equal override survives a default edit until cleared."""
+    from control.app.models.user import LinkDefault
+
+    user = (await client.post("/api/users", json={"nickname": "alice"})).json()
+    path = f"/api/users/{user['id']}"
+    assert (await client.patch(path, json={"link_limit": 15})).status_code == 200
+    await session.execute(update(LinkDefault).values(link_limit=1))
+    await session.commit()
+    assert (await client.post(f"{path}/links", json={"label": "second"})).status_code == 201
+    cleared = await client.patch(path, json={"link_limit": None})
+    assert cleared.json()["effective_link_limit"] == 1
+    assert (await client.post(f"{path}/links", json={"label": "third"})).status_code == 409
+    assert len((await client.get(f"{path}/links")).json()) == 2
+
+
+async def test_ll_7_missing_default_refuses_initial_and_later_links(client, session):
+    """LL-7: both creation paths require a stored default for an inheriting user."""
+    from control.app.models.user import LinkDefault
+
+    existing = (await client.post("/api/users", json={"nickname": "alice"})).json()
+    await session.execute(delete(LinkDefault))
+    await session.commit()
+    assert (await client.post("/api/users", json={"nickname": "bob"})).status_code == 409
+    path = f"/api/users/{existing['id']}/links"
+    assert (await client.post(path, json={"label": "second"})).status_code == 409
+    assert len((await client.get(path)).json()) == 1

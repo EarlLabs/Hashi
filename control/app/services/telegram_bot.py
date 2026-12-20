@@ -69,22 +69,23 @@ OWNER_COMMANDS = {"/adduser", "/connectuser", "/users", "/removeuser", "/nodes",
 # Link mutations can restart node services. Bound their frequency even if a
 # permitted account repeatedly removes and adds devices below its active limit.
 LINK_CHANGES_PER_MINUTE = 6
-_link_changes: dict[str, list[float]] = {}
+_link_changes: dict[str, dict[object, float]] = {}
 
 
-def _allow_link_change(user_id: str) -> bool:
+def _reserve_link_change(user_id: str) -> object | None:
     now = monotonic()
     for key in list(_link_changes):
-        recent = [at for at in _link_changes[key] if at > now - 60]
+        recent = {slot: at for slot, at in _link_changes[key].items() if at > now - 60}
         if recent:
             _link_changes[key] = recent
         else:
             del _link_changes[key]
-    recent = _link_changes.setdefault(user_id, [])
+    recent = _link_changes.setdefault(user_id, {})
     if len(recent) >= LINK_CHANGES_PER_MINUTE:
-        return False
-    recent.append(now)
-    return True
+        return None
+    slot = object()
+    recent[slot] = now
+    return slot
 
 
 ADDING = "adding, about a minute per node"
@@ -308,14 +309,8 @@ async def _personal(session, api, chat_id, user, command, argument, *, base_url)
             if not label or len(label) > 64:
                 await api.send_message(chat_id, "Use /addlink <label>, from 1 to 64 characters.")
                 return
-            active = [link for link in await links.list_links(session, user.id) if link.is_active]
-            if len(active) >= user.effective_link_limit:
-                await api.send_message(
-                    chat_id,
-                    f"You have reached your limit of {user.effective_link_limit} active links.",
-                )
-                return
-            if not _allow_link_change(user.id):
+            slot = _reserve_link_change(user.id)
+            if slot is None:
                 await api.send_message(chat_id, "Too many link changes. Try again in a minute.")
                 return
             await api.send_message(chat_id, "Adding your link…")
@@ -327,7 +322,7 @@ async def _personal(session, api, chat_id, user, command, argument, *, base_url)
             # Object authorization happens in get_link/revoke_link using the bound
             # User ID, so a guessed link ID never changes whose link is touched.
             await links.get_link(session, user.id, argument.strip())
-            if not _allow_link_change(user.id):
+            if _reserve_link_change(user.id) is None:
                 await api.send_message(chat_id, "Too many link changes. Try again in a minute.")
                 return
             await api.send_message(chat_id, "Revoking your link…")
@@ -347,6 +342,10 @@ async def _personal(session, api, chat_id, user, command, argument, *, base_url)
             blocks = [PERSONAL_USAGE]
         for text in _messages(blocks):
             await api.send_message(chat_id, text)
+    except links.LinkLimitReached as exc:
+        _link_changes.get(user.id, {}).pop(slot, None)
+        await session.rollback()
+        await api.send_message(chat_id, f"You have reached your limit of {exc.limit} active links.")
     except NotFound:
         await session.rollback()
         await api.send_message(chat_id, "No such link in your account. Use /links.")
