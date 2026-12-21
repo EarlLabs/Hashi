@@ -4089,7 +4089,7 @@ async def _direct_dialog_context(session, node, *, values: dict, error: str | No
     lists = await routing.lists_in_force(session)
     return {
         "node": node,
-        "has_hop": await relay.dials_a_hop(session, node.id),
+        "has_hop": await relay.has_routing_hop(session, node.id),
         "size": lists.size(),
         "sources_on": [name for name, _ in lists.sources],
         "values": values,
@@ -4107,7 +4107,7 @@ async def set_node_direct(
 ):
     """Switch a node's direct sites on or off. Changes the record; the next apply carries it."""
     node = await nodes.get_node(session, node_id)
-    has_hop = await relay.dials_a_hop(session, node.id)
+    has_hop = await relay.has_routing_hop(session, node.id)
     try:
         node = await routing.set_direct_routing(
             session, node_id=node_id, on=bool(on), resolver=resolver, has_hop=has_hop

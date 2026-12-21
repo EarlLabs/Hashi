@@ -183,3 +183,26 @@ def test_ht_6_ht_7_ht_8_listener_rules(pair):
         rules = [r for r in config["routing"]["rules"] if r["inboundTag"] == ["in"]]
         assert [r["outboundTag"] for r in rules] == ["refused", "hop", "direct", "hop"]
         assert config["outbounds"][0] == {**outbound, "tag": "hop"}
+
+
+def test_xhttp_renders_without_the_reality_package(node, transport_fixture, monkeypatch):
+    """HT-5: importing the shared renderer needs no other concrete profile."""
+    import runpy
+    import sys
+
+    from edge import tcp_hop
+
+    transport = profile("vless-xhttp")
+    params = transport_fixture("vless-xhttp", "params")
+    for module in list(sys.modules):
+        if module.startswith("edge.transports.vless_reality."):
+            monkeypatch.delitem(sys.modules, module)
+    monkeypatch.setitem(sys.modules, "edge.transports.vless_reality", None)
+    render = runpy.run_path(tcp_hop.__file__)["render_tcp_hop"]
+    entry, _ = render(
+        transport, entry=replace(node, id="entry", address="2001:db8::1"),
+        leaf=replace(node, address="leaf.example.test"), leaf_params=params,
+        machine_id="aaaaaaaa-0000-4000-8000-000000000057",
+    )
+    peer = json.loads(entry)["outbounds"][0]["settings"]["vnext"][0]
+    assert peer["address"] == "leaf.example.test"

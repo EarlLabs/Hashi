@@ -604,7 +604,7 @@ async def render_for_node(session: AsyncSession, node: Node) -> dict[str, str]:
         result = await session.execute(
             select(Credential).where(
                 Credential.node_transport_id == node_transport.id,
-                access.credential_allowed(require_serving=False),
+                await access.credential_allowed(session, require_serving=False),
             )
         )
         # What this transport says about giving each consumer an address of its own,
@@ -1526,8 +1526,8 @@ async def _acknowledge(session: AsyncSession, node_id: str, links: set[str]) -> 
 
 
 async def _access_snapshot(session: AsyncSession, node_id: str) -> set:
-    """Compare eligible links and existing identities without loading key material."""
-    eligible = access.transport_scope(require_serving=False).subquery()
+    """Compare eligible links and existing identities without loading client secrets."""
+    eligible = (await access.transport_scope(session, require_serving=False)).subquery()
     return set(await session.execute(
         select(NodeTransport.id, NodeTransport.updated_at, eligible.c.subscription_id,
                Credential.id.label("credential_id"), Credential.updated_at.label("credential_at"))

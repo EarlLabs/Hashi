@@ -1,15 +1,21 @@
 """Paired Xray configs for a single selected TCP hop."""
 
-import ipaddress
 import json
 import re
 from collections.abc import Mapping
 
 from edge.egress import NOT_THE_INTERNET
+from edge.endpoints import is_bare_endpoint
 from edge.node import NodeView
 from edge.registry import Transport
 from edge.relay import HopNotRenderable
-from edge.transports.vless_reality.params import HOSTNAME
+
+
+def valid_machine_id(value: object) -> bool:
+    """Use the same hyphenated UUID form for admission and rendering."""
+    return isinstance(value, str) and re.fullmatch(
+        r"[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}", value
+    ) is not None
 
 
 def render_tcp_hop(
@@ -27,15 +33,9 @@ def render_tcp_hop(
     """
     if entry.id == leaf.id:
         raise HopNotRenderable("a node cannot be its own exit")
-    for node in (entry, leaf):
-        try:
-            ipaddress.ip_address(node.address)
-        except ValueError:
-            if not HOSTNAME.fullmatch(node.address):
-                raise HopNotRenderable("each TCP hop endpoint needs a bare address") from None
-    if not isinstance(machine_id, str) or not re.fullmatch(
-        r"[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}", machine_id
-    ):
+    if not all(is_bare_endpoint(node.address) for node in (entry, leaf)):
+        raise HopNotRenderable("each TCP hop endpoint needs a bare address")
+    if not valid_machine_id(machine_id):
         raise HopNotRenderable("a TCP hop requires a machine UUID")
     settings = getattr(transport.profile, "tcp_hop_settings", None)
     if settings is None:

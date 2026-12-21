@@ -26,7 +26,7 @@ from typing import NamedTuple
 from uuid import uuid4
 
 from pydantic import ValidationError
-from sqlalchemy import select
+from sqlalchemy import String, select, tuple_, type_coerce
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
@@ -42,7 +42,7 @@ from control.app.settings import bound_settings
 from edge import relay as edge_relay
 from edge.egress import EgressNotRenderable, TcpHopExit
 from edge.registry import ConfigFormat, KeyScope, TransportMeta, discover, profile
-from edge.tcp_hop import render_tcp_hop
+from edge.tcp_hop import render_tcp_hop, valid_machine_id
 
 logger = logging.getLogger(__name__)
 
@@ -114,21 +114,21 @@ class EligibleExit(NamedTuple):
     owner_user_id: str | None
 
 
-def eligible_exits(*, require_serving: bool, include_disabled: bool = False):
+async def eligible_exits(
+    session: AsyncSession, *, require_serving: bool, include_disabled: bool = False,
+):
     """Project validated dedicated bindings for both scope checks and route labels."""
     from control.app.services.apply import cannot_serve_again  # noqa: PLC0415
 
     applicable = [state for state in NodeState if not cannot_serve_again(state)]
     entry = aliased(Node)
     near, far = aliased(NodeTransport), aliased(NodeTransport)
-    tcp = [name for name in discover() if transports.tcp_hop(name)]
-    # Encryption is randomized. Check presence here and compare the decrypted
-    # identities when resolving a route label or rendering the pair.
-    return (
+    installed = discover()
+    tcp = [name for name in installed if transports.tcp_hop(name)]
+    tunnels = [name for name, meta in installed.items() if meta.hop_expressible and name not in tcp]
+    candidates = (
         select(NodeTransport.id.label("listener_id"), Node.id.label("exit_id"),
-               Node.name, Node.location_label, Node.owner_user_id,
-               near.hop_machine_id.label("near_identity"),
-               far.hop_machine_id.label("far_identity"))
+               Node.name, Node.location_label, Node.owner_user_id)
         .select_from(NodeTransport)
         .join(near, near.id == NodeTransport.bound_hop_id)
         .join(far, far.id == near.peer_node_transport_id)
@@ -143,31 +143,46 @@ def eligible_exits(*, require_serving: bool, include_disabled: bool = False):
             near.node_id == NodeTransport.node_id, near.purpose == TransportPurpose.RELAY_ENTRY,
             far.node_id != near.node_id, far.purpose == TransportPurpose.RELAY_LEAF,
             far.peer_node_transport_id == near.id, far.transport_name == near.transport_name,
-            near.hop_machine_id.is_not(None) == near.transport_name.in_(tcp),
-            far.hop_machine_id.is_not(None) == far.transport_name.in_(tcp),
             near.dedicated.is_(True), far.dedicated.is_(True),
             near.enabled.is_(True), far.enabled.is_(True),
         )
     )
+
+    # Randomized encryption makes SQL equality meaningless. Validate the decrypted
+    # pair once, then require those exact stored ciphertexts in the consuming query.
+    # A concurrent change to either identity must invalidate the earlier decision.
+    near_token = type_coerce(near.hop_machine_id, String)
+    far_token = type_coerce(far.hop_machine_id, String)
+    identities = await session.execute(
+        candidates.with_only_columns(
+            near.id, far.id, near_token.label("near_token"), far_token.label("far_token"),
+            near.hop_machine_id, far.hop_machine_id,
+        ).where(near.transport_name.in_(tcp))
+    )
+    verified = [
+        (entry_id, leaf_id, entry_token, leaf_token)
+        for entry_id, leaf_id, entry_token, leaf_token, left, right in identities
+        if left == right and valid_machine_id(left)
+    ]
+    legacy = (
+        near.transport_name.in_(tunnels)
+        & near.hop_machine_id.is_(None) & far.hop_machine_id.is_(None)
+    )
+    matched = tuple_(near.id, far.id, near_token, far_token).in_(verified)
+    return candidates.where(legacy | (near.transport_name.in_(tcp) & matched))
 
 
 async def eligible_far_node(
     session: AsyncSession, row: NodeTransport, *, require_serving: bool = False,
 ) -> EligibleExit | None:
     """Only a live reciprocal binding supplies ownership. NULL ownership then means public."""
-    exits = eligible_exits(require_serving=require_serving).subquery()
+    exits = (await eligible_exits(session, require_serving=require_serving)).subquery()
     result = await session.execute(
-        select(exits.c.name, exits.c.location_label, exits.c.owner_user_id,
-               exits.c.near_identity, exits.c.far_identity)
+        select(exits.c.name, exits.c.location_label, exits.c.owner_user_id)
         .where(exits.c.listener_id == row.id)
     )
     exit_row = result.one_or_none()
-    if exit_row is None:
-        return None
-    name, location, owner, near_identity, far_identity = exit_row
-    if near_identity != far_identity:
-        return None
-    return EligibleExit(name, location, owner)
+    return EligibleExit(*exit_row) if exit_row is not None else None
 
 
 async def bound_owner(session: AsyncSession, row: NodeTransport) -> str | None:
@@ -273,6 +288,17 @@ async def dials_a_hop(session: AsyncSession, node_id: str) -> bool:
         .limit(1)
     )
     return result.first() is not None
+
+
+async def has_routing_hop(session: AsyncSession, node_id: str) -> bool:
+    """Direct sites can apply to a bound listener even without a shared exit."""
+    if await dials_a_hop(session, node_id):
+        return True
+    splitters = [name for name, meta in discover().items() if meta.splits_by_destination]
+    exits = await eligible_exits(session, require_serving=False)
+    return await session.scalar(exits.where(
+        NodeTransport.node_id == node_id, NodeTransport.transport_name.in_(splitters)
+    ).limit(1)) is not None
 
 
 def hop_view(node_transport: NodeTransport) -> edge_relay.HopEnd:

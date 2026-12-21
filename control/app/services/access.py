@@ -4,8 +4,8 @@ WHAT: Resolve active users' public selections, primary ownership and extra priva
       grants, intersected with an optional active link belonging to that user.
 WHY: A named link can lose its last node without becoming an inheriting link.
      A dedicated listener requires both its entry and the validated far node.
-HOW: Read current database columns in one statement per decision. Default to
-     serving nodes. Grant preparation can include nodes still being configured.
+HOW: Validate encrypted hop identities, then check current bindings and grants
+     together. Grant preparation can include nodes still being configured.
      Use update_user_scope and update_link_scope for edits. The lower-level
      set_* operations only flush selections for composition during admission.
 """
@@ -75,8 +75,9 @@ def node_scope(*, links: bool, require_serving: bool):
     )
 
 
-def transport_scope(
-    *, links: bool = True, require_serving: bool = True, include_disabled: bool = False,
+async def transport_scope(
+    session: AsyncSession, *, links: bool = True, require_serving: bool = True,
+    include_disabled: bool = False,
 ):
     """Project (user, link, listener) triples, checking both ends for the SAME link.
 
@@ -87,9 +88,9 @@ def transport_scope(
 
     allowed = node_scope(links=links, require_serving=require_serving).cte()
     far = allowed.alias()
-    exits = relay.eligible_exits(
-        require_serving=require_serving, include_disabled=include_disabled
-    ).subquery()
+    exits = (await relay.eligible_exits(
+        session, require_serving=require_serving, include_disabled=include_disabled
+    )).subquery()
     row = NodeTransport
     direct = row.dedicated.is_(False) & row.bound_hop_id.is_(None)
     return (
@@ -107,11 +108,15 @@ def transport_scope(
     )
 
 
-def credential_allowed(*, require_serving: bool = True, include_disabled: bool = False):
+async def credential_allowed(
+    session: AsyncSession, *, require_serving: bool = True, include_disabled: bool = False,
+):
     """Filter credentials in the same statement that reads their material."""
     return tuple_(
         Credential.user_id, Credential.subscription_id, Credential.node_transport_id
-    ).in_(transport_scope(require_serving=require_serving, include_disabled=include_disabled))
+    ).in_(await transport_scope(
+        session, require_serving=require_serving, include_disabled=include_disabled
+    ))
 
 
 async def effective_node_ids(
@@ -133,9 +138,9 @@ async def effective_transport_ids(
     *, require_serving: bool = True,
 ) -> set[str]:
     """Only enabled user listeners in the current effective scope."""
-    scope = transport_scope(
-        links=subscription_id is not None, require_serving=require_serving
-    ).subquery()
+    scope = (await transport_scope(
+        session, links=subscription_id is not None, require_serving=require_serving
+    )).subquery()
     query = select(scope.c.transport_id).where(scope.c.user_id == user_id)
     if subscription_id is not None:
         query = query.where(scope.c.subscription_id == subscription_id)
@@ -156,10 +161,11 @@ async def revoke_credentials(session: AsyncSession, credentials: Collection[Cred
 
 async def withdraw_ineligible(session: AsyncSession, *conditions) -> None:
     """Under the topology lock, record every old host before deleting lost identities."""
+    allowed = await credential_allowed(session, require_serving=False, include_disabled=True)
     lost = (
         select(Credential.id, Credential.subscription_id, NodeTransport.node_id)
         .join_from(Credential, NodeTransport, Credential.node_transport_id == NodeTransport.id)
-        .where(*conditions, ~credential_allowed(require_serving=False, include_disabled=True))
+        .where(*conditions, ~allowed)
     ).subquery()
     await session.execute(insert(PendingWithdrawal).from_select(
         ["subscription_id", "node_id"], select(lost.c.subscription_id, lost.c.node_id).distinct()

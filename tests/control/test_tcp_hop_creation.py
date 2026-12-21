@@ -201,3 +201,180 @@ async def test_ht_7_ht_8_entry_pair_and_closed_states(name, monkeypatch, reality
         session.get.side_effect = [near, peer]
         selected = await relay.exit_through_hop(session, hosts[0], listener)
         assert selected.outbound == closed[0]
+
+
+async def _dedicated_only(client, session, reality_params, transport="vless-xhttp"):
+    from control.app.services import users
+
+    from .conftest import hop_side
+
+    entry, leaf = await two_nodes(client)
+    await nodes.set_resolver(session, node_id=entry, resolver="192.0.2.53")
+    await nodes.enable_transport(
+        session, node_id=entry, transport_name="vless-reality", params=reality_params
+    )
+    owner = await users.create_user(session, nickname="owner")
+    await nodes.set_owner(session, node_id=leaf, owner_user_id=owner.id)
+    for node_id in (entry, leaf):
+        await nodes.set_node_state(session, node_id=node_id, state=NodeState.ACTIVE)
+    entry_params, leaf_params = {}, reality_params
+    if transport == "amneziawg":
+        entry_params = hop_side("10.45.0.1/24", "10.45.0.2/24")
+        leaf_params = hop_side("10.45.0.2/24", "10.45.0.1/24")
+    near, far = await relay.establish_hop(
+        session, entry_node_id=entry, leaf_node_id=leaf, dedicated=True,
+        transport_name=transport, entry_params=entry_params, leaf_params=leaf_params,
+    )
+    listener = await session.scalar(select(NodeTransport).where(
+        NodeTransport.bound_hop_id == near.id
+    ))
+    return owner, listener, near, far
+
+
+@pytest.mark.parametrize("broken", ["mismatch", "malformed", "missing", "unpaired"])
+async def test_dedicated_tcp_identity_limits_access_and_counts(
+    client, session, reality_params, broken,
+):
+    """HT-4, HT-7, PN-5: only the reciprocal pair with one valid UUID can serve a link."""
+    from control.app.services import access, console, listener_effects, subscriptions
+
+    owner, listener, near, far = await _dedicated_only(client, session, reality_params)
+    assert listener.id in await access.effective_transport_ids(session, owner.id)
+    assert len(await subscriptions.entries_for(session, owner)) == 2
+    effects = await listener_effects.listeners(session)
+    assert "1 eligible link." in effects[listener.id].audience
+    prepared = await access.transport_scope(session)
+    if broken == "mismatch":
+        far.hop_machine_id = "aaaaaaaa-0000-4000-8000-000000000057"
+    elif broken == "malformed":
+        near.hop_machine_id = far.hop_machine_id = "invalid"
+    elif broken == "missing":
+        near.hop_machine_id = far.hop_machine_id = None
+    else:
+        far.peer_node_transport_id = None
+    await session.flush()
+
+    # An identity change between validation and the credential query must also fail closed.
+    assert listener.id not in {row.transport_id for row in await session.execute(prepared)}
+    assert listener.id not in await access.effective_transport_ids(session, owner.id)
+    assert await relay.eligible_far_node(session, listener) is None
+    (ordinary,) = await subscriptions.entries_for(session, owner)
+    assert "via" not in ordinary.display_label
+    (row,) = await console.user_rows(session)
+    assert row.transports_served == row.transports_serving == 1
+    effects = await listener_effects.listeners(session)
+    assert "No links qualify" in effects[listener.id].audience
+    assert json.loads(await relay.tcp_entry_config(session, near))["outbounds"] == [
+        {"protocol": "blackhole"}
+    ]
+
+
+@pytest.mark.parametrize("transport", ["vless-xhttp", "amneziawg"])
+async def test_direct_sites_on_a_dedicated_only_entry(
+    client, session, reality_params, settings, transport,
+):
+    """HT-6, PN-5, PN-7: only the bound listener gains a split route on save."""
+    from control.app.models import OwnerList
+    from control.app.services import apply, routing
+
+    _, listener, near, far = await _dedicated_only(client, session, reality_params, transport)
+    entry, leaf = near.node_id, far.node_id
+    name = listener.config_name
+    assert not await relay.dials_a_hop(session, entry)
+    path = f"/panel/nodes/{entry}/direct"
+    assert "switch on" in (await client.get(path)).text
+    assert "switch on" not in (await client.get(f"/panel/nodes/{leaf}/direct")).text
+    await routing.add_owner_entry(session, which=OwnerList.ALWAYS, value="listed.example")
+    await routing.add_owner_entry(session, which=OwnerList.NEVER, value="via.listed.example")
+    before = await apply.render_for_node(session, near.node)
+    saved = await client.post(path, data={"on": "on", "resolver": "198.51.100.53"})
+    assert saved.status_code == 200
+    session.expire_all()
+    node = await nodes.get_node(session, entry)
+    assert node.direct_routing and node.direct_resolver == "198.51.100.53"
+    (switched,) = (await routing.screen(session, settings)).switched_on
+    assert switched.id == entry and switched.has_hop
+    after = await apply.render_for_node(session, node)
+    assert after["vless-reality"] == before["vless-reality"]
+    rules = json.loads(after[name])["routing"]["rules"]
+    assert [r["outboundTag"] for r in rules if r["inboundTag"] == ["in"]] == [
+        "refused", "hop", "direct", "hop"
+    ]
+
+
+@pytest.mark.parametrize("transport", ["vless-reality", "vless-xhttp"])
+@pytest.mark.parametrize("side", ["entry", "leaf"])
+async def test_rotate_tcp_listener_from_either_end(
+    client, session, reality_params, monkeypatch, transport, side,
+):
+    """HT-4, HT-5: rotate the listener once and push both ends with the original UUID."""
+    from unittest.mock import AsyncMock
+
+    from control.app.services import apply
+
+    entry, leaf = await two_nodes(client)
+    near, far = await relay.establish_hop(
+        session, entry_node_id=entry, leaf_node_id=leaf, transport_name=transport,
+        entry_params={}, leaf_params=reality_params,
+    )
+    near_id, far_id = near.id, far.id
+    selected = near_id if side == "entry" else far_id
+    identity = near.hop_machine_id
+    old = nodes.render_params(far)
+    push = AsyncMock(return_value={entry: None, leaf: None})
+    monkeypatch.setattr(apply, "apply_many", push)
+    result = await client.post(f"/api/transports/{selected}/rotate-keys")
+    assert result.status_code == 200 and result.json()["complete"]
+    assert result.json()["node_transport_id"] == selected
+    assert "per-user credentials" not in result.json()["rotated"]
+    push.assert_awaited_once()
+    assert {row.id for row in push.await_args.args[1]} == {near_id, far_id}
+
+    session.expire_all()
+    near = await session.get(NodeTransport, near_id)
+    far = await session.get(NodeTransport, far_id)
+    assert near.hop_machine_id == far.hop_machine_id == identity
+    assert near.params == json.loads(near.secrets) == {}
+    new = nodes.render_params(far)
+    for key in ("public_key", "private_key", "short_id"):
+        assert old[key] != new[key]
+    if transport == "vless-xhttp":
+        assert old["xhttp_path_secret"] != new["xhttp_path_secret"]
+    assert new["port"] == old["port"] and new["decoy_host"] == old["decoy_host"]
+    assert "private_key" not in far.params
+    outbound = json.loads(relay.render_end(near, far))["outbounds"][0]
+    inbound = json.loads(relay.render_end(far, near))["inbounds"][0]
+    assert outbound["streamSettings"]["realitySettings"]["publicKey"] == new["public_key"]
+    assert inbound["streamSettings"]["realitySettings"]["privateKey"] == new["private_key"]
+
+
+@pytest.mark.parametrize("invalid", ["leaf", "entry", "identity"])
+async def test_invalid_tcp_rotation_never_stores_either_end(
+    client, session, reality_params, monkeypatch, invalid,
+):
+    """HT-3, HT-5: refuse invalid settings or pair before storing any rotated material."""
+    from unittest.mock import AsyncMock, Mock
+
+    from control.app.errors import DomainError
+    from control.app.services import apply, rotation
+
+    entry, leaf = await two_nodes(client)
+    near, far = await relay.establish_hop(
+        session, entry_node_id=entry, leaf_node_id=leaf, transport_name="vless-xhttp",
+        entry_params={}, leaf_params=reality_params,
+    )
+    if invalid == "leaf":
+        far.params = {**far.params, "port": 65536}
+    elif invalid == "entry":
+        near.params = {"port": 8444}
+    else:
+        far.hop_machine_id = "invalid"
+    await session.flush()
+    store = Mock(wraps=rotation._store)
+    push = AsyncMock()
+    monkeypatch.setattr(rotation, "_store", store)
+    monkeypatch.setattr(apply, "apply_many", push)
+    with pytest.raises(DomainError):
+        await rotation.rotate_keys(session, node_transport_id=near.id)
+    store.assert_not_called()
+    push.assert_not_awaited()

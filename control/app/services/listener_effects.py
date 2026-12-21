@@ -87,13 +87,15 @@ async def listeners(
     withdrawn_only: bool = False,
 ) -> dict[str, Effect]:
     """Count potential offers, including disabled listeners but never broken bindings."""
-    eligible = access.transport_scope(require_serving=False, include_disabled=True).subquery()
+    eligible = (await access.transport_scope(
+        session, require_serving=False, include_disabled=True
+    )).subquery()
     counts = (
         select(eligible.c.transport_id, func.count().label("total"))
         .group_by(eligible.c.transport_id).subquery()
     )
     exits = (
-        relay.eligible_exits(require_serving=False, include_disabled=True)
+        (await relay.eligible_exits(session, require_serving=False, include_disabled=True))
         .add_columns(Node.state.label("far_state")).subquery()
     )
     row = NodeTransport
