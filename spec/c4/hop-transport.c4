@@ -5,7 +5,7 @@ views {
     owner -> hashi.controlPlane.panel 'GET /panel/hops/new'
     alt {
       when 'Creating a hop' {
-        hashi.controlPlane.panel -> owner 'Offers XHTTP + Reality by default, Reality over TCP, or AmneziaWG · HT-1'
+        hashi.controlPlane.panel.establishHop -> owner 'Offers XHTTP + Reality by default, Reality over TCP, or AmneziaWG · HT-1'
         owner -> hashi.controlPlane.panel 'POST /panel/hops'
       }
       when 'Upgrading an existing installation' {
@@ -13,12 +13,12 @@ views {
       }
     }
     alt {
-      when 'The selected pair cannot use the supplied endpoint or placed port' {
+      when 'The selected pair has equivalent addresses, entry-side TCP settings, invalid leaf settings or a listener conflict' {
         hashi.controlPlane.services -> owner 'Rejects the pair without saving either end or changing another hop · HT-3'
       }
       when 'Creating a valid TCP pair' {
         hashi.controlPlane.services -> hashi.database 'Mints a separate machine identity for each hop. It contributes to no user count and appears in no subscription · HT-4'
-        hashi.controlPlane.services -> hashi.edge 'Supplies both node records, placed ports, selected transport and hop identity · HT-5'
+        hashi.controlPlane.services -> hashi.edge 'Supplies both node records, the placed leaf listener settings, resolved transport profile and hop identity · HT-5'
         hashi.edge -> hashi.controlPlane.services 'Renders both Xray configurations without I/O. Entry dials the selected leaf address and placed listener port using matching Reality settings and the leaf-specific decoy. XHTTP settings agree when selected · HT-5'
       }
     }
@@ -44,29 +44,31 @@ views {
         hashi.entryNode -> user 'Explicitly fails closed. Neither direct egress nor another hop takes over · HT-8'
       }
     }
-    hashi.controlPlane.services.healthWatch -> hashi.entryNode 'Checks the configured hop for traffic flow on either transport. An open listener alone cannot establish health. An unavailable reading stays unknown · HT-9'
+    hashi.controlPlane.services.healthWatch -> hashi.entryNode 'Fetches through each checked listener and compares its observed exit with the expected leaf. An open listener alone cannot establish health. An unavailable reading stays unknown · HT-9'
     hashi.entryNode -> hashi.controlPlane.services.healthWatch 'Reports hop health without identifying users or logging their traffic · HT-9'
   }
   dynamic view ht3 {
     title 'HT-3. Verify the route on the isolated stand'
     variant sequence
-    owner -> hashi.controlPlane.panel 'Creates an XHTTP + Reality hop and applies both ends'
+    owner -> hashi.controlPlane.panel 'Applies a mixed pair on a fresh stand. Each TCP option runs once as the shared hop and once as the dedicated hop, alongside AmneziaWG'
     user -> hashi.entryNode 'Connects to the stand entry'
     hashi.entryNode -> hashi.leafNode 'Stand address observer sees the leaf address for ordinary traffic · HT-10'
     hashi.entryNode -> user 'A listed direct destination observes the entry address · HT-10'
     owner -> hashi.leafNode 'Stops only the stand hop listener'
-    hashi.entryNode -> user 'Ordinary request fails and the observer receives no request from the entry · HT-10'
+    hashi.entryNode -> user 'Traffic needing the cut hop stops. The sibling still exits through its leaf, direct destinations still see the entry and refused destinations stay unreachable · HT-10'
+    owner -> hashi.controlPlane.panel 'Reapplies the configuration to restore the cut listener'
+    hashi.entryNode -> hashi.leafNode 'The restored route again reaches its intended leaf and the listener health check passes · HT-10'
   }
   dynamic view ht4 {
     title 'HT-4. Decide separately whether to move the real fleet'
     description 'M47.4 is a protected owner decision. Stand evidence alone leaves the active flow in place.'
     variant sequence
     alt {
-      when 'Field evidence or owner approval is pending' {
+      when 'Isolation, comparable measurements or owner authorization is missing' {
         owner -> hashi.entryNode 'Retains the active AmneziaWG flow. Field decision needs side-by-side throughput, connection setup time and leaf CPU under load · HT-11'
       }
       when 'Owner selects a reachable leaf and authorizes a time after reviewing field measurements' {
-        owner -> hashi.entryNode 'At the chosen time verifies the owner devices exit through the chosen TCP leaf. Dissolves the old hop only on explicit owner direction · HT-11'
+        owner -> hashi.entryNode 'At the chosen time verifies the owner devices exit through the chosen TCP leaf. Retires the old flow only after a recorded pass and separate owner direction on timing · HT-11'
       }
     }
   }
