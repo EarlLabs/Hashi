@@ -367,7 +367,7 @@ async def artifacts_for_node(
         if address:
             entries = await subscriptions.device_entries(session, subscription, over=user_facing)
             page = subscriptions.subscription_page(
-                f"https://{address}", name, compatible=bool(entries)
+                f"https://{address}", name, entries=entries
             )
             artifacts.extend([
                 delivery.Artifact(name, delivery.Page.HTML, page),

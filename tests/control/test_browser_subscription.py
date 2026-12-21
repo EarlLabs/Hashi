@@ -47,6 +47,8 @@ async def test_rr1_rr4_rr6_navigation(endpoint, accept):
     assert page.headers["content-type"].startswith("text/html")
     assert page.text.count("href=") == 1
     assert 'href="?format=v1-uri-list"' in page.text
+    assert "V2Box" not in page.text
+    assert "Direct traffic" not in page.text
     assert PATH.split("/")[-1] not in page.text
     assert page.headers["referrer-policy"] == "no-referrer"
     assert "no-store" in page.headers["cache-control"]
@@ -54,6 +56,23 @@ async def test_rr1_rr4_rr6_navigation(endpoint, accept):
     assert "set-cookie" not in page.headers
     lookup.assert_awaited_once()
     render.assert_not_awaited()
+
+
+@pytest.mark.parametrize("switches", [(False,), (False, False), (False, True), (True,)])
+async def test_rr1_rr4_choices_follow_eligible_listeners(endpoint, switches):
+    """RR-1 RR-4: only an eligible listener with bypass offers rules and the warning."""
+    client, _, _ = endpoint
+    delivery.subscriptions.device_entries.return_value = [
+        delivery.subscriptions.DeviceEntry({}, enabled) for enabled in switches
+    ]
+    page = await client.get(PATH, headers=NAVIGATION)
+    assert page.status_code == 200
+    assert 'href="?format=v1-uri-list"' in page.text
+    assert 'href="?format=v2box-plain"' in page.text
+    assert "Import V2Box · Plain" in page.text
+    assert ("v2box-rules" in page.text) == any(switches)
+    assert ("Import V2Box · With rules" in page.text) == any(switches)
+    assert ("Direct traffic exposes your address" in page.text) == any(switches)
 
 
 @pytest.mark.parametrize("body", [b"", b"cGxhaW4="])

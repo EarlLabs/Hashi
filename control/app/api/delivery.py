@@ -131,7 +131,7 @@ async def deliver_subscription(
         return Response(
             content=subscriptions.subscription_page(
                 request.app.state.settings.public_base_url, token,
-                compatible=bool(await subscriptions.device_entries(session, subscription)),
+                entries=await subscriptions.device_entries(session, subscription),
             ),
             media_type="text/html",
             headers={

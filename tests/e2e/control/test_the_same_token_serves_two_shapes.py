@@ -30,6 +30,8 @@ from urllib.parse import parse_qs, urlsplit
 import httpx
 import pytest
 
+from tests.control._panel_dom import dom, one
+
 OPERATOR = {"username": "owner", "password": "e2e-operator-password"}
 
 # The console asks with htmx, and since M9.6 nothing here answers a header-less POST
@@ -402,8 +404,42 @@ async def test_rr_1_to_rr_6_browser_download_and_app_refresh(operator, client, u
             pytest.fail("delivery response set a cookie", pytrace=False)
         return response
 
+    async def set_bypass(state):
+        assert (await operator.post("/panel/login", data=OPERATOR)).status_code == 303
+        screen = dom((await operator.get("/panel/transports")).text)
+        row = one(screen, f".//tr[td='{unique}-json']")
+        form = one(row, ".//form[@hx-post]")
+        csrf = one(form, ".//input[@name='csrf_token']").get("value")
+        assert one(form, ".//input[@name='state']").get("value") == state
+        changed = await operator.post(
+            form.attrib["hx-post"], data={"csrf_token": csrf, "state": state}, headers=HTMX,
+        )
+        assert changed.status_code == 200
+        client.cookies.clear()
+
     client.cookies.clear()
-    page = await fetch(path, browser)
+    initial = await fetch(path, browser)
+    off = DownloadPage()
+    off.feed(initial.text)
+    if (
+        not off.passive or len(off.downloads) != 3
+        or off.downloads[0] != ("?format=v1-uri-list", True)
+        or off.downloads[2] != ("?format=v2box-plain", True)
+        or "v2box-rules" in initial.text or "With rules" in initial.text
+        or "Direct traffic" in initial.text
+    ):
+        pytest.fail("expected only the ordinary and plain choices by default", pytrace=False)
+    before = await fetch(path, {})
+    plain_json = await fetch(path + "?format=v2box-plain", {})
+    rules_path = path + "?format=v2box-rules"
+    await set_bypass("on")
+    try:
+        page = await fetch(path, browser)
+        selected = await fetch(rules_path, browser)
+        refreshed = await fetch(rules_path, {})
+    finally:
+        await set_bypass("off")
+
     assert page.status_code == 200
     assert page.headers["content-type"].startswith("text/html")
     assert page.headers["referrer-policy"] == "no-referrer"
@@ -412,8 +448,14 @@ async def test_rr_1_to_rr_6_browser_download_and_app_refresh(operator, client, u
     parsed.feed(page.text)
     if not parsed.passive or len(parsed.downloads) != 5:
         pytest.fail("expected passive markup and both V2Box choices", pytrace=False)
-    if parsed.downloads[0] != ("?format=v1-uri-list", True):
-        pytest.fail("ordinary list download missing", pytrace=False)
+    if parsed.downloads[:3] != off.downloads or "Direct traffic exposes" not in page.text:
+        pytest.fail("opt-in changed plain choices or omitted the warning", pytrace=False)
+    if (await fetch(path, browser)).content != initial.content:
+        pytest.fail("disabling bypass did not restore the plain page", pytrace=False)
+    if selected.content != refreshed.content or not any(
+        unique in item["remarks"] for item in selected.json()
+    ):
+        pytest.fail("explicit rules refresh lost the selected listener", pytrace=False)
     outside_links = page.text
     for index, variant in enumerate(("v2box-plain", "v2box-rules")):
         query = "?format=" + variant
@@ -441,9 +483,13 @@ async def test_rr_1_to_rr_6_browser_download_and_app_refresh(operator, client, u
 
     if token in outside_links:
         pytest.fail("unexpected bearer credential outside the import links", pytrace=False)
+    if (await fetch(rules_path, {})).content != plain_json.content:
+        pytest.fail("disabled rules URL did not refresh as plain JSON", pytrace=False)
     plain = await fetch(path + parsed.downloads[0][0], browser)
     assert plain.status_code == 200
     assert plain.headers["content-type"].startswith("text/plain")
+    if plain.content != before.content:
+        pytest.fail("bypass changed the ordinary list", pytrace=False)
     for headers in ({}, {"accept": "text/html"}, {**browser, "accept": "*/*"}):
         app = await fetch(path, headers)
         assert app.status_code == 200

@@ -321,16 +321,19 @@ _PAGE = Environment(
 ).get_template("subscription.html")
 
 
-def subscription_page(origin: str, name: str, *, compatible: bool) -> bytes:
-    """Encode the whole refresh URL as a single parameter of the app URL."""
+def subscription_page(origin: str, name: str, *, entries: Sequence[DeviceEntry]) -> bytes:
+    """Offer variants only for the listeners eligible on this link and host."""
+    with_rules = any(entry.bypass for entry in entries)
     choices = []
-    if compatible:
+    if entries:
         for variant, title in ((Variant.PLAIN, "Plain"), (Variant.RULES, "With rules")):
+            if variant is Variant.RULES and not with_rules:
+                continue
             query = "?" + urlencode({"format": variant.value})
             target = f"{origin}/sub/{quote(name, safe='')}{query}"
             install = "v2box://install-sub?url=" + quote(target, safe="")
             choices.append((title, install + "#" + quote(f"Hashi {title}"), query, variant.value))
-    return _PAGE.render(choices=choices).encode()
+    return _PAGE.render(choices=choices, with_rules=with_rules).encode()
 
 
 async def config_files_for(
