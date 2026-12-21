@@ -9,7 +9,7 @@ from sqlalchemy import func, select
 from control.app.models import Credential, NodeState, NodeTransport
 from control.app.services import nodes, relay, topology, transports
 
-from ._panel_dom import dom, one
+from ._panel_dom import dom, one, text_of
 from .conftest import confirm_panel_hop, two_nodes
 
 
@@ -282,7 +282,15 @@ async def test_direct_sites_on_a_dedicated_only_entry(
     name = listener.config_name
     assert not await relay.dials_a_hop(session, entry)
     path = f"/panel/nodes/{entry}/direct"
-    assert "switch on" in (await client.get(path)).text
+    dialog = dom((await client.get(path)).text)
+    one(dialog, ".//button[@name='on'][@value='on']", label="switch on")
+    hint = text_of(one(dialog, ".//*[@id='node-direct-hint']"))
+    assert "listeners with a hop look up direct sites here" in hint
+    assert "Other lookups on those listeners go through their assigned hop" in hint
+    explanation = text_of(one(dialog, ".//*[@class='dialog-body']"))
+    assert "listeners that use a hop and support direct routing" in explanation
+    assert "uses its assigned hop and stops if that hop fails" in explanation
+    assert "Listeners without a hop keep their local exit" in explanation
     assert "switch on" not in (await client.get(f"/panel/nodes/{leaf}/direct")).text
     await routing.add_owner_entry(session, which=OwnerList.ALWAYS, value="listed.example")
     await routing.add_owner_entry(session, which=OwnerList.NEVER, value="via.listed.example")
