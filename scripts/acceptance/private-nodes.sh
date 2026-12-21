@@ -44,7 +44,11 @@ case "${1:-}" in
     existing=$("${compose[@]}" ps -aq)
     [[ -z "$existing" ]] || die
     docker image inspect hashi-e2e-m43-prober >/dev/null || die
-    docker build -t hashi-e2e-m44-device - < .e2e/private-device.Dockerfile
+    if [[ ${M47_EMPTY_STAND:-0} == 1 ]]; then
+      docker image inspect hashi-e2e-m44-device >/dev/null || die
+    else
+      docker build -t hashi-e2e-m44-device - < .e2e/private-device.Dockerfile
+    fi
     "${compose[@]}" up -d --pull never
     docker cp .e2e/private_node_control.py "$control:/tmp/private_node_control.py"
     docker cp .e2e/private_ssh.py "$control:/tmp/private_ssh.py"
@@ -83,6 +87,50 @@ sys.exit(1)' >/dev/null 2>&1 || { echo M44_OBSERVER_START >&2; exit 1; }
     [[ $# == 1 ]] || die
     cpctl client-document | box device env HASHI_SUBSCRIPTION_STDIN=1 HASHI_XRAY=/usr/local/bin/xray \
       python3 /tmp/check-client.py "$1"
+    ;;
+  tcp)
+    [[ $# == 3 && $2 =~ ^(shared|dedicated)$ && $3 =~ ^vless-(reality|xhttp)$ ]] || die
+    cpctl "$2" "$3"
+    ;;
+  tcp-health) [[ $# == 2 && $2 =~ ^(pass|fail)$ ]] || die; cpctl tcp-health "$2" ;;
+  identities) [[ $# == 1 ]] || die; cpctl identities ;;
+  routing)
+    [[ $# == 1 ]] || die
+    box private sh -ec 'cat >/run/private-stand/observer.py' < .e2e/private_exit_observer.py
+    "${compose[@]}" exec -d private python3 -B /run/private-stand/observer.py 192.88.99.13 18044
+    for role in entry shared private; do
+      box "$role" sh -ec 'cat >/run/private-stand/observer.py' < .e2e/private_exit_observer.py
+      "${compose[@]}" exec -d "$role" python3 -B /run/private-stand/observer.py 127.0.0.1 18044
+      box "$role" python3 -c '
+import http.client, time
+for _ in range(30):
+    connection = http.client.HTTPConnection("127.0.0.1", 18044, timeout=1)
+    try:
+        connection.request("GET", "/")
+        if connection.getresponse().read() == b"127.0.0.1":
+            break
+    except OSError:
+        pass
+    finally:
+        connection.close()
+    time.sleep(0.1)
+else:
+    raise SystemExit("Refused-range observer unavailable.")'
+    done
+    cpctl routing
+    ;;
+  cut-tcp)
+    [[ $# == 2 && $2 =~ ^(shared|private)$ ]] || die
+    box "$2" python3 - < .e2e/private_cut_tcp.py
+    ;;
+  tcp-check)
+    [[ $# == 4 && $2 =~ ^(assigned|ordinary)$ && $3 =~ ^(ordinary|xhttp|dedicated)$ && $4 =~ ^(entry|closed|refused|shared|private)$ ]] || die
+    if [[ $4 == closed ]]; then box observer touch /run/private-stand/watch; fi
+    measure link "$2" "$3" "$4"
+    if [[ $4 == closed ]]; then
+      box observer test ! -e /run/private-stand/received
+      box observer rm /run/private-stand/watch
+    fi
     ;;
   check-shared) [[ $# == 1 ]] || die; ordinary ;;
   apply)

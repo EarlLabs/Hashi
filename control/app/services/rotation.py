@@ -50,6 +50,7 @@ from control.app.services import (
     placement,
     probe_credentials,
     relay,
+    transports,
 )
 from control.app.settings import bound_settings
 from edge.registry import KeyScope, discover, profile
@@ -196,10 +197,10 @@ async def rotate_keys(
     ONE END OF A HOP IS NOT ROTATED ALONE. A hop is two rows that render as a pair: the
     far end's configuration is built from this end's public half, and a transport may
     also declare material both ends must hold the same copy of
-    (``KeySpec.shared_between_peers``, docs/decisions.md 2026-08-09). So a rotation here
-    re-mints this end, copies whatever is declared symmetric into the far end, checks
-    that the two still render as a working tunnel, writes BOTH rows in one transaction,
-    and pushes both nodes.
+    (``KeySpec.shared_between_peers``, docs/decisions.md 2026-08-09). For a TCP hop,
+    either end selects the leaf's listener material. For symmetric peers, re-mint
+    this end and copy the declared shared values to the far end. Validate the pair,
+    commit together and push both nodes.
 
     Both rows in one transaction is the part that is not negotiable, and it is why this
     is not merely a reordering of the commit and the push. Until this function did that,
@@ -240,15 +241,20 @@ async def rotate_keys(
         if node_transport.purpose in TransportPurpose.relays()
         else None
     )
-    held = json.loads(node_transport.secrets)
-    peer_held = json.loads(peer.secrets) if peer is not None else {}
+    # TCP has a single listener. Keep the requested end for audit and apply order.
+    tcp_pair = peer is not None and transports.tcp_hop(node_transport.transport_name)
+    target, other = node_transport, peer
+    if tcp_pair and node_transport.purpose == TransportPurpose.RELAY_ENTRY:
+        target, other = peer, node_transport
+    held = json.loads(target.secrets)
+    peer_held = json.loads(other.secrets) if other is not None else {}
 
     # Existing operator-supplied parameters, with the freshly minted values over the
     # top. Validated BEFORE anything is written, so a rotation that would produce an
     # invalid config leaves the node exactly as it was.
     surviving = {
         key: value
-        for key, value in node_transport.params.items()
+        for key, value in target.params.items()
         if key not in minted.params
     }
     # Every secret in play, at both ends: a refusal at either one is composed from a
@@ -262,7 +268,13 @@ async def rotate_keys(
     )
 
     peer_validated: dict = {}
-    if peer is not None:
+    if tcp_pair:
+        # The outbound must still be empty. Check the actual record so a
+        # malformed entry cannot be silently repaired by discarding its fields.
+        relay.check_renders_as_a_pair(
+            target, other, end_params=validated, peer_params={**other.params, **peer_held}
+        )
+    elif peer is not None:
         # Only what the transport DECLARED as symmetric crosses to the far end. Its own
         # private half is not re-minted here: rotating this end is about this node's
         # material, and the far end's key was not exposed by anything that happened to
@@ -288,12 +300,12 @@ async def rotate_keys(
             node_transport, peer, end_params=validated, peer_params=peer_validated
         )
 
-    _store(node_transport, validated, secret_names=set(minted.secrets))
+    _store(target, validated, secret_names=set(minted.secrets))
     outcome.rotated.extend(sorted(minted.params) + sorted(minted.secrets))
-    if peer is not None:
+    if peer is not None and not tcp_pair:
         _store(peer, peer_validated, secret_names=set(peer_held) | set(minted.secrets))
 
-    if include_clients:
+    if include_clients and not tcp_pair:
         client_specs = [
             spec for spec in meta.key_material if spec.scope is KeyScope.CLIENT
         ]

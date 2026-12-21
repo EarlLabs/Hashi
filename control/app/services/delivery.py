@@ -341,7 +341,7 @@ async def artifacts_for_node(
     # confers no right to publish even an empty artifact for another link.
     held = select(Credential.subscription_id).where(
         Credential.node_transport_id.in_([row.id for row in user_facing]),
-        access.credential_allowed(require_serving=False),
+        await access.credential_allowed(session, require_serving=False),
     )
     live = await session.scalars(select(Subscription).where(Subscription.id.in_(held)))
     artifacts: list[delivery.Artifact] = []
@@ -383,7 +383,7 @@ async def owner_artifact_hashes(session: AsyncSession, node: Node, owner_id: str
     """Only hashes of allowed filenames travel to the host, never a new fetch credential."""
     local = select(Credential.subscription_id).join(
         NodeTransport, NodeTransport.id == Credential.node_transport_id
-    ).where(NodeTransport.node_id == node.id, access.credential_allowed())
+    ).where(NodeTransport.node_id == node.id, await access.credential_allowed(session))
     pending = select(PendingWithdrawal.subscription_id).where(PendingWithdrawal.node_id == node.id)
     tokens = await session.scalars(select(Subscription.token).where(
         Subscription.user_id == owner_id, Subscription.id.in_(local),
@@ -404,7 +404,7 @@ async def unaffected_artifact_hashes(
     pending = select(PendingWithdrawal.subscription_id).where(PendingWithdrawal.node_id == node.id)
     local = select(Credential.subscription_id).join(
         NodeTransport, NodeTransport.id == Credential.node_transport_id
-    ).where(NodeTransport.node_id == node.id, access.credential_allowed())
+    ).where(NodeTransport.node_id == node.id, await access.credential_allowed(session))
     tokens = await session.scalars(select(Subscription.token).where(
         Subscription.id.in_(local), Subscription.revoked_at.is_(None), Subscription.id.not_in(held),
         Subscription.id.not_in(pending),

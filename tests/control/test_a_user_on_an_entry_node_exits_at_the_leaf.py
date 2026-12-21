@@ -755,8 +755,9 @@ async def test_pn_9_pn_10_panel_dedicated_route(
     assert reassigned.status_code == 200 and "apply second to update credentials" in reassigned.text
 
 
+@pytest.mark.parametrize("carrier", [HOP_TRANSPORT, "vless-xhttp"])
 async def test_pn_3_pn_5_independent_links_on_a_shared_private_route(
-    client, session, reality_params, hop_params, monkeypatch,
+    client, session, reality_params, hop_params, monkeypatch, carrier,
 ):
     """PN-3, PN-5: private grants and link picks govern all three render paths."""
     from sqlalchemy import select
@@ -789,11 +790,16 @@ async def test_pn_3_pn_5_independent_links_on_a_shared_private_route(
         session, node_id=leaf_id, transport_name=USER_TRANSPORT, params=reality_params
     )
     near, far = "10.45.0.1/24", "10.45.0.2/24"
+    tcp = carrier != HOP_TRANSPORT
     await relay.establish_hop(
-        session, entry_node_id=entry, leaf_node_id=leaf_id, transport_name=HOP_TRANSPORT,
+        session, entry_node_id=entry, leaf_node_id=leaf_id, transport_name=carrier,
         dedicated=True,
-        entry_params={**hop_params, "tunnel_address": near, "peer_tunnel_address": far},
-        leaf_params={**hop_params, "tunnel_address": far, "peer_tunnel_address": near},
+        entry_params={} if tcp else {
+            **hop_params, "tunnel_address": near, "peer_tunnel_address": far,
+        },
+        leaf_params={**reality_params, "port": 8444} if tcp else {
+            **hop_params, "tunnel_address": far, "peer_tunnel_address": near,
+        },
     )
     listener = await session.scalar(select(NodeTransport).where(
         NodeTransport.bound_hop_id.is_not(None)
@@ -835,3 +841,118 @@ async def test_pn_3_pn_5_independent_links_on_a_shared_private_route(
     await nodes.set_node_state(session, node_id=leaf_id, state=NodeState.RETIRED)
     assert not (await session.execute(held)).all()
     assert not await bound_subjects()
+
+
+async def test_ht_11_reviewing_a_tcp_route_keeps_the_existing_awg_exit(
+    client, session, reality_params, hop_params,
+):
+    """HT-11: a separate TCP review leaves both serving AmneziaWG ends and grants intact."""
+    from hashlib import sha256
+
+    from control.app.services import users
+
+    entry = await entry_node_serving_users(client, session, reality_params)
+    leaf = await hop_to_a_leaf(client, hop_params, entry)
+    await nodes.set_node_state(session, node_id=leaf, state=NodeState.ACTIVE)
+    owner = await users.create_user(session, nickname="primary")
+    draft = await nodes.create_node(
+        session, name="candidate", address="192.0.2.77", location_label="Test",
+        owner_user_id=owner.id,
+    )
+
+    async def current():
+        session.expire_all()
+        (near, far), = await relay.list_hops(session)
+        assert near.enabled and far.enabled and relay.paired(near, far)
+        assert near.node.state == far.node.state == NodeState.ACTIVE
+        assert near.transport_name == HOP_TRANSPORT and not near.dedicated
+        assert (near.node_id, far.node_id) == (entry, leaf)
+        assert await relay.exit_through_hop(session, near.node) == ENTRY_EXIT_ADDRESS
+        configs = await apply.render_for_node(session, near.node)
+        assert json.loads(configs[USER_TRANSPORT])["inbounds"][0]["settings"]["clients"]
+        # Compare both configurations without printing key material on failure.
+        pair = [configs, await apply.render_for_node(session, far.node)]
+        return near.id, far.id, sha256(json.dumps(pair, sort_keys=True).encode()).digest()
+
+    candidate = draft.id
+    before = await current()
+    review = await client.post("/panel/hops", data={
+        "entry_node_id": entry, "leaf_node_id": candidate, "dedicated": "yes",
+        "transport_name": "vless-xhttp", "vless-xhttp-leaf-port": "8444",
+        "vless-xhttp-leaf-decoy_host": "www.example.com",
+        "vless-xhttp-leaf-decoy_port": "443",
+        "vless-xhttp-leaf-server_names": "www.example.com",
+    })
+    assert review.status_code == 200 and 'name="confirmation"' in review.text
+    assert "candidate" in review.text and "TCP 8444" in review.text
+    assert "outbound only" in review.text and "dedicated" in review.text
+    assert await current() == before
+    assert not await relay.hop_ends(session, candidate)
+
+
+@pytest.mark.parametrize("shared_tcp", [True, False])
+async def test_ht_1_ht_7_ht_8_pn_5_mixed_hops_bind_and_render(
+    client, session, reality_params, hop_params, shared_tcp
+):
+    """HT-1, HT-7, HT-8, PN-5: a dedicated listener binds alongside a different shared transport."""
+    from sqlalchemy import select
+
+    from control.app.models import NodeTransport
+
+    entry = await entry_node_serving_users(client, session, reality_params)
+    user = (await client.post("/api/users", json={"nickname": "owner"})).json()["id"]
+    for dedicated in (False, True):
+        index = 1 + int(dedicated)
+        leaf = (await client.post("/api/nodes", json={
+            "name": f"exit-{index}", "address": f"192.0.2.{index}", "location_label": "fixture",
+        })).json()["id"]
+        if dedicated:
+            await nodes.set_owner(session, node_id=leaf, owner_user_id=user)
+        if shared_tcp != dedicated:
+            params = dict(transport_name="vless-xhttp", entry_params={}, leaf_params=reality_params)
+        else:
+            params = dict(transport_name=HOP_TRANSPORT,
+                          entry_params=dict(hop_params, tunnel_address=ENTRY_TUNNEL,
+                                            peer_tunnel_address=LEAF_TUNNEL),
+                          leaf_params=dict(hop_params, tunnel_address=LEAF_TUNNEL,
+                                           peer_tunnel_address=ENTRY_TUNNEL))
+        response = await client.post("/api/hops", json={
+            "entry_node_id": entry, "leaf_node_id": leaf, "dedicated": dedicated, **params,
+        })
+        assert response.status_code == 201
+    near = response.json()["entry"]["id"]
+    listener = (await session.scalars(select(NodeTransport).where(
+        NodeTransport.node_id == entry, NodeTransport.bound_hop_id == near))).one()
+    assert listener.dedicated
+    configs = await apply.render_for_node(session, await nodes.get_node(session, entry))
+    hop = json.loads(configs[listener.config_name])["outbounds"][0]
+    assert hop["protocol"] == ("freedom" if shared_tcp else "vless")
+    placed = await nodes.get_node(session, entry)
+    ends = await relay.hop_ends(session, entry)
+    tcp_end = next(end for end in ends if end.hop_machine_id)
+    tcp_peer = await relay.peer_of(session, tcp_end)
+    leaf_configs = await apply.render_for_node(session, tcp_peer.node)
+    assert tcp_peer.config_name in leaf_configs
+    assert leaf_configs == await apply.render_for_node(session, tcp_peer.node)
+    tcp_peer.enabled = False
+    closed = await apply.render_for_node(session, placed)
+    for row in await nodes.user_facing_on(session, entry):
+        outbound = json.loads(closed[row.config_name])["outbounds"][0]
+        if row.dedicated != shared_tcp:
+            assert outbound == {"tag": "hop", "protocol": "blackhole"}
+        else:
+            assert outbound["protocol"] == "freedom" and outbound["sendThrough"]
+    if tcp_end.dedicated:
+        tcp_peer.enabled = True
+        ordinary = next(row for row in await nodes.user_facing_on(session, entry)
+                        if not row.dedicated)
+        tcp_peer.peer_node_transport_id = None
+        for missing in (False, True):
+            if missing:
+                await session.delete(tcp_peer)
+            await session.flush()
+            reapplied = await apply.render_for_node(session, placed)
+            private = json.loads(reapplied[listener.config_name])
+            assert private["outbounds"][0] == {"tag": "hop", "protocol": "blackhole"}
+            assert private["inbounds"][0]["settings"]["clients"] == []
+            assert reapplied[ordinary.config_name] == configs[ordinary.config_name]

@@ -2024,7 +2024,7 @@ async def node_rows(session: AsyncSession, settings: Settings) -> list[NodeRow]:
     ends = {row.id: row for node in fleet for row in node.transports}
     current_rows: set[str] = set()
     drift = {n.id: await drift_of(session, n, current_rows=current_rows) for n in fleet}
-    eligible = access.transport_scope().subquery()
+    eligible = (await access.transport_scope(session)).subquery()
     available_rows = set(await session.scalars(select(eligible.c.transport_id).distinct()))
     route_notes = {}
     for node in fleet:
@@ -2391,7 +2391,7 @@ async def where_their_link_works(session: AsyncSession, user_ids: Sequence[str])
         select(Node)
         .join(NodeTransport, NodeTransport.node_id == Node.id)
         .join(Credential, Credential.node_transport_id == NodeTransport.id)
-        .where(Credential.user_id.in_(list(user_ids)), access.credential_allowed())
+        .where(Credential.user_id.in_(list(user_ids)), await access.credential_allowed(session))
         .where(NodeTransport.enabled.is_(True))
         .where(NodeTransport.purpose == TransportPurpose.USERS)
         .where(Node.state.in_(NodeState.serving()))
@@ -2534,11 +2534,13 @@ async def user_rows(session: AsyncSession) -> list[UserRow]:
     ):
         labels.setdefault(user_id, []).append(name)
     eligible = {}
-    for user_id, _, row_id in await session.execute(access.transport_scope(links=False)):
+    scope = await access.transport_scope(session, links=False)
+    for user_id, _, row_id in await session.execute(scope):
         eligible.setdefault(user_id, set()).add(row_id)
     held = {}
     for user_id, row_id in await session.execute(
-        select(Credential.user_id, Credential.node_transport_id).where(access.credential_allowed())
+        select(Credential.user_id, Credential.node_transport_id)
+        .where(await access.credential_allowed(session))
     ):
         held.setdefault(user_id, set()).add(row_id)
     result = []
@@ -2859,7 +2861,8 @@ def _transport_row(meta: TransportMeta) -> TransportRow:
             else TRANSPORT_CAMOUFLAGED
         ),
         identified=meta.blocked_by_inspection,
-        hop_note=None if meta.hop_expressible else TRANSPORT_NO_HOP,
+        hop_note=(None if meta.hop_expressible or transports.tcp_hop(meta.name)
+                  else TRANSPORT_NO_HOP),
         # THE REGISTRY'S OWN DECLARATION, asked through the one function in this zone
         # that asks it — no name is compared here, in the template, or anywhere between
         # them, which is the same rule the three strings above follow.
@@ -3777,12 +3780,13 @@ async def shapes_held(
     is a screen, and the Transports screen is where a missing package is reported.
     """
     result = await session.execute(
-        select(NodeTransport.transport_name, access.credential_allowed().label("serving"))
+        select(NodeTransport.transport_name,
+               (await access.credential_allowed(session)).label("serving"))
         .join(Credential, Credential.node_transport_id == NodeTransport.id)
         .join(Node, NodeTransport.node_id == Node.id)
         .where(Credential.user_id == user.id)
         .where(Credential.subscription_id == subscription_id if subscription_id else True)
-        .where(access.credential_allowed(require_serving=False))
+        .where(await access.credential_allowed(session, require_serving=False))
         .where(NodeTransport.enabled.is_(True))
         .where(NodeTransport.purpose == TransportPurpose.USERS)
     )

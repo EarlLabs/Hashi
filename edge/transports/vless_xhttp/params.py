@@ -18,13 +18,8 @@ import re
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from edge.endpoints import HOSTNAME
 from edge.transports.vless_xhttp.meta import META
-
-# A hostname or a dotted IPv4 address, conservatively. The job is to refuse anything
-# that could change the meaning of the JSON it is interpolated into (quotes, braces,
-# whitespace) and the shapes that are simply mistakes (a URL, a host:port pair).
-HOSTNAME = re.compile(r"^(?=.{1,253}$)[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?"
-                      r"(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$")
 
 # Reality short ids are hex; Xray accepts 0–8 bytes.
 SHORT_ID = re.compile(r"^[0-9a-f]{2,16}$")

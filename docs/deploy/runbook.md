@@ -685,6 +685,8 @@ make node-bootstrap NODE=USER@THE_NEW_HOST \
   ARGS="--authorized-key '$(cat ~/.ssh/hashi-node.pub)' --port TRANSPORT_PORT/udp"
 ```
 
+The example opens a UDP listener. Use `TRANSPORT_PORT/tcp` for a VLESS hop listener.
+
 **The words in capitals are the placeholders**, and they are capitals rather than
 `<angle brackets>` for one reason: a shell reads an angle bracket as a redirection, so a
 line pasted with the brackets still in it dies on a message that names neither this script
@@ -1084,8 +1086,9 @@ Each box that carries **E** or **L** gets one run of *Preparing a node* above �
 control plane's own box too, when it carries one of them (*The control plane's own box, when
 it is also a node*, there). The script is the same whichever end a node turns out to be.
 
-**Choose the hop's UDP port before you run the script on the leaf**, and pass it as a
-`--port` there: the leaf is the end that listens, `node-bootstrap.sh` is what opens the
+**Choose the leaf listener port before preparing the leaf.** Pass `--port PORT/tcp` for
+`vless-reality` or `vless-xhttp`, or `--port PORT/udp` for `amneziawg`. Use the same
+port in the hop form: the leaf is the end that listens, `node-bootstrap.sh` is what opens the
 port in its firewall, and *Build the hop* is where the form asks you for that number. An
 acceptance walk did it in the other order, reached the hop form with a port nothing had
 opened, and had to run the script on the leaf a second time — safe, purely additive, and
@@ -1100,8 +1103,8 @@ configuration's — read it off `sshd -T`, the Caddyfile and the node record.
 | Role | Inbound | Outbound |
 |---|---|---|
 | **C** control plane | its SSH port; Caddy's HTTP and HTTPS ports (the delivery endpoint) | SSH to every node's SSH port |
-| **E** entry | its SSH port, from the control plane; each user-facing transport's port; TCP 443 once it is a delivery host | the hop's UDP port, to the leaf |
-| **L** leaf | its SSH port, from the control plane; the hop's UDP port, from the entry | — |
+| **E** entry | its SSH port, from the control plane; each user-facing transport's port; TCP 443 once it is a delivery host | the configured hop port (TCP for either VLESS profile, UDP for AmneziaWG), to the leaf |
+| **L** leaf | its SSH port, from the control plane; the configured hop port (TCP for either VLESS profile, UDP for AmneziaWG), from the entry | — |
 
 The control plane reaches its **own** box over SSH too, out through the public address and
 back in, so on a box that carries C and a node role that box's firewall must let SSH in
@@ -1163,7 +1166,10 @@ delivery served from it — has 443 to give Reality.
 ### Build the hop
 
 Skip this on a one-box install. Otherwise, from the panel's hop form: entry = E, leaf = L,
-transport = `amneziawg`. The entry dials the leaf, always — an entry sits behind a Russian
+choose transport = `amneziawg` for UDP, transport = `vless-reality` for Reality over TCP,
+or transport = `vless-xhttp` for XHTTP with Reality over TCP. For TCP, configure the
+leaf listener and its per-node decoy. For a fleet change, follow the [field checklist](m47-field-check.md).
+The entry dials the leaf, always — an entry sits behind a Russian
 carrier NAT and cannot be dialled — so L listens and E reaches out, on the port you opened
 when you prepared L.
 
@@ -1380,9 +1386,10 @@ else about them collides, and neither has to be taken away for the other to exis
    this box becomes a delivery host, whose listener holds it (*Enable a user-facing
    transport on the entry*, above).
 3. **Build the hop** from the panel's hop form: entry = the box you rented, leaf = the
-   box you already have, transport = `amneziawg`. The entry dials and the leaf listens,
-   so the hop's UDP port is opened on the firewall of the box you have been running for
-   months, not on the new one.
+   box you already have. Select transport = `amneziawg`, transport = `vless-reality`, or
+   transport = `vless-xhttp`. Open the configured listener port on the leaf for traffic
+   from the entry. Use TCP for either VLESS profile and UDP for AmneziaWG. For TCP,
+   configure the leaf’s per-node decoy. For a fleet change, follow the [field checklist](m47-field-check.md).
 4. **Apply both nodes.** Until you do, the hop exists only in the database.
 5. **Nothing your users already hold stops working.** Enabling that transport granted
    every active user material on it, so the new entry is in every subscription at the
@@ -1498,10 +1505,10 @@ Every transport this image ships, and what each one may be asked to do:
 
 | transport | users on a node with a hop | users on a node with no hop | the entry→leaf hop |
 |---|---|---|---|
-| `vless-reality` | yes — Xray terminates the connection and originates its own | yes | no — a hop is two ends of one tunnel network that each need an address of their own, and this transport hands its consumers none: it identifies them by their material |
-| `vless-ws-tls` | yes, once a certificate and key are on the node | yes, on the same condition | no, for the same reason |
-| `vless-xhttp` | yes — Xray again, so the same as `vless-reality` | yes | no, for the same reason |
-| `amneziawg` | no — the panel refuses it at both doors, and an apply refuses a node already in that state | yes | yes, and today it is the only one |
+| `vless-reality` | yes — Xray terminates the connection and originates its own | yes | yes — Reality over TCP |
+| `vless-ws-tls` | yes, once a certificate and key are on the node | yes, on the same condition | no — this profile has no paired hop renderer |
+| `vless-xhttp` | yes — Xray again, so the same as `vless-reality` | yes | yes — XHTTP with Reality over TCP |
+| `amneziawg` | no — the panel refuses it at both doors, and an apply refuses a node already in that state | yes | yes — over UDP |
 | `wireguard` | no — the same refusal, for the same reason | no — retired: the panel does not offer it, and a row enabled before that carries no traffic on a host this runbook prepared | no — it is protocol-blocked where this matters, and the form will not offer it |
 
 Every cell in it is checked against the code by `tests/infra/test_deploy_runbook.py` —
@@ -2299,7 +2306,7 @@ of 2026-09-27).
   definition, and a protocol-blocked transport there defeats the topology even in phase
   1. Use AmneziaWG or another obfuscated transport. This one is enforced rather than
   advised: the hop form offers only the transports that can carry a hop at all, which
-  in this image is `amneziawg` and nothing else.
+  in this image are `amneziawg`, `vless-reality` and `vless-xhttp`.
 - **Never present plain WireGuard to a user as something that works from a Russian
   mobile network.** TSPU protocol-blocks it. It works everywhere else.
 - **A decoy host is chosen per node and never shared.** There is no project default and

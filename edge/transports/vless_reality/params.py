@@ -14,14 +14,8 @@ import re
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from edge.endpoints import HOSTNAME
 from edge.transports.vless_reality.meta import META
-
-# A hostname, conservatively. Not a full RFC 1123 implementation — the job here
-# is to refuse anything that could change the meaning of the config file it is
-# interpolated into (quotes, braces, whitespace, control characters), and to
-# refuse the shapes that are simply mistakes (a URL, a host:port pair).
-HOSTNAME = re.compile(r"^(?=.{1,253}$)[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?"
-                      r"(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$")
 
 # Reality short ids are hex, and Xray accepts 1–16 hex characters (0–8 bytes).
 SHORT_ID = re.compile(r"^[0-9a-f]{2,16}$")

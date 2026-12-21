@@ -20,20 +20,22 @@
                aria-describedby="node-direct-hint{% if error %} node-direct-error{% endif %}"
                {% if error %}aria-invalid="true"{% endif %}>
         <div class="field-hint" id="node-direct-hint">
-          An IPv4 address on {{ node.name }}'s own side of the border, so a listed site
-          answers as it would a Russian visitor. Not the node's other resolver
-          ({{ node.resolver or "none set" }}): every other name stays there, through the hop.
+          Use an IPv4 resolver on {{ node.name }}'s side of the border, different from
+          the node's other resolver ({{ node.resolver or "none set" }}).
+          When direct routing is on, listeners with a hop look up direct sites here.
+          Other lookups on those listeners go through their assigned hop.
         </div>
         {% if error %}<div class="field-error" id="node-direct-error" role="alert">{{ error }}</div>{% endif %}
       </div>
       <div class="dialog-body">
         {% if has_hop %}
-        Now <b>{{ "on" if node.direct_routing else "off" }}</b>. With it on, the
-        {{ size }} entries on the lists in force{% if sources_on %} ({{ sources_on | join(", ") }} and your own){% endif %}
-        are opened from this node's own address — those sites see it, not the leaf's.
-        Everything else goes through the hop; while the hop is down, listed sites still
-        open and nothing else does. Switching changes the record, not the host: apply
-        {{ node.name }} afterwards.
+        Now <b>{{ "on" if node.direct_routing else "off" }}</b>. This switch applies to
+        listeners that use a hop and support direct routing. With it on, sites selected
+        by the {{ size }} list entries{% if sources_on %} ({{ sources_on | join(", ") }} and your own){% endif %}
+        open from this node's own address — those sites see it, not the leaf's.
+        Other allowed traffic on each such listener uses its assigned hop and stops
+        if that hop fails. Listeners without a hop keep their local exit.
+        Apply {{ node.name }} after saving for the change to take effect.
         {% else %}
         {{ node.name }} dials no hop, so every site already leaves from its own address
         and there is nothing to switch. Establish a hop first.

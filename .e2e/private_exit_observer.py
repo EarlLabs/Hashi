@@ -3,6 +3,7 @@
 import asyncio
 import ipaddress
 import sys
+from pathlib import Path
 
 REQUEST_ERRORS = (TimeoutError, OSError, asyncio.IncompleteReadError, asyncio.LimitOverrunError)
 
@@ -13,6 +14,8 @@ async def observe(reader, writer):
         headers = await asyncio.wait_for(reader.readuntil(b"\r\n\r\n"), timeout=3)
         if headers.split(b"\r\n", 1)[0] not in (b"GET / HTTP/1.0", b"GET / HTTP/1.1"):
             return
+        if Path("/run/private-stand/watch").exists():
+            Path("/run/private-stand/received").touch()
         body = str(ipaddress.ip_address(writer.get_extra_info("peername")[0])).encode()
         writer.write(
             b"HTTP/1.0 200 OK\r\nConnection: close\r\nContent-Length: "

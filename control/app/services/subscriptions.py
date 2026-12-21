@@ -167,7 +167,7 @@ async def _renderable_credentials(
     link_id = await _selected_link(session, user, subscription_id)
     query = select(Credential).where(
         Credential.user_id == user.id, Credential.subscription_id == link_id,
-        access.credential_allowed(require_serving=over is None),
+        await access.credential_allowed(session, require_serving=over is None),
     )
     if over is not None:
         query = query.where(Credential.node_transport_id.in_([row.id for row in over]))

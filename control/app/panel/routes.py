@@ -1491,11 +1491,16 @@ async def _hop_form(
         "nodes": fleet,
         "listener_templates": console.listener_templates(fleet),
         "transports": installed,
+        "tcp_names": {name for name in installed if transports.tcp_hop(name)},
         "tuning": {
             name: _in_the_pages_words(transports.hop_tuning(name)) for name in installed
         },
         "sides": HOP_SIDES,
-        "values": _minted_for_both_ends(installed) if values is None else values,
+        "values": {
+            **_minted_for_both_ends(installed),
+            "transport_name": transports.preferred_new_hop(installed),
+        }
+        if values is None else values,
         "errors": errors or {},
         # A refusal the transport or the hop renderer composed, about the pair rather
         # than about one box. Shown inside the dialog because that is where the
@@ -1572,9 +1577,14 @@ async def establish_hop(
         if transport_name in transports.hop_transports()
         else ()
     )
+    tcp = transport_name in transports.hop_transports() and transports.tcp_hop(transport_name)
     for side in HOP_SIDES:
+        if tcp and side["prefix"] == "entry":
+            continue
         for parameter in tuning:
             field = f"{side['prefix']}-{parameter.name}"
+            if tcp:
+                field = f"{transport_name}-{field}"
             if parameter.required and not typed.get(field):
                 errors[field] = NO_DEFAULT
 
@@ -1604,8 +1614,8 @@ async def establish_hop(
             dedicated=typed.get("dedicated") == "yes",
             template_id=typed.get("template_id") or None,
             listener_port=int(port) if port else None,
-            entry_params=supplied("entry"),
-            leaf_params=supplied("leaf"),
+            entry_params={} if tcp else supplied("entry"),
+            leaf_params=supplied(f"{transport_name}-leaf" if tcp else "leaf"),
         )
     except HopEndRefused as exc:
         # The transport refused one end's parameters, field by field, and this form has
@@ -4079,7 +4089,7 @@ async def _direct_dialog_context(session, node, *, values: dict, error: str | No
     lists = await routing.lists_in_force(session)
     return {
         "node": node,
-        "has_hop": await relay.exit_through_hop(session, node) is not None,
+        "has_hop": await relay.has_routing_hop(session, node.id),
         "size": lists.size(),
         "sources_on": [name for name, _ in lists.sources],
         "values": values,
@@ -4097,7 +4107,7 @@ async def set_node_direct(
 ):
     """Switch a node's direct sites on or off. Changes the record; the next apply carries it."""
     node = await nodes.get_node(session, node_id)
-    has_hop = await relay.exit_through_hop(session, node) is not None
+    has_hop = await relay.has_routing_hop(session, node.id)
     try:
         node = await routing.set_direct_routing(
             session, node_id=node_id, on=bool(on), resolver=resolver, has_hop=has_hop

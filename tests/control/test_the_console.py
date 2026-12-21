@@ -58,6 +58,7 @@ from control.app.settings import Settings
 from edge import registry
 from edge.registry import profile
 
+from ._panel_dom import dom, one
 from .conftest import a_hop, a_hop_transport, confirm_panel_hop, hop_side, two_nodes
 
 TEMPLATES = pathlib.Path(__file__).resolve().parents[2] / "control" / "app" / "templates"
@@ -2738,7 +2739,7 @@ def test_every_state_a_node_may_move_to_says_what_it_means() -> None:
 # added to that sweep separately.
 HOP_SURFACES = ("/panel/hops", "/panel/hops/table", "/panel/hops/new")
 
-HOP_CHOICES = ("entry_node_id", "leaf_node_id", "transport_name", "leaf-port")
+HOP_CHOICES = ("entry_node_id", "leaf_node_id", "transport_name")
 
 
 class _Controls(html.parser.HTMLParser):
@@ -2875,9 +2876,18 @@ async def test_establishing_a_hop_asks_for_endpoints_transport_and_port(client) 
     controls = _form_controls(dialog.text)
 
     outside = [name for name, _, behind in controls if not behind]
-    assert tuple(outside) == HOP_CHOICES, (
-        f"the hop dialog asks {len(outside)} questions before the disclosure: {outside}"
-    )
+    carriers = transports_service.hop_transports()
+    ports = {
+        name: f"{name}-leaf-port" if transports_service.tcp_hop(name) else "leaf-port"
+        for name in carriers
+    }
+    assert tuple(outside) == (*HOP_CHOICES, *ports.values())
+    form = dom(dialog.text)
+    for carrier, field in ports.items():
+        group = one(form, f".//fieldset[@data-transport-group='{carrier}']")
+        hidden = carrier != transports_service.preferred_new_hop(carriers)
+        assert ("hidden" in group.attrib) == ("disabled" in group.attrib) == hidden
+        assert "required" in one(group, f"input[@name='{field}']").attrib
 
     # And every remaining parameter is inside it, for BOTH ends — a hop's two ends are
     # not interchangeable, so one shared set of boxes would be a different bug. Over
@@ -2887,11 +2897,12 @@ async def test_establishing_a_hop_asks_for_endpoints_transport_and_port(client) 
     inside = {name for name, _, behind in controls if behind}
     expected = {
         f"{side}-{parameter.name}"
-        for side in ("entry", "leaf")
         for carrier in transports_service.hop_transports()
+        for side in ((f"{carrier}-leaf",) if transports_service.tcp_hop(carrier)
+                     else ("entry", "leaf"))
         for parameter in transports_service.hop_tuning(carrier)
     }
-    assert inside == expected - {"leaf-port"}
+    assert inside == expected - set(ports.values())
 
     # The summary is what an operator sees while the disclosure is SHUT, so it carries
     # both numbers: how many boxes there are, and how many of them this transport
@@ -2914,9 +2925,11 @@ async def test_every_tuning_box_says_what_its_own_transport_declares(client) -> 
     model rather than from the function under test.
     """
     await two_nodes(client)
-    transport = a_hop_transport()
-    fields = profile(transport).params_model.model_fields
-
+    prefixes = {
+        f"{name}-leaf-" if transports_service.tcp_hop(name) else f"{side}-": name
+        for name in transports_service.hop_transports()
+        for side in ("entry", "leaf")
+    }
     dialog = await client.get("/panel/hops/new")
     behind = {
         name: attrs for name, attrs, is_behind in _form_controls(dialog.text) if is_behind
@@ -2926,8 +2939,9 @@ async def test_every_tuning_box_says_what_its_own_transport_declares(client) -> 
     described = _hints(dialog)
 
     for name, attrs in behind.items():
-        parameter = name.split("-", 1)[1]
-        info = fields[parameter]
+        prefix = next(key for key in prefixes if name.startswith(key))
+        transport = prefixes[prefix]
+        info = profile(transport).params_model.model_fields[name.removeprefix(prefix)]
         placeholder = attrs.get("placeholder", "")
         # Either string may carry the guidance — a value goes in the box, prose goes
         # under the row where it can be read — but a box that says NEITHER leaves the

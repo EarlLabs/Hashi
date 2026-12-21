@@ -22,6 +22,7 @@ from edge.transports.vless_xhttp import handshake
 
 META = TransportMeta(
     name="vless-xhttp",
+    preferred_new_hop=True,
     # Reality outside, HTTP/2 inside: a TLS-shaped TCP transport.
     family="tcp-tls",
     # Reality terminates TLS itself from the decoy's handshake. It must not be handed a

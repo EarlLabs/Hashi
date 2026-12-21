@@ -39,6 +39,10 @@ model {
         description 'Jinja2 + HTMX screens, behind the operator session'
         metadata { path 'control/app/panel' }
 
+        establishHop = component 'Establish a hop' {
+          metadata { path 'control/app/templates/panel/establish_hop_dialog.html' }
+          link ./screens/establish-hop.png 'Screen'
+        }
         settingsScreen = component 'Settings' {
           metadata { path 'control/app/templates/panel/screens/settings.html' }
           link ./screens/settings.png 'Screen'

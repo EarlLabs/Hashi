@@ -104,7 +104,10 @@ async def test_pn_3_public_picks_cannot_turn_into_private_grants(session):
 
 
 async def _transport(session, node_id, name, **fields):
-    row = NodeTransport(node_id=node_id, config_name=name, transport_name="vless-reality",
+    # The existing AmneziaWG pair has no TCP machine identity. Its listeners use Reality.
+    relay = fields.get("purpose") in TransportPurpose.relays()
+    row = NodeTransport(node_id=node_id, config_name=name,
+                        transport_name="amneziawg" if relay else "vless-reality",
                         **fields)
     session.add(row)
     await session.flush()
@@ -163,6 +166,12 @@ async def test_pn_3_pn_5_pn_10_bound_entry_and_direct_access_follow_ownership(se
     await session.flush()
     remaining = await access.effective_transport_ids(session, first, original)
     assert remaining == {ordinary.id, direct.id}
+
+    # Reciprocal pointers alone cannot authorize a TCP hop without machine identities.
+    far.peer_node_transport_id = near.id
+    near.transport_name = far.transport_name = "vless-reality"
+    await session.flush()
+    assert await access.effective_transport_ids(session, first, original) == remaining
 
 
 async def test_scoped_pool_capacity_withdrawal_and_link_inheritance(

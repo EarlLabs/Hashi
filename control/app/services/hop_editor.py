@@ -58,8 +58,9 @@ async def _versions(session, ids):
 def _leg(entry, target, port):
     name = entry.transport_name
     protocols = "/".join(sorted(placement.binds_of(name))).upper()
-    return (f"{entry.node.name} ({entry.node.address}, {protocols} "
-            f"{placement.port_of(entry.params)}) → {target.name} "
+    local_port = placement.port_of(entry.params)
+    local = f"{protocols} {local_port}" if local_port else "outbound only"
+    return (f"{entry.node.name} ({entry.node.address}, {local}) → {target.name} "
             f"({target.address}, {protocols} {port}) over {name}")
 
 
@@ -190,7 +191,9 @@ async def change_draft(session, settings, hop_id, values, confirmation):
     name = leaf.transport_name
     transport = profile(name)
     try:
-        near = transport.validate(nodes.render_params(entry))
+        near = nodes.render_params(entry)
+        if not transports.tcp_hop(name):
+            near = transport.validate(near)
         proposed = transport.validate({
             **nodes.render_params(leaf), transports.PORT_FIELD: values["port"],
         })

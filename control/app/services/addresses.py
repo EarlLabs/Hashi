@@ -510,7 +510,9 @@ async def shortfalls_among(
              and spec_for(row.transport_name) is not None]
     if not pools:
         return []
-    scope = access.transport_scope(require_serving=False, include_disabled=True).subquery()
+    scope = (await access.transport_scope(
+        session, require_serving=False, include_disabled=True
+    )).subquery()
     counts = dict((await session.execute(
         select(scope.c.transport_id, func.count()).where(
             scope.c.transport_id.in_([row.id for row in pools])

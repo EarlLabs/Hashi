@@ -106,10 +106,22 @@ def serve(role):
                         for key, (digest, pid, start) in loaded.items()
                         if alive(key, pid)
                     )
+                elif verb == "tcp-probe" and role == "private":
+                    from urllib.parse import urlsplit
+
+                    uri = urlsplit(name)
+                    if uri.scheme != "vless" or uri.hostname != "192.88.99.11":
+                        raise ValueError
+                    sys.path.insert(0, "/opt/prober")
+                    from prober import through_xray
+
+                    fetched, address = through_xray(name, "http://192.88.99.20:18044/", timeout=4)
+                    output = json.dumps([fetched, address])
                 elif verb == "ports":
                     output = ports()
-                elif verb == "peers" and name in loaded and loaded[name][1] is None:
-                    output = quiet("awg", "show", name, "peers", capture=True)
+                elif (verb in {"peers", "latest-handshakes", "transfer"}
+                      and name in loaded and loaded[name][1] is None):
+                    output = quiet("awg", "show", name, verb, capture=True)
                 else:
                     status = 1
             except Exception:

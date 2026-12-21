@@ -501,6 +501,8 @@ async def claim(
     TUNNEL RANGE HAVE NO SUCH BACKSTOP — both are reads, and this module's header says
     what that costs and why it is accepted.
     """
+    # Serialize claims for different config names that need the same socket.
+    await session.execute(select(Node.id).where(Node.id == node.id).with_for_update())
     await port_is_free(
         session, node=node, transport_name=transport_name, port=port_of(params)
     )
