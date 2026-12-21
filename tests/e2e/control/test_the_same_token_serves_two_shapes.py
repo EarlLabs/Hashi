@@ -24,7 +24,9 @@ import io
 import re
 import uuid
 import zipfile
+from html.parser import HTMLParser
 
+import httpx
 import pytest
 
 OPERATOR = {"username": "owner", "password": "e2e-operator-password"}
@@ -350,3 +352,81 @@ async def test_a_format_nobody_ships_is_refused_without_revealing_anything(
 
     assert live.status_code == dead.status_code == 422
     assert token not in live.text, "a 422 echoed the subscription token"
+
+
+class DownloadPage(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.downloads = []
+        self.passive = True
+
+    def handle_starttag(self, tag, attrs):
+        safe_attrs = {
+            "html": {"lang"}, "meta": {"name", "content", "charset"},
+            "a": {"href", "download"},
+        }
+        if tag not in {"html", "head", "meta", "title", "body", "main", "h1", "p", "a"}:
+            self.passive = False
+        if any(name not in safe_attrs.get(tag, set()) for name, _ in attrs):
+            self.passive = False
+        if tag == "a":
+            fields = dict(attrs)
+            self.downloads.append((fields.get("href"), "download" in fields))
+
+
+@pytest.mark.parametrize("_rules", [None], ids=["RR-1 RR-2 RR-3 RR-4 RR-5 RR-6"])
+async def test_rr_1_to_rr_6_browser_download_and_app_refresh(operator, client, unique, _rules):
+    """RR-1 RR-2 RR-3 RR-4 RR-5 RR-6: exercise the unqualified-app page and legacy payloads."""
+    user = await operator.post("/api/users", json={"nickname": f"browser-{unique}"})
+    user_id = user.json()["id"]
+    issued = await operator.get(f"/api/users/{user_id}/subscription")
+    token = issued.json()["url"].rsplit("/", 1)[-1]
+    path = f"/sub/{token}"
+    browser = {"accept": "text/html", "sec-fetch-mode": "navigate", "sec-fetch-dest": "document"}
+
+    async def fetch(target, headers):
+        try:
+            response = await client.get(target, headers=headers)
+        except httpx.RequestError:
+            pytest.fail("stand delivery request failed", pytrace=False)
+        if "set-cookie" in response.headers:
+            pytest.fail("delivery response set a cookie", pytrace=False)
+        return response
+
+    client.cookies.clear()
+    page = await fetch(path, browser)
+    assert page.status_code == 200
+    assert page.headers["content-type"].startswith("text/html")
+    assert page.headers["referrer-policy"] == "no-referrer"
+    assert "no-store" in page.headers["cache-control"].split(", ")
+    if token in page.text:
+        pytest.fail("page contains its bearer credential", pytrace=False)
+    parsed = DownloadPage()
+    parsed.feed(page.text)
+    if not parsed.passive or parsed.downloads != [("?format=v1-uri-list", True)]:
+        pytest.fail("expected passive markup and one relative plain download", pytrace=False)
+
+    plain = await fetch(path + parsed.downloads[0][0], browser)
+    assert plain.status_code == 200
+    assert plain.headers["content-type"].startswith("text/plain")
+    for headers in ({}, {"accept": "text/html"}, {**browser, "accept": "*/*"}):
+        app = await fetch(path, headers)
+        assert app.status_code == 200
+        assert app.headers["content-type"].startswith("text/plain")
+        if app.content != plain.content:
+            pytest.fail("legacy list bytes changed", pytrace=False)
+
+    archive = await fetch(path + "?format=" + CONFIG_FILE_FORMAT, browser)
+    assert archive.status_code == 200
+    assert archive.headers["content-type"] == "application/zip"
+    assert zipfile.is_zipfile(io.BytesIO(archive.content))
+
+    await operator.post("/panel/login", data=OPERATOR)
+    revoked = await operator.post(f"/api/users/{user_id}/revoke")
+    assert revoked.status_code == 200
+    client.cookies.clear()
+    for target in (path, f"/sub/{uuid.uuid4().hex}"):
+        for suffix in ("", "?format=v1-uri-list", "?format=" + CONFIG_FILE_FORMAT):
+            denied = await fetch(target + suffix, browser)
+            if denied.status_code != 404 or denied.content:
+                pytest.fail("expected an empty denial", pytrace=False)
