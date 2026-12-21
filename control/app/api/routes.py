@@ -70,7 +70,7 @@ async def list_transports() -> list[schemas.TransportMetaResponse]:
                 # The derived answer and not the raw permission — see the field's own
                 # note in ``schemas``. A caller builds a hop form out of this, and the
                 # permission alone said yes to transports whose renderer refuses them.
-                hop_capable=meta.hop_expressible,
+                hop_capable=meta.hop_expressible or transports.tcp_hop(name),
                 # The retirement, passed through in both halves — M20. A caller building
                 # a chooser reads the flag; a caller showing a person why an option is
                 # missing reads the sentence, which is the transport's own.

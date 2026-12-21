@@ -46,7 +46,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from control.app.errors import DomainError
 from control.app.models import Node, NodeState, NodeTransport, TransportPurpose
-from control.app.services import apply, nodes, placement, probe_credentials, relay
+from control.app.services import apply, nodes, placement, probe_credentials, relay, transports
 from control.app.services.prober import Prober, TunnelRequest
 from control.app.settings import Settings
 from edge.bootstrap import NodeConnection, NodeUnreachable
@@ -165,6 +165,7 @@ class _Row:
     server_name: str | None
     tunnel: TunnelRequest | Reason
     expected_exit: str | None
+    bound_hop_id: str | None = None
 
 
 async def _expected_exit(session: AsyncSession, node: Node) -> str | None:
@@ -175,16 +176,19 @@ async def _expected_exit(session: AsyncSession, node: Node) -> str | None:
     result = await session.execute(
         select(NodeTransport)
         .where(NodeTransport.node_id == node.id)
-        .where(NodeTransport.enabled.is_(True))
         .where(NodeTransport.dedicated.is_(False))
         .where(NodeTransport.purpose == TransportPurpose.RELAY_ENTRY)
         .order_by(NodeTransport.config_name)
     )
-    ends = list(result.scalars().unique())
+    ends = [end for end in result.scalars().unique() if end.enabled
+            or transports.tcp_hop(end.transport_name)]
     if not ends:
         return node.address
+    if len(ends) != 1:
+        return None
     try:
         far = await relay.peer_of(session, ends[0])
+        relay._check_pair(ends[0], far)
     except DomainError:
         return None
     return far.node.address
@@ -213,7 +217,7 @@ async def _rows(
             else None
         )
         row_exit = expected_exit
-        if want_tunnels and row.bound_hop_id is not None:
+        if want_tunnels and (row.dedicated or row.bound_hop_id is not None):
             try:
                 row_exit = (await relay.bound_peer(session, row)).node.address
             except DomainError:
@@ -227,7 +231,8 @@ async def _rows(
             has_prober=want_tunnels,
             has_exit=row_exit is not None,
         )
-        rows.append(_Row(row.config_name, meta, port, server_name, tunnel, row_exit))
+        rows.append(_Row(row.config_name, meta, port, server_name, tunnel, row_exit,
+                         row.bound_hop_id))
     return rows
 
 
@@ -480,17 +485,14 @@ async def run_node_checks(
 
     rows = await _rows(session, node, settings=settings, want_tunnels=prober is not None)
 
-    hop_ends = await session.execute(
-        select(NodeTransport)
-        .where(NodeTransport.node_id == node.id)
-        .where(NodeTransport.enabled.is_(True))
-        .where(NodeTransport.dedicated.is_(False))
-        .where(NodeTransport.purpose == TransportPurpose.RELAY_ENTRY)
-        .order_by(NodeTransport.config_name)
-    )
-    end = hop_ends.scalars().unique().first()
-    hop_name = end.config_name if end is not None else None
-    hop_meta = discover().get(end.transport_name) if end is not None else None
+    ends = [end for end in await relay.hop_ends(session, node.id)
+            if end.purpose == TransportPurpose.RELAY_ENTRY]
+    measured_by_listener = [end for end in ends
+                            if end.dedicated or transports.tcp_hop(end.transport_name)]
+    shared = next((end for end in ends if not end.dedicated), None)
+    awg = shared if shared and shared.enabled and shared not in measured_by_listener else None
+    hop_name = awg.config_name if awg else None
+    hop_meta = discover().get(awg.transport_name) if awg else None
 
     tunnel_lock = asyncio.Lock()
     gathered = await asyncio.gather(
@@ -516,6 +518,23 @@ async def run_node_checks(
     )
     (ssh_results, hop), *per_row = gathered
     results = [r for group in per_row for r in group] + ssh_results
+    # A tunnel reading belongs to the hop selected by that specific listener.
+    readings_by_hop = {}
+    priority = {Outcome.UNKNOWN: 0, Outcome.PASS: 1, Outcome.FAIL: 2}
+    for row, group in zip(rows, per_row, strict=True):
+        binding = row.bound_hop_id or (shared.id if shared else None)
+        for reading in group:
+            if reading.check != Check.TUNNEL:
+                continue
+            previous = readings_by_hop.get(binding)
+            if previous is None or priority[reading.outcome] > priority[previous.outcome]:
+                readings_by_hop[binding] = reading
+    for end in measured_by_listener:
+        reading = readings_by_hop.get(end.id)
+        results.append(_result(node, Check.HOP, Level.INSIDE,
+                               reading.outcome if reading else Outcome.UNKNOWN,
+                               reading.reason if reading else Reason.HOP_UNREADABLE,
+                               end.config_name))
     return NodeReport(node_id=node.id, at=now, results=tuple(results), hop=hop)
 
 

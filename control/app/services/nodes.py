@@ -47,7 +47,7 @@ from control.app.models.health import NodeHealth
 from control.app.services import access, addresses, audit, keymaterial, placement, transports
 from control.app.settings import bound_settings
 from edge.addressing import pool_problem
-from edge.egress import Egress, resolver_problem
+from edge.egress import Egress, TcpHopExit, resolver_problem
 from edge.node import NodeView
 from edge.registry import KeyScope, discover, profile
 
@@ -302,7 +302,7 @@ _EGRESS: dict[tuple[str, bool], Egress] = {
 }
 
 
-def egress_for(node_transport: NodeTransport, hop_exit: str | None = None) -> Egress:
+def egress_for(node_transport: NodeTransport, hop_exit: TcpHopExit | str | None = None) -> Egress:
     """Which way out this row's traffic takes.
 
     ``hop_exit`` is the address this node's own way out runs through, or ``None`` when it

@@ -18,10 +18,12 @@ HOW:  a hop is two ordinary ``NodeTransport`` rows that point at each other, mar
       would be routed straight past the entry node the topology exists to hide behind.
 """
 
+import ipaddress
 import json
 import logging
 from collections.abc import Iterable
 from typing import NamedTuple
+from uuid import uuid4
 
 from pydantic import ValidationError
 from sqlalchemy import select
@@ -38,8 +40,9 @@ from control.app.models import AuditAction, Node, NodeState, NodeTransport, Tran
 from control.app.services import audit, keymaterial, nodes, placement, transports
 from control.app.settings import bound_settings
 from edge import relay as edge_relay
-from edge.egress import EgressNotRenderable
-from edge.registry import KeyScope, discover, profile
+from edge.egress import EgressNotRenderable, TcpHopExit
+from edge.registry import ConfigFormat, KeyScope, TransportMeta, discover, profile
+from edge.tcp_hop import render_tcp_hop
 
 logger = logging.getLogger(__name__)
 
@@ -85,17 +88,21 @@ def paired(end, peer) -> bool:
 
 
 def _check_pair(end: NodeTransport, peer: NodeTransport) -> None:
-    if not paired(end, peer):
+    if not paired(end, peer) or peer.hop_machine_id != end.hop_machine_id:
         raise DomainError("the hop ends disagree about their binding")
 
 
-async def bound_peer(session: AsyncSession, row: NodeTransport) -> NodeTransport:
-    """Resolve both ends before using a dedicated listener for access or routing."""
+async def _bound_entry(session: AsyncSession, row: NodeTransport) -> NodeTransport:
     end = await session.get(NodeTransport, row.bound_hop_id) if row.bound_hop_id else None
     if (not row.dedicated or row.purpose != TransportPurpose.USERS
             or end is None or not end.dedicated
             or end.node_id != row.node_id or end.purpose != TransportPurpose.RELAY_ENTRY):
         raise DomainError("the dedicated entry row has an invalid hop binding")
+    return end
+
+
+async def bound_peer(session: AsyncSession, row: NodeTransport) -> NodeTransport:
+    end = await _bound_entry(session, row)
     peer = await peer_of(session, end)
     _check_pair(end, peer)
     return peer
@@ -114,9 +121,14 @@ def eligible_exits(*, require_serving: bool, include_disabled: bool = False):
     applicable = [state for state in NodeState if not cannot_serve_again(state)]
     entry = aliased(Node)
     near, far = aliased(NodeTransport), aliased(NodeTransport)
+    tcp = [name for name in discover() if transports.tcp_hop(name)]
+    # Encryption is randomized. Check presence here and compare the decrypted
+    # identities when resolving a route label or rendering the pair.
     return (
         select(NodeTransport.id.label("listener_id"), Node.id.label("exit_id"),
-               Node.name, Node.location_label, Node.owner_user_id)
+               Node.name, Node.location_label, Node.owner_user_id,
+               near.hop_machine_id.label("near_identity"),
+               far.hop_machine_id.label("far_identity"))
         .select_from(NodeTransport)
         .join(near, near.id == NodeTransport.bound_hop_id)
         .join(far, far.id == near.peer_node_transport_id)
@@ -131,6 +143,8 @@ def eligible_exits(*, require_serving: bool, include_disabled: bool = False):
             near.node_id == NodeTransport.node_id, near.purpose == TransportPurpose.RELAY_ENTRY,
             far.node_id != near.node_id, far.purpose == TransportPurpose.RELAY_LEAF,
             far.peer_node_transport_id == near.id, far.transport_name == near.transport_name,
+            near.hop_machine_id.is_not(None) == near.transport_name.in_(tcp),
+            far.hop_machine_id.is_not(None) == far.transport_name.in_(tcp),
             near.dedicated.is_(True), far.dedicated.is_(True),
             near.enabled.is_(True), far.enabled.is_(True),
         )
@@ -143,11 +157,17 @@ async def eligible_far_node(
     """Only a live reciprocal binding supplies ownership. NULL ownership then means public."""
     exits = eligible_exits(require_serving=require_serving).subquery()
     result = await session.execute(
-        select(exits.c.name, exits.c.location_label, exits.c.owner_user_id)
+        select(exits.c.name, exits.c.location_label, exits.c.owner_user_id,
+               exits.c.near_identity, exits.c.far_identity)
         .where(exits.c.listener_id == row.id)
     )
     exit_row = result.one_or_none()
-    return EligibleExit(*exit_row) if exit_row is not None else None
+    if exit_row is None:
+        return None
+    name, location, owner, near_identity, far_identity = exit_row
+    if near_identity != far_identity:
+        return None
+    return EligibleExit(name, location, owner)
 
 
 async def bound_owner(session: AsyncSession, row: NodeTransport) -> str | None:
@@ -161,7 +181,7 @@ async def bound_owner(session: AsyncSession, row: NodeTransport) -> str | None:
 
 async def exit_through_hop(
     session: AsyncSession, node: Node, row: NodeTransport | None = None
-) -> str | None:
+) -> TcpHopExit | str | None:
     """The tunnel source for a listener, or the ordinary shared source when row is omitted.
 
     ``None`` for a node with no hop of its own: a leaf, or a single-box deployment. That
@@ -176,9 +196,11 @@ async def exit_through_hop(
     """
     if row is not None and row.node_id != node.id:
         raise DomainError("the listener belongs to a different entry")
-    if row is not None and row.dedicated:
-        await bound_peer(session, row)
-        end = await session.get(NodeTransport, row.bound_hop_id)
+    if row is not None and (row.dedicated or row.bound_hop_id is not None):
+        end = await _bound_entry(session, row)
+        if transports.tcp_hop(end.transport_name):
+            return await _tcp_exit(session, end)
+        _check_pair(end, await peer_of(session, end))
         return edge_relay.exit_via(hop_view(end))
     result = await session.execute(
         select(NodeTransport)
@@ -195,9 +217,31 @@ async def exit_through_hop(
             f"node {node.name!r} has {len(ends)} shared exits. Select one shared hop "
             "before applying it."
         )
+    if transports.tcp_hop(ends[0].transport_name):
+        return await _tcp_exit(session, ends[0])
     return edge_relay.exit_via(
         edge_relay.HopEnd(node=nodes.node_view(node), params=nodes.render_params(ends[0]))
     )
+
+
+async def tcp_entry_config(session: AsyncSession, end: NodeTransport) -> str:
+    """An unavailable pair still gives the entry an explicit, closed default outbound."""
+    try:
+        peer = await peer_of(session, end)
+        if end.enabled and peer.enabled:
+            return render_end(end, peer)
+    except DomainError:
+        pass
+    return json.dumps({"log": {"loglevel": "none"}, "outbounds": [{"protocol": "blackhole"}]})
+
+
+def accepts_tcp_exit(meta: TransportMeta) -> bool:
+    return meta.serves_users_through_a_hop and meta.config_format == ConfigFormat.XRAY_JSON
+
+
+async def _tcp_exit(session: AsyncSession, end: NodeTransport) -> TcpHopExit:
+    config = await tcp_entry_config(session, end)
+    return TcpHopExit(json.loads(config)["outbounds"][0])
 
 
 async def dials_a_hop(session: AsyncSession, node_id: str) -> bool:
@@ -242,6 +286,10 @@ def hop_view(node_transport: NodeTransport) -> edge_relay.HopEnd:
 async def routes_for_entry(session: AsyncSession, node: Node) -> dict[str, edge_relay.HopRoute]:
     ends = [end for end in await hop_ends(session, node.id)
             if end.purpose == TransportPurpose.RELAY_ENTRY]
+    return _awg_routes([end for end in ends if not transports.tcp_hop(end.transport_name)])
+
+
+def _awg_routes(ends: list[NodeTransport]) -> dict[str, edge_relay.HopRoute]:
     shared = [end.id for end in ends if not end.dedicated]
     if len(shared) > 1:
         raise DomainError("the entry has more than one shared exit")
@@ -265,6 +313,11 @@ def render_end(end: NodeTransport, peer: NodeTransport, *, route_table: int | No
     leaf = peer if end.purpose == TransportPurpose.RELAY_ENTRY else end
     if not end.dedicated and leaf.node.owner_user_id is not None:
         raise DomainError(nodes.PRIVATE_NODE_IS_NO_EXIT.format(name=leaf.node.name))
+    if transports.tcp_hop(end.transport_name):
+        entry = end if leaf is peer else peer
+        pair = _render_tcp_pair(profile(end.transport_name), hop_view(entry), hop_view(leaf),
+                                end.hop_machine_id)
+        return pair[0 if end is entry else 1]
     if end.dedicated and end.purpose == TransportPurpose.RELAY_ENTRY and route_table is None:
         raise DomainError("the dedicated hop needs its own route table")
     near, far = hop_view(end), hop_view(peer)
@@ -311,6 +364,10 @@ def check_renders_as_a_pair(
     entry, leaf = (
         (near, far) if end.purpose == TransportPurpose.RELAY_ENTRY else (far, near)
     )
+    if transports.tcp_hop(end.transport_name):
+        _check_pair(end, peer)
+        _render_tcp_pair(profile(end.transport_name), entry, leaf, end.hop_machine_id)
+        return
     try:
         edge_relay.render_hop(end.transport_name, entry=entry, leaf=leaf)
     except edge_relay.HopNotRenderable as exc:
@@ -482,6 +539,57 @@ def _without(text: str, values: list[str], marker: str = WITHHELD) -> str:
     return text
 
 
+def _endpoint_key(address: str):
+    normalized = address.rstrip(".").casefold()
+    try:
+        return ipaddress.ip_address(normalized)
+    except ValueError:
+        return normalized
+
+
+def _render_tcp_pair(transport, entry, leaf, machine_id) -> tuple[str, str]:
+    """Validate the proposed endpoints on creation, draft edits and reapply."""
+    if _endpoint_key(entry.node.address) == _endpoint_key(leaf.node.address):
+        raise DomainError("TCP hop endpoints must have distinct addresses")
+    if entry.params:
+        raise DomainError("TCP hop settings belong to the leaf listener")
+    try:
+        return render_tcp_hop(transport, entry=entry.node, leaf=leaf.node,
+                              leaf_params=leaf.params, machine_id=machine_id)
+    except (ValueError, edge_relay.HopNotRenderable):
+        raise DomainError("invalid TCP hop endpoint or leaf listener settings") from None
+
+
+async def _tcp_hop_ends(session, transport, entry_node, leaf_node, entry_params, leaf_params,
+                        dedicated) -> list[NodeTransport]:
+    transport_name = transport.meta.name
+    minted = keymaterial.mint(transport.meta.key_material, KeyScope.NODE)
+    machine_id = str(uuid4())
+    try:
+        settings = transport.validate({**leaf_params, **minted.params, **minted.secrets})
+    except ValueError:
+        raise DomainError("invalid TCP hop endpoint or leaf listener settings") from None
+    _render_tcp_pair(transport, edge_relay.HopEnd(nodes.node_view(entry_node), entry_params),
+                     edge_relay.HopEnd(nodes.node_view(leaf_node), settings), machine_id)
+    ends = []
+    for node, purpose in ((entry_node, TransportPurpose.RELAY_ENTRY),
+                          (leaf_node, TransportPurpose.RELAY_LEAF)):
+        listening = purpose == TransportPurpose.RELAY_LEAF
+        params = ({k: v for k, v in settings.items() if k not in minted.secrets}
+                  if listening else {})
+        config_name = await placement.claim(
+            session, node=node, transport_name=transport_name, params=params,
+            purpose=purpose, settings=bound_settings(),
+        )
+        ends.append(NodeTransport(
+            node=node, node_id=node.id, transport_name=transport_name,
+            config_name=config_name, params=params, purpose=purpose,
+            secrets=json.dumps(minted.secrets if listening else {}),
+            hop_machine_id=machine_id, dedicated=dedicated, enabled=True,
+        ))
+    return ends
+
+
 async def prepare_hop(
     session: AsyncSession,
     *,
@@ -596,111 +704,120 @@ async def prepare_hop(
     meta = installed[transport_name]
     transport = profile(transport_name)
 
-    entry_minted = keymaterial.mint(meta.key_material, KeyScope.NODE)
-    leaf_minted = keymaterial.mint(meta.key_material, KeyScope.NODE)
+    if hasattr(transport.profile, "tcp_hop_settings"):
+        selected = [template] if dedicated else [row for row in offers if not row.dedicated]
+        if any(row.transport_name in installed
+               and not accepts_tcp_exit(installed[row.transport_name]) for row in selected):
+            raise NoExitThroughTheHop("this listener cannot use a TCP hop")
+        ends = await _tcp_hop_ends(session, transport, entry_node, leaf_node,
+                                   entry_params, leaf_params, dedicated)
+        entry_end, leaf_end = ends
+    else:
+        entry_minted = keymaterial.mint(meta.key_material, KeyScope.NODE)
+        leaf_minted = keymaterial.mint(meta.key_material, KeyScope.NODE)
 
-    # Values the transport DECLARED as symmetric are minted once and copied, never
-    # minted twice. See ``KeySpec.shared_between_peers``: nothing here recognises the
-    # field by name, so a future transport with a different symmetric value works
-    # unchanged.
-    for spec in meta.key_material:
-        if spec.scope is not KeyScope.NODE or not spec.shared_between_peers:
-            continue
-        for side in ("params", "secrets"):
-            entry_side = getattr(entry_minted, side)
-            if spec.name in entry_side:
-                getattr(leaf_minted, side)[spec.name] = entry_side[spec.name]
+        # Values the transport DECLARED as symmetric are minted once and copied, never
+        # minted twice. See ``KeySpec.shared_between_peers``: nothing here recognises the
+        # field by name, so a future transport with a different symmetric value works
+        # unchanged.
+        for spec in meta.key_material:
+            if spec.scope is not KeyScope.NODE or not spec.shared_between_peers:
+                continue
+            for side in ("params", "secrets"):
+                entry_side = getattr(entry_minted, side)
+                if spec.name in entry_side:
+                    getattr(leaf_minted, side)[spec.name] = entry_side[spec.name]
 
-    # Both ends' secrets, gathered once: a refusal at either end is composed from a
-    # mapping that holds one of them, and a symmetric value is the same string in both.
-    withheld_values = [*entry_minted.secrets.values(), *leaf_minted.secrets.values()]
+        # Both ends' secrets, gathered once: a refusal at either end is composed from a
+        # mapping that holds one of them, and a symmetric value is the same string in both.
+        withheld_values = [*entry_minted.secrets.values(), *leaf_minted.secrets.values()]
 
-    ends = []
-    for node, supplied, minted, purpose in (
-        (entry_node, entry_params, entry_minted, TransportPurpose.RELAY_ENTRY),
-        (leaf_node, leaf_params, leaf_minted, TransportPurpose.RELAY_LEAF),
-    ):
-        merged = {**supplied, **minted.params, **minted.secrets}
-        try:
-            validated = transport.validate(merged)
-        except ValidationError as exc:
-            # Kept PER FIELD as well as flattened into the sentence. A caller with a
-            # form has somewhere to put "this box, this reason", and one sentence at the
-            # top of a twenty-four-box form makes the operator hunt for the parameter
-            # the prose names. See ``HopEndRefused``.
-            #
-            # Never the VALUES of the mapping: at this point it holds the private keys
-            # just minted for BOTH ends, and a validator's complaint may quote what it
-            # was given whichever field it names. It is not enough to assume it quotes
-            # only what the operator typed — that assumption is what
-            # ``refused_fields`` was written to stop relying on, so every minted secret
-            # is struck out of every sentence here, before ``fields`` or the flattened
-            # message reaches a caller that renders either without choosing to.
-            fields = refused_fields(exc, withholding=withheld_values)
-            problems = "; ".join(
-                f"{where}: {message}" for where, message in fields.items()
-            )
-            raise HopEndRefused(
-                f"transport {transport_name!r} rejected the {_end_word(purpose)} end's "
-                f"parameters — {problems}",
-                purpose=str(purpose),
-                fields=fields,
-            ) from exc
+        ends = []
+        for node, supplied, minted, purpose in (
+            (entry_node, entry_params, entry_minted, TransportPurpose.RELAY_ENTRY),
+            (leaf_node, leaf_params, leaf_minted, TransportPurpose.RELAY_LEAF),
+        ):
+            merged = {**supplied, **minted.params, **minted.secrets}
+            try:
+                validated = transport.validate(merged)
+            except ValidationError as exc:
+                # Kept PER FIELD as well as flattened into the sentence. A caller with a
+                # form has somewhere to put "this box, this reason", and one sentence at the
+                # top of a twenty-four-box form makes the operator hunt for the parameter
+                # the prose names. See ``HopEndRefused``.
+                #
+                # Never the VALUES of the mapping: at this point it holds the private keys
+                # just minted for BOTH ends, and a validator's complaint may quote what it
+                # was given whichever field it names. It is not enough to assume it quotes
+                # only what the operator typed — that assumption is what
+                # ``refused_fields`` was written to stop relying on, so every minted secret
+                # is struck out of every sentence here, before ``fields`` or the flattened
+                # message reaches a caller that renders either without choosing to.
+                fields = refused_fields(exc, withholding=withheld_values)
+                problems = "; ".join(
+                    f"{where}: {message}" for where, message in fields.items()
+                )
+                raise HopEndRefused(
+                    f"transport {transport_name!r} rejected the {_end_word(purpose)} end's "
+                    f"parameters — {problems}",
+                    purpose=str(purpose),
+                    fields=fields,
+                ) from exc
 
-        # This end's collisions on ITS OWN node, in the same one place the enable route
-        # asks — M15. Per end rather than per hop: the two ends are on two different
-        # nodes and each is placed against whatever that node already runs.
-        config_name = await placement.claim(
-            session,
-            node=node,
-            transport_name=transport_name,
-            params=validated,
-            settings=bound_settings(),
-            # A hop end is not a user-facing row, and the delivery rule cares which:
-            # a node that carries only hop ends answers nobody and serves no
-            # subscription refreshes, so its ports are entirely its transports'.
-            purpose=purpose,
-        )
-
-        secret_keys = set(minted.secrets)
-        ends.append(
-            NodeTransport(
+            # This end's collisions on ITS OWN node, in the same one place the enable route
+            # asks — M15. Per end rather than per hop: the two ends are on two different
+            # nodes and each is placed against whatever that node already runs.
+            config_name = await placement.claim(
+                session,
                 node=node,
-                node_id=node.id,
                 transport_name=transport_name,
-                config_name=config_name,
-                params={k: v for k, v in validated.items() if k not in secret_keys},
-                secrets=json.dumps(
-                    {k: v for k, v in validated.items() if k in secret_keys}
-                ),
+                params=validated,
+                settings=bound_settings(),
+                # A hop end is not a user-facing row, and the delivery rule cares which:
+                # a node that carries only hop ends answers nobody and serves no
+                # subscription refreshes, so its ports are entirely its transports'.
                 purpose=purpose,
-                dedicated=dedicated,
-                # A hop is never in a subscription, so ``enabled`` says only that the
-                # tunnel should be running.
-                enabled=True,
             )
-        )
 
-    entry_end, leaf_end = ends
+            secret_keys = set(minted.secrets)
+            ends.append(
+                NodeTransport(
+                    node=node,
+                    node_id=node.id,
+                    transport_name=transport_name,
+                    config_name=config_name,
+                    params={k: v for k, v in validated.items() if k not in secret_keys},
+                    secrets=json.dumps(
+                        {k: v for k, v in validated.items() if k in secret_keys}
+                    ),
+                    purpose=purpose,
+                    dedicated=dedicated,
+                    # A hop is never in a subscription, so ``enabled`` says only that the
+                    # tunnel should be running.
+                    enabled=True,
+                )
+            )
 
-    # Rendered before anything is written. ``edge.relay`` refuses the combinations that
-    # would produce two valid files and no tunnel — ends on different networks, both
-    # ends on one address, mismatched symmetric material — and refusing here means the
-    # operator's mistake costs them a form submission rather than a dead exit.
-    try:
-        edge_relay.render_hop(
-            transport_name,
-            entry=edge_relay.HopEnd(
-                node=nodes.node_view(entry_node),
-                params={**entry_end.params, **json.loads(entry_end.secrets)},
-            ),
-            leaf=edge_relay.HopEnd(
-                node=nodes.node_view(leaf_node),
-                params={**leaf_end.params, **json.loads(leaf_end.secrets)},
-            ),
-        )
-    except edge_relay.HopNotRenderable as exc:
-        raise DomainError(HOP_WOULD_NOT_WORK.format(reason=exc)) from exc
+        entry_end, leaf_end = ends
+
+        # Rendered before anything is written. ``edge.relay`` refuses the combinations that
+        # would produce two valid files and no tunnel — ends on different networks, both
+        # ends on one address, mismatched symmetric material — and refusing here means the
+        # operator's mistake costs them a form submission rather than a dead exit.
+        try:
+            edge_relay.render_hop(
+                transport_name,
+                entry=edge_relay.HopEnd(
+                    node=nodes.node_view(entry_node),
+                    params={**entry_end.params, **json.loads(entry_end.secrets)},
+                ),
+                leaf=edge_relay.HopEnd(
+                    node=nodes.node_view(leaf_node),
+                    params={**leaf_end.params, **json.loads(leaf_end.secrets)},
+                ),
+            )
+        except edge_relay.HopNotRenderable as exc:
+            raise DomainError(HOP_WOULD_NOT_WORK.format(reason=exc)) from exc
 
     return entry_end, leaf_end, template
 
@@ -731,7 +848,6 @@ async def establish_hop(
     if template is not None:
         from control.app.services import users  # noqa: PLC0415
 
-        routes = await routes_for_entry(session, entry_node)
         params = dict(template.params)
         if listener_port is None:
             listener_port = await placement.next_listener_port(
@@ -741,12 +857,17 @@ async def establish_hop(
         listener = await nodes._enable(
             session, node_id=entry_node.id, transport_name=template.transport_name, params=params,
         )
-        try:
-            edge_relay.render_bound_server(listener.transport_name, nodes.node_view(entry_node),
-                                          nodes.render_params(listener), hop=entry_end.id,
-                                          routes=routes)
-        except (ValueError, EgressNotRenderable, edge_relay.HopNotRenderable):
-            raise DomainError("the entry settings cannot render this dedicated listener") from None
+        if not transports.tcp_hop(entry_end.transport_name):
+            # Listener admission validates the kernel routes it can bind to.
+            routes = await routes_for_entry(session, entry_node)
+            try:
+                edge_relay.render_bound_server(listener.transport_name, nodes.node_view(entry_node),
+                                              nodes.render_params(listener), hop=entry_end.id,
+                                              routes=routes)
+            except (ValueError, EgressNotRenderable, edge_relay.HopNotRenderable):
+                raise DomainError(
+                    "the entry settings cannot render this dedicated listener"
+                ) from None
         listener.dedicated = True
         listener.bound_hop_id = entry_end.id
         await session.flush()

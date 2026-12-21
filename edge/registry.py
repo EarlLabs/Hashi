@@ -109,7 +109,7 @@ from types import ModuleType
 from typing import Protocol
 
 import edge.transports
-from edge.egress import Egress
+from edge.egress import Egress, TcpHopExit
 from edge.node import Credential, NodeView
 
 
@@ -662,6 +662,7 @@ class TransportMeta:
     # obfuscated or TLS-shaped, and a new package should have to say "not me" out loud
     # rather than opt in to being usable.
     hop_capable: bool = True
+    preferred_new_hop: bool = field(default=False, kw_only=True)
 
     # Which of this transport's PARAMETERS both ends of a hop must carry identically —
     # M26's first acceptance walk, and the same shape as ``KeySpec.shared_between_peers``
@@ -967,7 +968,7 @@ class TransportProfile(Protocol):
         clients: Sequence[Credential] = (),
         *,
         egress: Egress = Egress.NONE,
-        exit_via: str | None = None,
+        exit_via: TcpHopExit | str | None = None,
     ) -> str:
         """The node's complete config file for this transport. Deterministic.
 

@@ -1043,7 +1043,7 @@ async def screen(
             SwitchedOn(
                 id=node.id,
                 name=node.name,
-                has_hop=await relay.exit_through_hop(session, node) is not None,
+                has_hop=await relay.dials_a_hop(session, node.id),
                 resolver=node.direct_resolver,
             )
         )

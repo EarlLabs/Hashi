@@ -2859,7 +2859,8 @@ def _transport_row(meta: TransportMeta) -> TransportRow:
             else TRANSPORT_CAMOUFLAGED
         ),
         identified=meta.blocked_by_inspection,
-        hop_note=None if meta.hop_expressible else TRANSPORT_NO_HOP,
+        hop_note=(None if meta.hop_expressible or transports.tcp_hop(meta.name)
+                  else TRANSPORT_NO_HOP),
         # THE REGISTRY'S OWN DECLARATION, asked through the one function in this zone
         # that asks it — no name is compared here, in the template, or anywhere between
         # them, which is the same rule the three strings above follow.

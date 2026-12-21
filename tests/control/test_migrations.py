@@ -146,7 +146,7 @@ async def test_ll_1_upgrade_preserves_existing_links_and_credentials(empty_datab
     assert result.returncode == 0, result.stderr
     async with engine.connect() as connection:
         version = await connection.scalar(text("SELECT version_num FROM alembic_version"))
-        assert version == "0024_panel_placement"
+        assert version == "0025_hop_machine_identity"
         assert await connection.scalar(text("SELECT count(*) FROM panel_placement")) == 0
         assert await connection.scalar(text(
             "SELECT ssh_follows_address FROM nodes WHERE id = 'n'"
@@ -699,3 +699,74 @@ async def test_pn_3_existing_links_keep_public_and_primary_access(empty_database
     refused = run_alembic("downgrade", "0020")
     assert refused.returncode != 0
     assert "Restore default node access" in refused.stderr
+
+
+async def test_ht_2_upgrade_keeps_awg_pairs_and_listener_binding(empty_database):
+    """HT-2: upgrading populated shared and dedicated pairs preserves every old column."""
+    previous = "0024_panel_placement"
+    assert run_alembic("upgrade", previous).returncode == 0
+    engine = create_async_engine(DATABASE_URL)
+    snapshot = text("SELECT to_jsonb(t) - 'hop_machine_id' FROM node_transports t ORDER BY t.id")
+    grant = text(
+        "SELECT u.link_limit, g.node_id, g.private, s.inherit_scope, p.node_id "
+        "FROM users u JOIN user_node_grants g ON g.user_id = u.id "
+        "JOIN subscriptions s ON s.user_id = u.id "
+        "JOIN subscription_nodes p ON p.subscription_id = s.id"
+    )
+    async with engine.begin() as conn:
+        for index in range(3):
+            await conn.execute(text(
+                "INSERT INTO nodes (id,name,address,location_label,state) "
+                "VALUES (:id,:id,:address,'fixture','active')"
+            ), {"id": str(index), "address": f"192.0.2.{index + 1}"})
+        for i in (1, 2):
+            for node, purpose, end in (
+                ("0", "relay-entry", f"near{i}"),
+                (str(i), "relay-leaf", f"far{i}"),
+            ):
+                await conn.execute(text(
+                    "INSERT INTO node_transports "
+                    "(id,node_id,transport_name,config_name,params,secrets,purpose,enabled,"
+                    "dedicated) VALUES (:id,:node,'amneziawg',:id,'{}','fixture',:purpose,"
+                    "true,:dedicated)"
+                ), dict(id=end, node=node, purpose=purpose, dedicated=i == 2))
+            await conn.execute(text(
+                "UPDATE node_transports SET peer_node_transport_id = "
+                "CASE WHEN id=:near THEN :far ELSE :near END WHERE id IN (:near,:far)"
+            ), dict(near=f"near{i}", far=f"far{i}"))
+        await conn.execute(text(
+            "INSERT INTO node_transports (id,node_id,transport_name,config_name,params,"
+            "secrets,purpose,enabled,dedicated,bound_hop_id) VALUES "
+            "('listener','0','vless-reality','listener','{}','fixture','users',true,true,'near2')"
+        ))
+        for statement in (
+            "INSERT INTO users (id,nickname,link_limit) VALUES "
+            "('owner','primary',NULL), ('guest','additional',7)",
+            "UPDATE nodes SET owner_user_id='owner' WHERE id='2'",
+            "INSERT INTO user_node_grants (user_id,node_id,private) VALUES ('guest','2',true)",
+            "INSERT INTO subscriptions (id,user_id,token,token_digest,inherit_scope) "
+            "VALUES ('restricted','guest','fixture','digest',false)",
+            "INSERT INTO subscription_nodes (subscription_id,node_id) "
+            "VALUES ('restricted','0'), ('restricted','2')",
+        ):
+            await conn.execute(text(statement))
+        before = (await conn.execute(snapshot)).scalars().all()
+    assert run_alembic("upgrade", "head").returncode == 0
+    async with engine.begin() as conn:
+        assert (await conn.execute(snapshot)).scalars().all() == before
+        assert set(await conn.execute(grant)) == {(7, "2", True, False, n) for n in ("0", "2")}
+        assert await conn.scalar(text("SELECT count(hop_machine_id) FROM node_transports")) == 0
+        await conn.execute(text("UPDATE node_transports SET hop_machine_id='fixture' "
+                                "WHERE id='near1'"))
+    refused = run_alembic("downgrade", previous)
+    assert refused.returncode != 0 and "remove TCP hops before downgrading" in refused.stderr
+    async with engine.begin() as conn:
+        assert await conn.scalar(text(
+            "SELECT hop_machine_id FROM node_transports WHERE id='near1'"
+        )) == "fixture"
+        await conn.execute(text("UPDATE node_transports SET hop_machine_id=NULL"))
+    assert run_alembic("downgrade", previous).returncode == 0
+    async with engine.connect() as conn:
+        assert (await conn.execute(snapshot)).scalars().all() == before
+        assert set(await conn.execute(grant)) == {(7, "2", True, False, n) for n in ("0", "2")}
+    await engine.dispose()

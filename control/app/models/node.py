@@ -448,6 +448,8 @@ class NodeTransport(Base, TimestampMixin):
     # many secrets a transport has.
     secrets: Mapped[str] = mapped_column(EncryptedText(8192), nullable=False, default="{}")
 
+    hop_machine_id: Mapped[str | None] = mapped_column(EncryptedText(512), nullable=True)
+
     # Who consumes this transport — see ``TransportPurpose``. Defaulted rather than
     # nullable so that "not a hop" is a value rather than an absence: every query that
     # builds a subscription filters on it, and a NULL there would be a user routed

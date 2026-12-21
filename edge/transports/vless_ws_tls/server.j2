@@ -301,11 +301,17 @@
     {
 {% if exit_origin %}
       "tag": "hop",
+{% if exit_origin is mapping %}
+{% for key, value in exit_origin.items() %}
+      {{ key | tojson }}: {{ value | tojson }}{{ "," if not loop.last }}
+{% endfor %}
+{% else %}
       "protocol": "freedom",
       "sendThrough": {{ exit_origin | tojson }},
       "settings": {
         "domainStrategy": "UseIPv4"
       }
+{% endif %}
 {% else %}
       "tag": "direct",
       "protocol": "freedom"
@@ -323,7 +329,7 @@
     {
       "tag": "refused",
       "protocol": "blackhole",
-{% if exit_origin %}
+{% if exit_origin and exit_origin is not mapping %}
       "sendThrough": {{ exit_origin | tojson }},
 {% endif %}
       "settings": {

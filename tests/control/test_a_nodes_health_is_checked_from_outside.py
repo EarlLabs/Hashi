@@ -704,3 +704,53 @@ async def test_a_disabled_hop_end_does_not_decide_where_the_exit_is(
 
     assert one(report, Check.TUNNEL).outcome is Outcome.PASS
     assert all(r.check is not Check.HOP for r in report.results)
+
+
+@pytest.mark.parametrize("name", ["vless-reality", "vless-xhttp"])
+async def test_ht_9_tcp_hop_needs_a_matching_exit(
+    client, session, reality_params, network, watch_settings, name
+):
+    """HT-9: the watch needs traffic through the selected exit even when its socket answers."""
+    entry = await a_node(
+        client, session, name="entry", address=ENTRY_ADDRESS, params=reality_params
+    )
+    leaf = await client.post("/api/nodes", json={
+        "name": "leaf", "address": LEAF_ADDRESS, "location_label": "fixture",
+    })
+    pair = await client.post("/api/hops", json={
+        "entry_node_id": entry, "leaf_node_id": leaf.json()["id"], "transport_name": name,
+        "entry_params": {}, "leaf_params": reality_params,
+    })
+    assert pair.status_code == 201
+    await place_probe_credential(session, entry)
+    for address, expected in ((ENTRY_ADDRESS, Outcome.FAIL), (LEAF_ADDRESS, Outcome.PASS)):
+        report = await run(session, entry, watch_settings,
+                           prober=FakeProber(TunnelAnswer(fetched=True, exit_address=address)))
+        assert one(report, Check.HOP).outcome is expected
+    assert one(await run(session, entry, watch_settings), Check.HOP).outcome is Outcome.UNKNOWN
+
+
+async def test_ht_9_mixed_readings_stay_with_the_probed_listener(monkeypatch):
+    """HT-9: a shared success cannot mark an unprobed or broken dedicated hop healthy."""
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+
+    entry = SimpleNamespace(id="entry", state=NodeState.ACTIVE)
+    ends = [
+        SimpleNamespace(id=name, config_name=name, dedicated=name != "shared", enabled=True,
+                        purpose=TransportPurpose.RELAY_ENTRY, transport_name="vless-xhttp")
+        for name in ("shared", "private", "unread")
+    ]
+    rows = [health_checks._Row("ordinary", None, None, None, object(), LEAF_ADDRESS),
+            health_checks._Row("bound", None, None, None, object(), ENTRY_ADDRESS, "private")]
+    monkeypatch.setattr(health_checks, "_rows", AsyncMock(return_value=rows))
+    monkeypatch.setattr(health_checks.relay, "hop_ends", AsyncMock(return_value=ends))
+    monkeypatch.setattr(health_checks, "_ssh_and_hop", AsyncMock(return_value=([], None)))
+    report = await health_checks.run_node_checks(
+        None, entry, settings=SimpleNamespace(health_connect_timeout=1), now=NOW,
+        prober=FakeProber(TunnelAnswer(fetched=True, exit_address=LEAF_ADDRESS)),
+    )
+    observations = {r.transport: r.outcome for r in report.results if r.check == Check.HOP}
+    assert observations == {
+        "shared": Outcome.PASS, "private": Outcome.FAIL, "unread": Outcome.UNKNOWN,
+    }

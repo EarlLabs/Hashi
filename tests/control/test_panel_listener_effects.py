@@ -109,3 +109,10 @@ async def test_pn_3_pn_10_listener_eligibility_counts_the_same_link(session, cli
     await session.flush()
     broken = (await console.offer_row(session, listener.id)).standing
     assert "incomplete" in broken and "No links" in broken
+
+    listener.enabled = True
+    far.peer_node_transport_id = near.id
+    near.transport_name = far.transport_name = "vless-reality"
+    await session.flush()
+    missing_identity = (await console.offer_row(session, listener.id)).standing
+    assert "incomplete" in missing_identity and "No links" in missing_identity

@@ -116,65 +116,62 @@
         {% endif %}
       </div>
 
-      {% if transports|length == 1 %}
-        {% for parameter in tuning[transports[0]] if parameter.name == port_field %}
-        <div class="field">
-          <label for="hop-leaf-{{ port_field }}">Port</label>
-          <input class="input" type="number" min="1" max="65535" required
-                 id="hop-leaf-{{ port_field }}" name="leaf-{{ port_field }}"
-                 value="{{ values.get('leaf-' ~ port_field, '') }}" placeholder="{{ parameter.placeholder }}"
-                 {% if errors.get('leaf-' ~ port_field) %}aria-invalid="true" aria-describedby="hop-leaf-{{ port_field }}-error"{% endif %}>
-          {% if errors.get('leaf-' ~ port_field) %}
-          <div class="field-error" id="hop-leaf-{{ port_field }}-error" role="alert">{{ errors['leaf-' ~ port_field] }}</div>
-          {% endif %}
-        </div>
-        {% endfor %}
-      {% endif %}
       {% if nodes | length < 2 %}
       <p class="hint-form">A hop needs two nodes. Register a second one on the Nodes screen first — a node cannot be its own exit.</p>
       {% elif not transports %}
       <p class="hint-form">This image ships nothing that can carry a hop across a filtering network.</p>
       {% endif %}
-      {# A private listener belongs to the pair. Keep exactly one set of its
-         fields even when several transport groups are present. #}
-      {% if transports|length != 1 %}{{ listener() }}{% endif %}
-      {#
-        Which transport's boxes are on screen. The chosen one, falling back to the
-        first only when nothing is chosen yet — and NEVER two: with a second carrier
-        installed, a rule that always showed the first left two disclosures visible
-        with contradicting counts, and the body's "the summary above says how many"
-        named neither of them. static/app.js only re-hides on a `change` event, which
-        an htmx swap does not fire, so this has to be right on the server.
-      #}
       {% set shown = values.get('transport_name')
                      if values.get('transport_name') in transports
                      else (transports[0] if transports else none) %}
+      {# Only the selected profile's port may participate in browser validation. #}
       {% for name in transports %}
+        {% set leaf_prefix = name ~ "-leaf" if name in tcp_names else "leaf" %}
+        {% for parameter in tuning[name] if parameter.name == port_field %}
+        {% set field = leaf_prefix ~ "-" ~ port_field %}
+        <fieldset class="field" data-transport-group="{{ name }}"{% if name != shown %} hidden disabled{% endif %}>
+          <label for="hop-{{ field }}">Port</label>
+          <input class="input" type="number" min="1" max="65535" required
+                 id="hop-{{ field }}" name="{{ field }}"
+                 value="{{ values.get(field, '') }}" placeholder="{{ parameter.placeholder }}"
+                 {% if errors.get(field) %}aria-invalid="true" aria-describedby="hop-{{ field }}-error"{% endif %}>
+          {% if errors.get(field) %}
+          <div class="field-error" id="hop-{{ field }}-error" role="alert">{{ errors[field] }}</div>
+          {% endif %}
+        </fieldset>
+        {% endfor %}
+      {% endfor %}
+      {{ listener() }}
+      {% for name in transports %}
+      {% set tcp = name in tcp_names %}
       {% set must_fill = tuning[name] | selectattr("required") | list %}
       {% set already = tuning[name] | selectattr("minted") | list %}
       <details class="hop-details" data-transport-group="{{ name }}"
                {% if name != shown %}hidden{% endif %}
                {% if name == shown and (open_tuning or values.get('dedicated') or values.get('template_id') or values.get('listener_port')) %}open{% endif %}>
-        <summary title="Open advanced tuning before you submit.">Details · {{ must_fill|length }}/{{ tuning[name]|length }} required<span> per end</span></summary>
+        <summary title="Open advanced tuning before you submit.">Details · {{ must_fill|length }}/{{ tuning[name]|length }} required<span> {{ "on the leaf" if tcp else "per end" }}</span></summary>
         <div class="dialog-form">
           <p class="hint-form">Saving leaves both nodes pending apply.</p>
-          <p class="hint-form">Check advanced tuning — {{ tuning[name] | length }} parameters per end,
+          <p class="hint-form">Check advanced tuning — {{ tuning[name] | length }} parameters {{ "on the leaf" if tcp else "per end" }},
             {{ must_fill | length }} of them required by this transport{% if already %},
             {{ already | length }} already drawn for both ends{% endif %}.</p>
+          {% if tcp %}
+          <p class="hint-form">The entry dials the listener on the leaf. Choose the leaf’s port and decoy. The service credential is generated for this hop.</p>
+          {% else %}
           <p class="hint-form">Host and path settings are empty because nothing here can know them.
             Supply the entry port, tunnel addresses and other required values. Keys are generated automatically.</p>
+          {% endif %}
           {% if name == shown %}
           <div class="hint-form" id="hop-entry_node_id-hint">Users connect to the entry, which dials the leaf.</div>
           <div class="hint-form" id="hop-leaf_node_id-hint">The leaf listens on its port and carries traffic out.</div>
           <div class="hint-form" id="hop-transport_name-hint">Only installed transports that can carry a hop are listed.</div>
           {% endif %}
-          {% if transports|length == 1 %}{{ listener() }}{% endif %}
-          {% for side in sides %}
+          {% for side in sides if not tcp or side.prefix == "leaf" %}
           <div class="tuning-side">
             <h4>{{ side.label }}</h4>
             <div class="text-muted field-hint">{{ side.note }}</div>
-            {% for parameter in tuning[name] if not (transports|length == 1 and side.prefix == 'leaf' and parameter.name == port_field) %}
-            {{ tuning_box(side.prefix, parameter, values, errors) }}
+            {% for parameter in tuning[name] if not (side.prefix == 'leaf' and parameter.name == port_field) %}
+            {{ tuning_box(name ~ "-" ~ side.prefix if tcp else side.prefix, parameter, values, errors) }}
             {% endfor %}
           </div>
           {% endfor %}

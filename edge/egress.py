@@ -826,7 +826,14 @@ def wg_quick_egress(
     )
 
 
-def exit_origin(egress: Egress, exit_via: str | None) -> str | None:
+@dataclass(frozen=True, repr=False)
+class TcpHopExit:
+    """An outbound for a single listener's selected service-to-service connection."""
+
+    outbound: dict
+
+
+def exit_origin(egress: Egress, exit_via: TcpHopExit | str | None) -> dict | str | None:
     """The local address a proxy must originate this node's outgoing connections from.
 
     The other half of the same policy, for the other kind of data plane. A userspace proxy
@@ -855,6 +862,8 @@ def exit_origin(egress: Egress, exit_via: str | None) -> str | None:
             "connection to be opened from the node's own address — an exit in the country "
             "the hop exists to leave, with nothing saying so."
         )
+    if isinstance(exit_via, TcpHopExit):
+        return exit_via.outbound
     return _bare_address(exit_via)
 
 
@@ -1135,6 +1144,7 @@ __all__ = [
     "RESOLVER_PROTOCOLS",
     "Egress",
     "EgressNotRenderable",
+    "TcpHopExit",
     "ResolverMissing",
     "WgQuickEgress",
     "WgQuickHooks",

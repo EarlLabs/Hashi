@@ -213,6 +213,18 @@ class TuningField:
         return self.default is None
 
 
+def tcp_hop(name: str) -> bool:
+    try:
+        transport = profile(name)
+    except KeyError:
+        return False
+    return hasattr(transport.profile, "tcp_hop_settings")
+
+
+def preferred_new_hop(installed: list[str]) -> str | None:
+    return next((name for name in installed if profile(name).meta.preferred_new_hop), None)
+
+
 def hop_transports() -> list[str]:
     """Every installed transport that may carry an entry→leaf hop, sorted.
 
@@ -244,7 +256,7 @@ def hop_transports() -> list[str]:
     return sorted(
         meta.name
         for meta in discover().values()
-        if meta.hop_expressible and meta.retired is None
+        if meta.retired is None and (meta.hop_expressible or tcp_hop(meta.name))
     )
 
 
@@ -569,6 +581,8 @@ def tuning_field(name: str, info: FieldInfo, port_range: tuple[int, int]) -> Tun
     """
     declared = _declared_default(info)
     description = (info.description or "").strip()
+    if _is_sequence_field(info.annotation):
+        description = f"{description} Separate multiple values with commas.".strip()
     if declared is not None:
         return TuningField(
             name=name, placeholder=declared, hint=description, default=declared

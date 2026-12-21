@@ -60,9 +60,11 @@ async def command(process, directory):
         elif line == LISTENING_SOCKETS:
             status, output = await reading(directory, "ports")
         elif match := re.fullmatch(
-            re.escape(BASE) + r"exec -T ([a-z0-9-]+) awg show \1 peers", line
+            re.escape(BASE)
+            + r"exec -T ([a-z0-9-]+) awg show \1 (peers|latest-handshakes|transfer)",
+            line,
         ):
-            status, output = await reading(directory, "peers", match[1])
+            status, output = await reading(directory, match[2], match[1])
         elif line == f"test -d {delivery.DELIVERY_DIR}":
             status = 1
         elif line == "docker version --format '{{.Server.Version}}'":

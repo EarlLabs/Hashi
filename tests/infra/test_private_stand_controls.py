@@ -332,3 +332,27 @@ def test_device_build_uses_only_the_recipe_before_startup(_rule):
     recipe = (ROOT / ".e2e/private-device.Dockerfile").read_text().splitlines()
     assert recipe[0] == "FROM hashi-e2e-m43-prober"
     assert recipe[1].startswith("RUN apk add --no-cache ")
+
+
+@pytest.mark.parametrize("failed", ["pytest", "private-down", "control-down"])
+def test_failed_tcp_replay_releases_both_stacks(tmp_path, failed):
+    """HT-10: a failing replay or teardown still attempts cleanup of both leased stacks."""
+    scripts = tmp_path / "scripts/acceptance"
+    scripts.mkdir(parents=True)
+    runner = scripts / "tcp-hops.sh"
+    shutil.copy(ROOT / "scripts/acceptance/tcp-hops.sh", runner)
+    python = tmp_path / ".venv/bin/python"
+    python.parent.mkdir(parents=True)
+    for path, action in (
+        (python, "pytest"),
+        (scripts / "health-watch.sh", 'control-$1'),
+        (scripts / "private-nodes.sh", 'private-$1'),
+    ):
+        path.write_text(f'#!/bin/sh\naction="{action}"\necho "$action" >> calls\n'
+                        'test "$action" != "$FAILED"\n')
+        path.chmod(0o755)
+    result = subprocess.run(["bash", runner], env=dict(os.environ, FAILED=failed))
+    assert result.returncode != 0
+    assert (tmp_path / "calls").read_text().splitlines() == [
+        "control-up", "pytest", "private-down", "control-down",
+    ]

@@ -90,3 +90,20 @@ bash ~/hashi-vpn.sh check-all --observer "$observer_url"
 Point the application at the printed loopback SOCKS port. Ctrl-C stops the proxy.
 Choose an HTTP(S) observer that returns its peer IP in the response body.
 Check-all exits nonzero after reporting every route if any traffic check failed.
+
+### M47 mixed TCP hop replay
+
+On the isolated Linux engine described above, cache the M44 device image as well.
+Use a fresh lease per permutation. Run from the checkout root in Bash.
+
+```bash
+bash scripts/acceptance/tcp-hops.sh
+```
+
+The control API provisions both hops. Real subscription clients measure the shared
+and dedicated exits, the configured entry exit, and the refusal of a serving loopback
+endpoint. During the TCP cut the ordinary destination observer flags any arriving
+measurement request. The health checker uses placed probe credentials and the same
+internal measurement endpoint. It must report the candidate down during the cut. Reapply must restore traffic. The acceptance replay uses
+the M44 SFTP and process fixtures, including their simulated Compose controls.
+Real-host performance, device checks and the owner's cutover decision remain field work.

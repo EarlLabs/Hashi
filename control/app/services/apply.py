@@ -68,16 +68,16 @@ from control.app.services import (
     relay,
     routing,
     serving,
+    transports,
 )
 from control.app.settings import Settings
 from edge import checker
-from edge import relay as edge_relay
 from edge.bootstrap import NodeConnection, NodeTarget, NodeUnreachable, delivery_site, node_stack
 
 # Aliased because both halves of M27.2 are called ``delivery`` and both are read in this
 # file: ``services.delivery`` renders what a host is given, and this one places it.
 from edge.bootstrap import delivery as node_delivery
-from edge.egress import ResolverMissing
+from edge.egress import ResolverMissing, TcpHopExit
 from edge.health import Listener, ServingCheck
 from edge.registry import discover, profile
 
@@ -567,19 +567,7 @@ async def render_for_node(session: AsyncSession, node: Node) -> dict[str, str]:
     # Ordinary listeners share an exit. A bound listener selects its hop below.
     hop_exit = await relay.exit_through_hop(session, node)
 
-    # What this node opens by its OWN route instead of through the hop — M34. Read only
-    # for a node that has a hop AND whose owner switched it on: every other node takes
-    # ``None`` and renders, byte for byte, what it rendered before the feature existed. A
-    # node switched on whose hop was later taken away is the same "nothing to choose"
-    # case, and renders as off rather than refusing. The bound is read only here, past
-    # that test, so nothing that renders a node with the switch off reads it at all.
     direct = None
-    if hop_exit is not None and node.direct_routing:
-        direct = await routing.direct_routes_for(
-            session,
-            node,
-            max_entries=settings_module.bound_settings().routing_max_entries,
-        )
 
     # Queried rather than read off ``node.transports``. The relationship loads eagerly
     # when the node is freshly selected, but this function is also called right after a
@@ -599,6 +587,12 @@ async def render_for_node(session: AsyncSession, node: Node) -> dict[str, str]:
         # of users — see services/relay.py. Dispatched on the stored purpose, which
         # is topology, never on the transport's name.
         if node_transport.purpose in TransportPurpose.relays():
+            if (node_transport.purpose == TransportPurpose.RELAY_ENTRY
+                    and transports.tcp_hop(node_transport.transport_name)):
+                rendered[node_transport.config_name] = await relay.tcp_entry_config(
+                    session, node_transport
+                )
+                continue
             peer = await relay.peer_of(session, node_transport)
             route = routes.get(node_transport.id)
             rendered[node_transport.config_name] = relay.render_end(
@@ -616,6 +610,10 @@ async def render_for_node(session: AsyncSession, node: Node) -> dict[str, str]:
         # What this transport says about giving each consumer an address of its own,
         # resolved once per row rather than per credential — M17.
         spec = addresses.spec_for(node_transport.transport_name)
+        selected = (await relay.exit_through_hop(session, node, node_transport)
+                    if node_transport.dedicated or node_transport.bound_hop_id else hop_exit)
+        closed = (node_transport.dedicated and isinstance(selected, TcpHopExit)
+                  and selected.outbound["protocol"] == "blackhole")
         credentials = [
             # The user's own client-scoped material travels with the subject, and it
             # has to. A VLESS server config needs only the subject, so this looked
@@ -637,13 +635,14 @@ async def render_for_node(session: AsyncSession, node: Node) -> dict[str, str]:
             # here is how they would come to disagree.
             addresses.edge_credential(row, spec)
             for row in result.scalars().unique()
+            if not closed
         ]
         # The watch's own identity on this transport, if one was minted — M43.1 (HW-11).
         # It rides in every render so a re-apply or a rotation never locks the probe out.
         # Appended before the sort, so the file stays byte-stable. A row that cannot take
         # it (no free address past the pool) simply carries none.
         probe = await probe_credentials.find(session, node_transport.id)
-        if probe is not None:
+        if not closed and probe is not None:
             probe_client = probe_credentials.rendered_for(probe, node_transport)
             if probe_client is not None:
                 credentials.append(probe_client)
@@ -653,12 +652,13 @@ async def render_for_node(session: AsyncSession, node: Node) -> dict[str, str]:
 
         transport = profile(node_transport.transport_name)
         try:
-            if node_transport.bound_hop_id is not None:
-                rendered[node_transport.config_name] = edge_relay.render_bound_server(
-                    node_transport.transport_name, view, nodes.render_params(node_transport),
-                    credentials, hop=node_transport.bound_hop_id, routes=routes,
+            if isinstance(selected, TcpHopExit) and not relay.accepts_tcp_exit(transport.meta):
+                raise NodeOperationFailed("this listener cannot use a TCP hop")
+            split = not closed and selected is not None and transport.meta.splits_by_destination
+            if split and node.direct_routing and direct is None:
+                direct = await routing.direct_routes_for(
+                    session, node, max_entries=settings_module.bound_settings().routing_max_entries
                 )
-                continue
             rendered[node_transport.config_name] = transport.profile.render_server(
                 view,
                 nodes.render_params(node_transport),
@@ -668,14 +668,14 @@ async def render_for_node(session: AsyncSession, node: Node) -> dict[str, str]:
                 # and see ``nodes.egress_for``. Both are passed for every transport,
                 # including those whose data plane forwards nothing in the kernel and
                 # renders nothing for either, so this call stays blind to which is which.
-                egress=nodes.egress_for(node_transport, hop_exit),
-                exit_via=hop_exit,
+                egress=nodes.egress_for(node_transport, selected),
+                exit_via=selected,
                 # Only to a transport that DECLARES it can split (``edge.registry``) — a
                 # declaration read, never a name — and only when there is something to
                 # pass, so a transport that cannot split is called exactly as before.
                 **(
                     {"direct": direct}
-                    if direct is not None and transport.meta.splits_by_destination
+                    if direct is not None and split
                     else {}
                 ),
             )

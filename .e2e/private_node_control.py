@@ -157,7 +157,7 @@ async def scalar(statement):
         await db.dispose()
 
 
-async def establish_hop(api, ids, action):
+async def establish_hop(api, ids, action, transport="amneziawg"):
     from health_nodes import hop_params
 
     role, idx = ("shared", 1) if action == "shared" else ("private", 2)
@@ -169,6 +169,17 @@ async def establish_hop(api, ids, action):
         "entry_params": hop_params(near, far, 51820 + idx),
         "leaf_params": hop_params(far, near, 51820 + idx),
     }
+    if transport != "amneziawg":
+        params.update(
+            transport_name=transport,
+            entry_params={},
+            leaf_params={
+                "port": 18447,
+                "decoy_host": "192.88.99.21",
+                "decoy_port": 443,
+                "server_names": ["stand.invalid"],
+            },
+        )
     if action == "dedicated":
         params.update(dedicated=True, template_id=ids["template"])
     hop = await request(api, "POST", "/api/hops", json=params)
@@ -184,9 +195,10 @@ async def establish_hop(api, ids, action):
             )
         )
         name = hop.json()["entry"]["config_name"]
-        if not re.fullmatch(r"[a-z0-9-]{1,15}", name):
-            raise ValueError
-        Path("/run/m44-jobs/entry/dedicated-interface").write_text(name + "\n")
+        if transport == "amneziawg":
+            if not re.fullmatch(r"[a-z0-9-]{1,15}", name):
+                raise ValueError
+            Path("/run/m44-jobs/entry/dedicated-interface").write_text(name + "\n")
         (STATE / "listener-port").write_text(str(int(row["port"])))
 
 
@@ -277,6 +289,60 @@ async def select_route(api, action, nickname, route):
         sys.stdout.write(uri.geturl())
 
 
+async def check_tcp_health(entry_id, expected):
+    from datetime import UTC, datetime
+
+    from private_ssh import JOBS, reading
+    from sqlalchemy import select
+
+    from control.app.crypto import SecretBox
+    from control.app.db import Database
+    from control.app.models import Node, NodeTransport, TransportPurpose
+    from control.app.models.base import bind_secret_box
+    from control.app.services import health_checks
+    from control.app.services.prober import TunnelAnswer
+    from control.app.settings import Settings
+
+    class StandProber:
+        async def tunnel(self, request):
+            if request.fetch_url != "http://192.88.99.20:18044/":
+                raise ValueError
+            status, result = await reading(JOBS / "private", "tcp-probe", request.content)
+            if status:
+                raise RuntimeError
+            return TunnelAnswer(*json.loads(result))
+
+    settings = Settings(probe_fetch_url="http://192.88.99.20:18044/", health_connect_timeout=1)
+    bind_secret_box(SecretBox(settings.secret_key))
+    database = Database(settings.database_url)
+    try:
+        async for session in database.session():
+            ends = await session.execute(
+                select(NodeTransport.config_name, NodeTransport.hop_machine_id.is_not(None)).where(
+                    NodeTransport.node_id == entry_id,
+                    NodeTransport.purpose == TransportPurpose.RELAY_ENTRY,
+                )
+            )
+            pairs = list(ends)
+            if sorted(tcp for _, tcp in pairs) != [False, True]:
+                raise RuntimeError
+            wanted = sorted((name, expected if tcp else "pass") for name, tcp in pairs)
+            report = await health_checks.run_node_checks(
+                session,
+                await session.get(Node, entry_id),
+                settings=settings,
+                prober=StandProber(),
+                now=datetime.now(UTC),
+            )
+            if sorted(
+                (r.transport, r.outcome.value) for r in report.results
+                if r.check == health_checks.Check.HOP
+            ) != wanted:
+                raise RuntimeError
+    finally:
+        await database.dispose()
+
+
 async def run(action, args):
     async with httpx.AsyncClient(
         base_url="http://127.0.0.1:8000", trust_env=False, timeout=120
@@ -339,7 +405,48 @@ async def run(action, args):
         if action == "inspect":
             return await inspect_nodes(api, ids)
         if action in {"shared", "dedicated"}:
-            return await establish_hop(api, ids, action)
+            return await establish_hop(api, ids, action, *args)
+        if action == "tcp-health":
+            return await check_tcp_health(ids["entry"], args[0])
+        if action == "identities":
+            from sqlalchemy import select
+
+            from control.app.crypto import SecretBox
+            from control.app.models import NodeTransport
+            from control.app.models.base import bind_secret_box
+            from control.app.settings import Settings
+
+            bind_secret_box(SecretBox(Settings().secret_key))
+            machine = await scalar(
+                select(NodeTransport.hop_machine_id).where(
+                    NodeTransport.node_id == ids["entry"], NodeTransport.hop_machine_id.is_not(None)
+                )
+            )
+            users = (await request(api, "GET", "/api/users")).json()
+            if {user["nickname"] for user in users} != {"assigned", "ordinary"}:
+                raise RuntimeError
+            for user in users:
+                entries = await route_uris(api, user["nickname"])
+                if not entries or any(machine in uri.geturl() for uri in entries):
+                    raise RuntimeError
+            return
+        if action == "routing":
+            for which, address in (
+                ("always", "127.0.0.1"),
+                ("always", HOSTS["private"]),
+                ("always", "192.88.99.20"),
+                ("never", "192.88.99.20"),
+            ):
+                await request(
+                    api, "POST", "/panel/routing/entries", data={"which": which, "value": address}
+                )
+            await request(
+                api,
+                "POST",
+                f"/panel/nodes/{ids['entry']}/direct",
+                data={"on": "on", "resolver": "192.88.99.21"},
+            )
+            return
         if action == "apply":
             for role in ("shared", "private", "entry"):
                 await request(api, "POST", f"/api/nodes/{ids[role]}/apply")

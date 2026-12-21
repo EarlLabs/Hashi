@@ -21,6 +21,7 @@ from edge.egress import (
     NOT_THE_INTERNET,
     Egress,
     EgressNotRenderable,
+    TcpHopExit,
     exit_origin,
     lookup_resolver,
 )
@@ -28,7 +29,7 @@ from edge.node import Credential, NodeView
 from edge.registry import ClientEntry
 from edge.templating import environment_for
 from edge.transports.vless_xhttp.meta import META
-from edge.transports.vless_xhttp.params import xhttp_path
+from edge.transports.vless_xhttp.params import Params, xhttp_path
 
 _TEMPLATES = environment_for(__file__)
 
@@ -39,7 +40,7 @@ def render_server(
     clients: Sequence[Credential] = (),
     *,
     egress: Egress = Egress.NONE,
-    exit_via: str | None = None,
+    exit_via: TcpHopExit | str | None = None,
     direct: DirectRoutes | None = None,
 ) -> str:
     """The node's complete Xray config, with one inbound client per credential.
@@ -178,7 +179,7 @@ def render_client(
 
 
 def _direct_for_xray(
-    direct: DirectRoutes | None, origin: str | None, resolver: str | None
+    direct: DirectRoutes | None, origin: dict | str | None, resolver: str | None
 ) -> dict | None:
     """``direct`` in Xray's own grammar, or ``None`` when nothing leaves directly.
 
@@ -223,3 +224,9 @@ def _direct_for_xray(
 # Re-exported so a reader of this module can see which transport it belongs to
 # without opening meta.py. Not used by the registry, which imports meta directly.
 __all__ = ["META", "render_client", "render_server"]
+
+
+def tcp_hop_settings(params: Params, machine_id: str) -> tuple[dict, dict]:
+    """Stream options and client identity shared by both ends of a hop."""
+    options = {"mode": params.mode, "path": params.xhttp_path}
+    return {"network": "xhttp", "xhttpSettings": options}, {"id": machine_id}

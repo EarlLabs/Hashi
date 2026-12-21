@@ -14,6 +14,7 @@ from edge.egress import (
     NOT_THE_INTERNET,
     Egress,
     EgressNotRenderable,
+    TcpHopExit,
     exit_origin,
     lookup_resolver,
 )
@@ -32,7 +33,7 @@ def render_server(
     clients: Sequence[Credential] = (),
     *,
     egress: Egress = Egress.NONE,
-    exit_via: str | None = None,
+    exit_via: TcpHopExit | str | None = None,
     direct: DirectRoutes | None = None,
 ) -> str:
     """The node's complete Xray config, authorising exactly ``clients``.
@@ -134,7 +135,7 @@ def render_client(
 
 
 def _direct_for_xray(
-    direct: DirectRoutes | None, origin: str | None, resolver: str | None
+    direct: DirectRoutes | None, origin: dict | str | None, resolver: str | None
 ) -> dict | None:
     """``direct`` in Xray's own grammar, or ``None`` when nothing leaves directly.
 

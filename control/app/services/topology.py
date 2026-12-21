@@ -17,7 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from control.app.errors import NotFound
 from control.app.models import Node, NodeTransport, PanelPlacement, TransportPurpose, User
 from control.app.models.health import HealthStatus, NodeHealth
-from control.app.services import access, console, placement
+from control.app.services import access, console, placement, transports
 from control.app.services.node_labels import display_country
 from edge.registry import discover
 
@@ -236,6 +236,8 @@ def _protocol_titles() -> dict[str, str]:
 
 def _socket(row) -> str:
     if row.port is None:
+        if row.purpose == TransportPurpose.RELAY_ENTRY and transports.tcp_hop(row.transport_name):
+            return "outbound only"
         return "port unknown"
     try:
         protocols = "/".join(sorted(placement.binds_of(row.transport_name))).upper()

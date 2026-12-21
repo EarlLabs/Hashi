@@ -48,7 +48,8 @@ async def test_pn_6_pn_7_pn_8_tables_are_selected_by_persisted_hop_id(monkeypatc
     from edge.egress import HOP_ROUTE_TABLE
 
     ends = [
-        SimpleNamespace(id=key, dedicated=dedicated, purpose=TransportPurpose.RELAY_ENTRY,
+        SimpleNamespace(id=key, dedicated=dedicated, transport_name="amneziawg",
+                        hop_machine_id=None, purpose=TransportPurpose.RELAY_ENTRY,
                         tunnel_address=source)
         for key, dedicated, source in (
             ("ordinary", False, "10.1.0.1/24"),
