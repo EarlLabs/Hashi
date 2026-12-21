@@ -1,0 +1,68 @@
+views {
+  dynamic view rr1 {
+    title 'R-1. Qualify an import on the owner’s phone'
+    variant sequence
+    owner -> user 'Start with apps people actually use. On Russian mobile data, import each candidate from the link into a fresh client, plain and with rules · RR-1'
+    alt {
+      when 'Both imports work and refresh preserves the chosen variant' {
+        user -> owner 'Check direct and proxied destinations and a rejected profile or interrupted refresh. List the app and format only after connectivity survives and all checks pass · RR-1'
+      }
+      when 'Evidence is incomplete or a check fails' {
+        owner -> user 'Keep the plain subscription available and omit the app buttons · RR-1'
+      }
+    }
+    user -> owner '❓ Q-11. Which app, version, import mechanism and format pass both variants on the device?' { color red }
+  }
+  dynamic view rr2 {
+    title 'R-2. Open or refresh the existing link'
+    variant sequence
+    user -> hashi.controlPlane.delivery 'GET /sub/{token}'
+    alt {
+      when 'Unknown or revoked credential' {
+        hashi.controlPlane.delivery -> user 'Same empty 404 for page and payload · RR-2'
+      }
+      when 'Explicit supported format or variant, including the existing archive' {
+        hashi.controlPlane.delivery -> user 'Return the selected payload even in a browser. Each button imports or downloads its variant on this same path and token · RR-3'
+      }
+      when 'Unqualified link opened by a positively identified browser navigating for HTML' {
+        hashi.controlPlane.delivery -> user 'Offer plain and with-rules choices for each qualified app. Load assets only from this host. Send Referrer-Policy: no-referrer and Cache-Control: no-store · RR-4'
+      }
+      when 'Client refresh, absent or ambiguous browser signals, or wildcard accept' {
+        hashi.controlPlane.delivery -> user 'Serve today’s plain list byte for byte, including an empty subscription · RR-5'
+      }
+    }
+    hashi.caddy -> hashi.controlPlane.delivery 'Across the delivery path keep access logs off. No log, table or panel records link opens, counts, times or source addresses · RR-6'
+  }
+  dynamic view rr3 {
+    title 'R-3. Choose where a destination sees the phone’s address'
+    variant sequence
+    owner -> hashi.controlPlane.panel 'Enable device bypass per user-facing transport. Explain that direct traffic exposes the user’s address and is visible to the ISP outside the tunnel · RR-7'
+    hashi.controlPlane.services -> hashi.edge 'Render only qualified formats from shared M34 lists and configured zones. Avoid a dependency on missing geo files · RR-8'
+    alt {
+      when 'Plain selected, transport disabled or app cannot take rules' {
+        user -> hashi.entryNode 'Use the working plain tunnel and existing M34 routing · RR-9'
+      }
+      when 'User chose rules for an enabled transport' {
+        user -> user 'Apply refusals first. Never-direct names then networks force proxy even over a direct match. Then direct names and networks include always-direct entries, configured Russian zones (.ru, .su, .рф) and M34 lists. Proxy the rest, with no silent direct fallback · RR-8'
+        user -> user 'On mobile data, Ozon, hh and Gosuslugi open without VPN warnings from the phone address. The unrelated ifconfig.me check sees the leaf · RR-10'
+      }
+      when 'Import or refresh fails, including an unreadable profile' {
+        user -> user 'Keep working connectivity and a usable plain choice. A failed refresh must never activate broken rules · RR-11'
+      }
+    }
+  }
+  dynamic view rr4 {
+    title 'R-4. Choose how AmneziaWG bypasses Russian networks'
+    variant sequence
+    owner -> user 'Measure aggregated AllowedIPs size, import and responsiveness on the target iOS and Android apps · RR-12'
+    alt {
+      when 'A working file fits the measured limit and preserves routing intent' {
+        hashi.edge -> user 'Supply the qualified file through existing config delivery with Russian networks excluded from the tunnel · RR-12'
+      }
+      when 'The file cannot safely express the split within the measured limit' {
+        owner -> user 'Document the app’s split-tunnelling setting and measured limit. Keep the working plain file · RR-12'
+      }
+    }
+    user -> owner '❓ Q-12. What limit is measured on each device, and does it permit file delivery or require the app setting?' { color red }
+  }
+}
