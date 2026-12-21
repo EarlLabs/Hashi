@@ -632,3 +632,155 @@ async def test_a_host_key_that_will_not_import_is_still_a_refusal_and_not_a_500(
 
     assert refused.status_code == 409, refused.text
     assert refused.json()["error"]["message"] == apply.NOTHING_TO_APPLY_YET
+
+
+@pytest.mark.parametrize("_rules", [None], ids=["RR-1 RR-3 RR-4 RR-7 RR-9 RR-11"])
+async def test_v2box_listener_and_scoped_snapshot(
+    client, anonymous, session, handed, settings, monkeypatch, _rules,
+):
+    """RR-1 RR-3 RR-4 RR-7 RR-9 RR-11: opt-in belongs to exactly one listener."""
+    import json
+    import re
+    from urllib.parse import parse_qs, urlsplit
+
+    from control.app.services import links
+    from edge.device_routing import Variant
+
+    from .test_listed_sites_leave_from_the_entry import a_source_in_force
+
+    await a_source_in_force(session, settings, monkeypatch)
+    monkeypatch.setattr(settings, "routing_device_suffixes", ".EXAMPLE, .РФ")
+    user_id = await add_user(client, "subscriber")
+    first = await a_served_node(client, "vless-xhttp", name="first", address=FIRST_ADDRESS)
+    second = await a_served_node(client, "vless-reality", name="second", address=SECOND_ADDRESS)
+    token = await the_token(session, user_id)
+    path = f"/sub/{token}"
+    browser = {
+        "host": "misleading.example", "x-forwarded-host": "wrong.example",
+        "x-forwarded-proto": "https", "accept": "text/html",
+        "sec-fetch-mode": "navigate", "sec-fetch-dest": "document",
+    }
+
+    def check_choices(page, url, *, rules):
+        variants = (Variant.PLAIN, Variant.RULES) if rules else (Variant.PLAIN,)
+        hrefs = re.findall(r'href="(v2box://install-sub\?[^"]+)"', page)
+        targets = [parse_qs(urlsplit(href).query)["url"][0] for href in hrefs]
+        if targets != [f"{url}?format={variant.value}" for variant in variants]:
+            pytest.fail("unexpected subscription import targets", pytrace=False)
+        downloads = re.findall(r'href="\?format=([^"]+)"', page)
+        assert downloads == ["v1-uri-list", *variants]
+        warning = "Direct traffic exposes your address" in page
+        if ("With rules" in page) != rules or warning != rules:
+            pytest.fail("unexpected rules choice or direct traffic warning", pytrace=False)
+
+    def by_address(configs):
+        return {p["outbounds"][0]["settings"]["vnext"][0]["address"]: p for p in configs}
+
+    async def get(variant):
+        response = await anonymous.get(path, params={"format": variant.value}, headers=browser)
+        assert response.status_code == 200
+        assert response.headers["content-type"] == "application/json"
+        assert response.headers["referrer-policy"] == "no-referrer"
+        assert "no-store" in response.headers["cache-control"]
+        assert "set-cookie" not in response.headers
+        return by_address(response.json())
+
+    canonical = settings.public_base_url + path
+    check_choices((await anonymous.get(path, headers=browser)).text, canonical, rules=False)
+    ordinary = (await anonymous.get(path)).content
+    plain = await get(Variant.PLAIN)
+    assert set(plain) == {FIRST_ADDRESS, SECOND_ADDRESS}
+    assert all("routing" not in p for p in plain.values())
+    assert await get(Variant.RULES) == plain
+
+    row_id = await session.scalar(select(NodeTransport.id).where(NodeTransport.node_id == first))
+    switch = f"/panel/transports/{row_id}/device-bypass"
+    screen = (await client.get("/panel/transports")).text
+    assert switch in screen and "visible to the ISP" in screen
+    csrf = re.search(r'name="csrf_token" value="([^"]+)"', screen)[1]
+    data = {"csrf_token": csrf, "state": "on"}
+    assert (await anonymous.post(switch, data=data)).status_code == 303
+    assert (await client.post(switch, data={"state": "on"})).status_code == 403
+    assert (await client.post(switch, data={**data, "state": "yes"})).status_code == 422
+    assert await get(Variant.RULES) == plain
+    pushes = handed.pushes
+    for _ in range(2):
+        changed = await client.post(switch, data=data)
+        assert changed.status_code == 200 and "nodes-changed" in changed.headers["hx-trigger"]
+    assert handed.pushes == pushes
+    check_choices((await anonymous.get(path, headers=browser)).text, canonical, rules=True)
+    routed = await get(Variant.RULES)
+    assert routed[SECOND_ADDRESS] == plain[SECOND_ADDRESS]
+    policy = routed[FIRST_ADDRESS]["routing"]
+    assert policy["domainStrategy"] == "IPOnDemand"
+    domains = next(rule["domain"] for rule in policy["rules"] if "domain" in rule)
+    assert {"domain:site0.example", "domain:example", "domain:xn--p1ai"} <= set(domains)
+    assert await get(Variant.PLAIN) == plain
+    assert (await anonymous.get(path)).content == ordinary
+
+    # A link restricted to the second host cannot see the first host's opt-in.
+    picked, reached = await links.create_link(session, user_id, label="second", node_ids=[second])
+    assert reached.nodes_updated == [second]
+    scoped = f"/sub/{picked.token}"
+    page = await anonymous.get(scoped, headers=browser)
+    check_choices(page.text, settings.public_base_url + scoped, rules=False)
+    # The second host's new snapshot also stays plain for the wider link.
+    other_name = delivery.artifact_name(second, token)
+    other = {item.shape: item.content for item in handed.artifacts if item.name == other_name}
+    check_choices(
+        other[node_delivery.Page.HTML].decode(),
+        f"https://{SECOND_ADDRESS}/sub/{other_name}", rules=False,
+    )
+    assert other[Variant.RULES] == other[Variant.PLAIN]
+
+    assert (await client.post(f"/api/nodes/{first}/apply")).status_code == 200
+    name = delivery.artifact_name(first, token)
+    assert {item.name for item in handed.artifacts} == {name}
+    snapshot = {item.shape: item.content for item in handed.artifacts}
+    assert all(token.encode() not in body for body in snapshot.values())
+    mirror = f"https://{FIRST_ADDRESS}/sub/{name}"
+    check_choices(snapshot[node_delivery.Page.HTML].decode(), mirror, rules=True)
+    for variant, expected in ((Variant.PLAIN, plain), (Variant.RULES, routed)):
+        assert json.loads(snapshot[variant]) == [expected[FIRST_ADDRESS]]
+
+    monkeypatch.setattr(settings, "routing_device_suffixes", "")
+    assert await get(Variant.RULES) == plain
+    monkeypatch.setattr(settings, "routing_device_suffixes", "example")
+    assert (await client.post(switch, data={**data, "state": "off"})).status_code == 200
+    check_choices((await anonymous.get(path, headers=browser)).text, canonical, rules=False)
+    assert await get(Variant.RULES) == plain
+    assert {item.shape: item.content for item in handed.artifacts} == snapshot
+    assert (await client.post(f"/api/nodes/{first}/apply")).status_code == 200
+    refreshed = {item.shape: item.content for item in handed.artifacts}
+    check_choices(refreshed[node_delivery.Page.HTML].decode(), mirror, rules=False)
+    assert refreshed[Variant.RULES] == snapshot[Variant.PLAIN]
+
+
+@pytest.mark.parametrize("which,network", [
+    pytest.param("always", "::ffff:0:0/96", id="RR-11 mapped direct network"),
+    pytest.param("never", "::ffff:192.0.2.1/128", id="RR-11 mapped never-direct host"),
+])
+async def test_mapped_network_keeps_both_hosts_plain(
+    client, anonymous, session, handed, settings, monkeypatch, which, network,
+):
+    """RR-11: an incompatible M34 network disables the whole device split."""
+    from control.app.models import OwnerList
+    from control.app.services import routing
+    from edge.device_routing import Variant
+
+    monkeypatch.setattr(settings, "routing_device_suffixes", "example")
+    user_id = await add_user(client, "subscriber")
+    node_id = await a_served_node(client, "vless-reality", name="first", address=FIRST_ADDRESS)
+    row_id = await session.scalar(select(NodeTransport.id).where(NodeTransport.node_id == node_id))
+    await nodes.set_device_bypass(session, row_id, enabled=True)
+    path = "/sub/" + await the_token(session, user_id)
+    plain = await anonymous.get(path, params={"format": Variant.PLAIN})
+    assert len(plain.json()) == 1 and "routing" not in plain.json()[0]
+    rules = {"format": Variant.RULES}
+    assert "routing" in (await anonymous.get(path, params=rules)).json()[0]
+
+    await routing.add_owner_entry(session, which=OwnerList(which), value=network)
+    assert (await anonymous.get(path, params=rules)).content == plain.content
+    assert (await client.post(f"/api/nodes/{node_id}/apply")).status_code == 200
+    snapshot = {item.shape: item.content for item in handed.artifacts}
+    assert snapshot[Variant.RULES] == snapshot[Variant.PLAIN] == plain.content

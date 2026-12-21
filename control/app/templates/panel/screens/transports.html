@@ -9,6 +9,13 @@
       <button class="btn btn-secondary" type="button" aria-haspopup="dialog"
               hx-get="/panel/transports/new" hx-target="#dialog-slot">enable transport</button>
     </div>
+    {% if device_switches %}
+    <p class="hint-form" id="device-warning">
+      Device bypass applies only to V2Box imports and refreshes with rules.
+      Direct traffic leaves the tunnel, exposes the user's address to sites and is visible to the ISP.
+      Apply the node to update its delivery snapshot.
+    </p>
+    {% endif %}
     {% call table(['Node', 'Protocol', 'State'], 'No listeners configured.' if not fleet.nodes.values()|selectattr('ways')|list else '') %}
       {% for node in fleet.nodes.values() %}
       {% for leg in node.ways %}
@@ -24,6 +31,19 @@
         </td>
         <td><span class="tag {{ 'tag-accent' if leg.state == 'enabled' else 'tag-neutral' }}">{{ leg.state }}</span></td>
         <td>
+          {% if leg.id in device_switches %}
+          {% set bypass = device_switches[leg.id] %}
+          <form hx-post="/panel/transports/{{ leg.id }}/device-bypass" hx-target="#dialog-slot">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <input type="hidden" name="state" value="{{ 'off' if bypass else 'on' }}">
+            <button type="submit" class="btn btn-secondary" hx-disabled-elt="this"
+                    role="switch" aria-checked="{{ 'true' if bypass else 'false' }}"
+                    aria-describedby="device-warning"
+                    aria-label="Device bypass for {{ leg.transport }} on {{ node.name }} port {{ leg.port }}">
+              Device bypass {{ 'on' if bypass else 'off' }}
+            </button>
+          </form>
+          {% endif %}
           {% if leg.state == 'enabled' %}
           <button type="button" class="btn btn-secondary"
                   hx-get="/panel/transports/{{ leg.id }}/withdraw" hx-target="#dialog-slot">disable</button>

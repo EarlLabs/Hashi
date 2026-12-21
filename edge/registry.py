@@ -1033,6 +1033,10 @@ class Transport:
     meta: TransportMeta
     profile: TransportProfile
     params_model: type = field(repr=False)
+    # Optional complete profile for a client that accepts Xray JSON arrays.
+    render_xray: Callable[
+        [NodeView, Mapping[str, object], Credential], dict
+    ] | None = None
 
     def validate(self, params: Mapping[str, object]) -> Mapping[str, object]:
         """Validate raw parameters through the transport's own Pydantic model.
@@ -1344,5 +1348,8 @@ def profile(name: str) -> Transport:
         render = importlib.import_module(f"edge.transports.{package}.render")
         params_model = importlib.import_module(f"edge.transports.{package}.params").Params
         _check_contract(meta, render, params_model)
-        return Transport(meta=meta, profile=render, params_model=params_model)
+        return Transport(
+            meta=meta, profile=render, params_model=params_model,
+            render_xray=getattr(render, "render_xray", None),
+        )
     raise KeyError(f"no transport named {name!r} is installed")

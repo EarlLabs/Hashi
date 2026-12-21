@@ -255,6 +255,28 @@
         "title": "Body_create_user_panel_users_post",
         "type": "object"
       },
+      "Body_device_bypass_panel_transports__node_transport_id__device_bypass_post": {
+        "properties": {
+          "csrf_token": {
+            "default": "",
+            "title": "Csrf Token",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "on",
+              "off"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state"
+        ],
+        "title": "Body_device_bypass_panel_transports__node_transport_id__device_bypass_post",
+        "type": "object"
+      },
       "Body_edit_node_panel_nodes__node_id__edit_post": {
         "properties": {
           "confirmation": {
@@ -1906,6 +1928,14 @@
         ],
         "title": "ValidationError",
         "type": "object"
+      },
+      "Variant": {
+        "enum": [
+          "v2box-plain",
+          "v2box-rules"
+        ],
+        "title": "Variant",
+        "type": "string"
       }
     }
   },
@@ -5179,6 +5209,55 @@
         "summary": "Place Transport"
       }
     },
+    "/panel/transports/{node_transport_id}/device-bypass": {
+      "post": {
+        "operationId": "device_bypass_panel_transports__node_transport_id__device_bypass_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "node_transport_id",
+            "required": true,
+            "schema": {
+              "title": "Node Transport Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_device_bypass_panel_transports__node_transport_id__device_bypass_post"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Device Bypass"
+      }
+    },
     "/panel/transports/{node_transport_id}/offer": {
       "post": {
         "description": "Restore a withdrawn transport to eligible links. No confirmation: it takes\nnothing away, and what it gives is stated on the row the button sits on.",
@@ -6138,7 +6217,7 @@
     },
     "/sub/{token}": {
       "get": {
-        "description": "Return this user's subscription in the requested shape, or 404.\n\nTwo shapes, one token, one route (item 27). Without ``?format=`` the response is\nbyte for byte what it has always been \u2014 the link a user already holds must not\nchange meaning because a second shape was added.",
+        "description": "Serve explicit formats first, or offer the list on a browser navigation.",
         "operationId": "deliver_subscription_sub__token__get",
         "parameters": [
           {
@@ -6157,8 +6236,16 @@
             "name": "format",
             "required": false,
             "schema": {
-              "$ref": "#/components/schemas/SubscriptionFormat",
-              "default": "v1-uri-list"
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/SubscriptionFormat"
+                },
+                {
+                  "$ref": "#/components/schemas/Variant"
+                }
+              ],
+              "default": "v1-uri-list",
+              "title": "Format"
             }
           }
         ],

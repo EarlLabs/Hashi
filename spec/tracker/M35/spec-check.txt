@@ -1,0 +1,90 @@
+spec check (final)
+
+WARNINGS (82)
+  - `DELETE /api/hops/{}` is in the contract but no scenario shows it
+  - `DELETE /api/transports/{}` is in the contract but no scenario shows it
+  - `GET /api/hops` is in the contract but no scenario shows it
+  - `GET /api/nodes` is in the contract but no scenario shows it
+  - `GET /api/nodes/{}` is in the contract but no scenario shows it
+  - `GET /api/nodes/{}/health` is in the contract but no scenario shows it
+  - `GET /api/transports` is in the contract but no scenario shows it
+  - `GET /api/users` is in the contract but no scenario shows it
+  - `GET /api/users/{}/links` is in the contract but no scenario shows it
+  - `GET /api/users/{}/subscription` is in the contract but no scenario shows it
+  - `GET /healthz` is in the contract but no scenario shows it
+  - `GET /panel/audit` is in the contract but no scenario shows it
+  - `GET /panel/hops` is in the contract but no scenario shows it
+  - `GET /panel/hops/table` is in the contract but no scenario shows it
+  - `GET /panel/hops/{}/dissolve` is in the contract but no scenario shows it
+  - `GET /panel/keys` is in the contract but no scenario shows it
+  - `GET /panel/keys/table` is in the contract but no scenario shows it
+  - `GET /panel/keys/{}/params` is in the contract but no scenario shows it
+  - `GET /panel/keys/{}/rotate` is in the contract but no scenario shows it
+  - `GET /panel/login` is in the contract but no scenario shows it
+  - `GET /panel/nodes/{}/direct` is in the contract but no scenario shows it
+  - `GET /panel/nodes/{}/resolver` is in the contract but no scenario shows it
+  - `GET /panel/nodes/{}/ssh-key` is in the contract but no scenario shows it
+  - `GET /panel/nodes/{}/state` is in the contract but no scenario shows it
+  - `GET /panel/overview/body` is in the contract but no scenario shows it
+  - `GET /panel/routing` is in the contract but no scenario shows it
+  - `GET /panel/routing/body` is in the contract but no scenario shows it
+  - `GET /panel/routing/entries/new` is in the contract but no scenario shows it
+  - `GET /panel/routing/sources/new` is in the contract but no scenario shows it
+  - `GET /panel/routing/sources/{}/remove` is in the contract but no scenario shows it
+  - `GET /panel/transports/{}/remove` is in the contract but no scenario shows it
+  - `GET /panel/transports/{}/withdraw` is in the contract but no scenario shows it
+  - `GET /panel/users/table` is in the contract but no scenario shows it
+  - `GET /panel/users/{}/links/{}/revoke` is in the contract but no scenario shows it
+  - `GET /panel/users/{}/revoke` is in the contract but no scenario shows it
+  - `POST /api/nodes` is in the contract but no scenario shows it
+  - `POST /api/nodes/{}/relocate` is in the contract but no scenario shows it
+  - `POST /api/nodes/{}/resolver` is in the contract but no scenario shows it
+  - `POST /api/nodes/{}/state` is in the contract but no scenario shows it
+  - `POST /api/nodes/{}/transports` is in the contract but no scenario shows it
+  - `POST /api/transports/{}/params` is in the contract but no scenario shows it
+  - `POST /api/transports/{}/state` is in the contract but no scenario shows it
+  - `POST /api/users` is in the contract but no scenario shows it
+  - `POST /api/users/batch` is in the contract but no scenario shows it
+  - `POST /api/users/{}/links` is in the contract but no scenario shows it
+  - `POST /api/users/{}/links/{}/revoke` is in the contract but no scenario shows it
+  - `POST /api/users/{}/revoke` is in the contract but no scenario shows it
+  - `POST /panel/hops/{}/dissolve` is in the contract but no scenario shows it
+  - `POST /panel/keys/{}/params` is in the contract but no scenario shows it
+  - `POST /panel/keys/{}/rotate` is in the contract but no scenario shows it
+  - `POST /panel/login` is in the contract but no scenario shows it
+  - `POST /panel/logout` is in the contract but no scenario shows it
+  - `POST /panel/nodes/{}/direct` is in the contract but no scenario shows it
+  - `POST /panel/nodes/{}/probe` is in the contract but no scenario shows it
+  - `POST /panel/nodes/{}/resolver` is in the contract but no scenario shows it
+  - `POST /panel/nodes/{}/ssh-key` is in the contract but no scenario shows it
+  - `POST /panel/nodes/{}/state` is in the contract but no scenario shows it
+  - `POST /panel/nodes/{}/transports` is in the contract but no scenario shows it
+  - `POST /panel/reach` is in the contract but no scenario shows it
+  - `POST /panel/routing/apply` is in the contract but no scenario shows it
+  - `POST /panel/routing/entries` is in the contract but no scenario shows it
+  - `POST /panel/routing/entries/{}/remove` is in the contract but no scenario shows it
+  - `POST /panel/routing/fetch` is in the contract but no scenario shows it
+  - `POST /panel/routing/lookup` is in the contract but no scenario shows it
+  - `POST /panel/routing/sources` is in the contract but no scenario shows it
+  - `POST /panel/routing/sources/{}/remove` is in the contract but no scenario shows it
+  - `POST /panel/routing/sources/{}/switch` is in the contract but no scenario shows it
+  - `POST /panel/routing/suggestions` is in the contract but no scenario shows it
+  - `POST /panel/routing/updates/{}/approve` is in the contract but no scenario shows it
+  - `POST /panel/routing/updates/{}/reject` is in the contract but no scenario shows it
+  - `POST /panel/transports/{}/offer` is in the contract but no scenario shows it
+  - `POST /panel/transports/{}/remove` is in the contract but no scenario shows it
+  - `POST /panel/transports/{}/withdraw` is in the contract but no scenario shows it
+  - `POST /panel/users` is in the contract but no scenario shows it
+  - `POST /panel/users/{}/links` is in the contract but no scenario shows it
+  - `POST /panel/users/{}/links/{}/revoke` is in the contract but no scenario shows it
+  - `POST /panel/users/{}/revoke` is in the contract but no scenario shows it
+  - element `hashi.entryNode` (container) has no `metadata { path '...' }`
+  - element `hashi.leafNode` (container) has no `metadata { path '...' }`
+  - element `hashi.privateNode` (container) has no `metadata { path '...' }`
+  - rr1 step-03: open question — ❓ Q-11. Field follow-up only. Which builds import and refresh both choices, and what happens after a bad update?
+  - rr4 step-03: open question — ❓ Q-12. Field follow-up only. What AllowedIPs size, if any, remains usable on each device?
+
+INFO (1)
+  - 31 scenario(s), 272 step(s), 97 rule(s) cited
+
+RESULT: OK

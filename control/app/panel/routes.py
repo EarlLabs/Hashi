@@ -51,6 +51,7 @@ import json
 import logging
 import pathlib
 import secrets
+from typing import Literal
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Request, Response, status
 from fastapi.responses import HTMLResponse, RedirectResponse
@@ -1793,6 +1794,25 @@ async def tear_down_hop(
 
 # --- Transports (M9.3) -------------------------------------------------------
 
+@router.post("/transports/{node_transport_id}/device-bypass", response_class=HTMLResponse)
+async def device_bypass(
+    request: Request,
+    node_transport_id: str,
+    state: Literal["on", "off"] = Form(...),
+    csrf_token: str = Form(""),
+    session: AsyncSession = Depends(session_dependency),
+):
+    expected = _limit_form_token(request)
+    if not csrf_token.isascii() or not secrets.compare_digest(expected, csrf_token):
+        raise HTTPException(status_code=403, detail="Reopen Transports and try again.")
+    row = await nodes.set_device_bypass(session, node_transport_id, enabled=state == "on")
+    return _mutation(
+        request, events="nodes-changed", keeping=row.node.name,
+        toast=f"Device bypass {state} for {row.config_name} on {row.node.name}. "
+        "Apply the node to update its delivery snapshot.",
+    )
+
+
 @router.get("/transports", response_class=HTMLResponse)
 async def transports_screen(request: Request, session: AsyncSession = Depends(session_dependency)):
     """Listeners belong to the fleet. The protocol catalog belongs to the image."""
@@ -1804,6 +1824,8 @@ async def transports_screen(request: Request, session: AsyncSession = Depends(se
         subtitle="",
         context={
             "fleet": await topology.read(session), "transports": console.transport_rows(),
+            "csrf_token": _limit_form_token(request),
+            "device_switches": await nodes.device_switches(session),
             "restoring": await listener_effects.listeners(session, withdrawn_only=True),
         },
     )

@@ -1,8 +1,7 @@
 """Minting subscription tokens and rendering what a user's client fetches.
 
-WHAT: ``issue`` (a new token for a user) and the two shapes the delivery endpoint
-      returns — ``render`` (the base64 document) and ``config_files_for`` /
-      ``archive_of`` (per-client configuration files).
+WHAT: Mint subscription tokens and render the ordinary list, config archive,
+      explicit V2Box documents and browser choices.
 WHY:  backlog item 8, charter criterion 5, and amendment A: a v1 subscription is a
       base64-encoded list of client-entry URIs. This module is `control`'s ENTIRE
       half of the transport contract — order the entries, compose the display text,
@@ -24,18 +23,23 @@ HOW:  the arithmetic that proves the contract: adding a transport adds ZERO line
 import base64
 import dataclasses
 import io
+import json
 import logging
 import secrets as secrets_module
 import zipfile
 from collections.abc import Sequence
-from urllib.parse import quote
+from pathlib import Path
+from urllib.parse import quote, urlencode
 
+from jinja2 import Environment, FileSystemLoader
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
 from control.app.models import Credential, Node, NodeTransport, Subscription, TransportPurpose, User
-from control.app.services import access, addresses, keymaterial, nodes, relay
+from control.app.services import access, addresses, keymaterial, nodes, relay, routing
+from control.app.settings import bound_settings
+from edge.device_routing import DeviceRoutes, Variant, with_routes
 from edge.egress import EgressNotRenderable
 from edge.node import Credential as EdgeCredential
 from edge.node import NodeView
@@ -268,6 +272,68 @@ async def entries_for(
     # appearing and disappearing.
     rendered.sort(key=lambda entry: (entry.country_label, entry.display_label, entry.entry))
     return rendered
+
+
+@dataclasses.dataclass(frozen=True)
+class DeviceEntry:
+    config: dict = dataclasses.field(repr=False)
+    bypass: bool
+
+
+async def device_entries(
+    session: AsyncSession, subscription: Subscription,
+    *, over: Sequence[NodeTransport] | None = None,
+) -> list[DeviceEntry]:
+    """Project only eligible credentials for this link and, on apply, this host."""
+    entries = []
+    credentials = await _renderable_credentials(session, subscription.user, subscription.id, over)
+    for credential in sorted(credentials, key=lambda item: item.node_transport_id):
+        row = credential.node_transport
+        render = profile(row.transport_name).render_xray
+        if render is None:
+            continue
+        view = await _subscriber_view(session, row)
+        if view is not None:
+            config = render(
+                view, nodes.render_params(row), EdgeCredential(subject=credential.subject)
+            )
+            entries.append(DeviceEntry(config, row.device_bypass))
+    return entries
+
+
+async def current_routes(session: AsyncSession) -> DeviceRoutes | None:
+    settings = bound_settings()
+    if not settings.routing_device_suffixes.strip():
+        return None
+    return routing.device_routes(await routing.lists_in_force(session), settings)
+
+
+def device_document(entries: Sequence[DeviceEntry], routes: DeviceRoutes | None) -> bytes:
+    return json.dumps([
+        with_routes(entry.config, routes) if entry.bypass and routes else entry.config
+        for entry in entries
+    ], separators=(",", ":"), ensure_ascii=False).encode()
+
+
+_PAGE = Environment(
+    loader=FileSystemLoader(Path(__file__).resolve().parents[1] / "templates/pages"),
+    autoescape=True,
+).get_template("subscription.html")
+
+
+def subscription_page(origin: str, name: str, *, entries: Sequence[DeviceEntry]) -> bytes:
+    """Offer variants only for the listeners eligible on this link and host."""
+    with_rules = any(entry.bypass for entry in entries)
+    choices = []
+    if entries:
+        for variant, title in ((Variant.PLAIN, "Plain"), (Variant.RULES, "With rules")):
+            if variant is Variant.RULES and not with_rules:
+                continue
+            query = "?" + urlencode({"format": variant.value})
+            target = f"{origin}/sub/{quote(name, safe='')}{query}"
+            install = "v2box://install-sub?url=" + quote(target, safe="")
+            choices.append((title, install + "#" + quote(f"Hashi {title}"), query, variant.value))
+    return _PAGE.render(choices=choices, with_rules=with_rules).encode()
 
 
 async def config_files_for(

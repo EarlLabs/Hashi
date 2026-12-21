@@ -24,9 +24,11 @@ HOW:  the placement is REPLACE, never merge — ``place_delivery`` writes into a
 import re
 from collections.abc import Iterable
 from dataclasses import dataclass
+from enum import StrEnum
 
 from edge.bootstrap.node_stack import NODE_ROOT
 from edge.bootstrap.ssh import NodeConnection
+from edge.device_routing import Variant
 from edge.registry import SubscriptionFormat
 
 # Where a node's pushed delivery material lives, and it is a SIBLING of the config
@@ -44,9 +46,16 @@ DELIVERY_DIR = f"{NODE_ROOT}/delivery"
 INCOMING_DIR = f"{DELIVERY_DIR}.incoming"
 REPLACED_DIR = f"{DELIVERY_DIR}.replaced"
 
-# The suffix each shape is written with. It is the only thing about an artifact that
-# says which of the two shapes it is: the NAME is opaque to this zone, and both shapes
-# of one subscription are written under the same one.
+
+class Page(StrEnum):
+    HTML = "subscription-page"
+
+
+type ArtifactShape = SubscriptionFormat | Variant | Page
+
+
+# All shapes of one subscription share a single opaque name. Their suffixes
+# must stay distinct so writes and selective pruning cover the same set.
 #
 # Keyed by the subscription FORMAT, like everything else that dispatches on a shape
 # rather than on a protocol — a transport is never named here and adding one adds
@@ -54,6 +63,9 @@ REPLACED_DIR = f"{DELIVERY_DIR}.replaced"
 ARTIFACT_EXTENSION = {
     SubscriptionFormat.V1_URI_LIST: ".txt",
     SubscriptionFormat.CLIENT_CONFIG_FILE: ".zip",
+    Variant.PLAIN: ".plain.json",
+    Variant.RULES: ".rules.json",
+    Page.HTML: ".html",
 }
 
 # What a name may be, checked rather than trusted. It is a SINGLE path segment with no
@@ -82,19 +94,19 @@ class UndeliverableArtifact(Exception):
 class Artifact:
     """One pre-rendered document, under the name it is placed and fetched by.
 
-    ``content`` is bytes rather than text because one of the two shapes is an archive.
+    ``content`` is bytes rather than text because the archive is binary.
     Nothing in this zone parses it, and nothing here decides what goes in it — that
     keeps this module ignorant of what a subscription contains, which is what lets the
     same sequence carry a shape that does not exist yet.
     """
 
     name: str
-    shape: SubscriptionFormat
+    shape: ArtifactShape
     content: bytes
 
 
 def artifact_path(
-    name: str, shape: SubscriptionFormat, *, directory: str = DELIVERY_DIR
+    name: str, shape: ArtifactShape, *, directory: str = DELIVERY_DIR
 ) -> str:
     """Where one artifact is written, by the name it is placed under.
 

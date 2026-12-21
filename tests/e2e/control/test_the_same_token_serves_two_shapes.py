@@ -24,8 +24,13 @@ import io
 import re
 import uuid
 import zipfile
+from html.parser import HTMLParser
+from urllib.parse import parse_qs, urlsplit
 
+import httpx
 import pytest
+
+from tests.control._panel_dom import dom, one
 
 OPERATOR = {"username": "owner", "password": "e2e-operator-password"}
 
@@ -350,3 +355,162 @@ async def test_a_format_nobody_ships_is_refused_without_revealing_anything(
 
     assert live.status_code == dead.status_code == 422
     assert token not in live.text, "a 422 echoed the subscription token"
+
+
+class DownloadPage(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.downloads = []
+        self.passive = True
+
+    def handle_starttag(self, tag, attrs):
+        safe_attrs = {
+            "html": {"lang"}, "meta": {"name", "content", "charset"},
+            "a": {"href", "download"},
+        }
+        if tag not in {"html", "head", "meta", "title", "body", "main", "h1", "h2", "p", "a"}:
+            self.passive = False
+        if any(name not in safe_attrs.get(tag, set()) for name, _ in attrs):
+            self.passive = False
+        if tag == "a":
+            fields = dict(attrs)
+            self.downloads.append((fields.get("href"), "download" in fields))
+
+
+@pytest.mark.parametrize("_rules", [None], ids=["RR-1 RR-2 RR-3 RR-4 RR-5 RR-6"])
+async def test_rr_1_to_rr_6_browser_download_and_app_refresh(operator, client, unique, _rules):
+    """RR-1 RR-2 RR-3 RR-4 RR-5 RR-6: exercise HTML, JSON and legacy delivery."""
+    await node_with(
+        operator, name=f"{unique}-json", address="192.0.2.84", country=f"JSON-{unique}",
+        transport={
+            "transport_name": "vless-reality", "port": str(REALITY_PORT),
+            "decoy_host": "www.example.com", "decoy_port": "443",
+            "server_names": "www.example.com",
+        },
+    )
+    user = await operator.post("/api/users", json={"nickname": f"browser-{unique}"})
+    user_id = user.json()["id"]
+    issued = await operator.get(f"/api/users/{user_id}/subscription")
+    token = issued.json()["url"].rsplit("/", 1)[-1]
+    path = f"/sub/{token}"
+    browser = {"accept": "text/html", "sec-fetch-mode": "navigate", "sec-fetch-dest": "document"}
+
+    async def fetch(target, headers):
+        try:
+            response = await client.get(target, headers=headers)
+        except httpx.RequestError:
+            pytest.fail("stand delivery request failed", pytrace=False)
+        if "set-cookie" in response.headers:
+            pytest.fail("delivery response set a cookie", pytrace=False)
+        return response
+
+    async def set_bypass(state):
+        assert (await operator.post("/panel/login", data=OPERATOR)).status_code == 303
+        screen = dom((await operator.get("/panel/transports")).text)
+        row = one(screen, f".//tr[td='{unique}-json']")
+        form = one(row, ".//form[@hx-post]")
+        csrf = one(form, ".//input[@name='csrf_token']").get("value")
+        assert one(form, ".//input[@name='state']").get("value") == state
+        changed = await operator.post(
+            form.attrib["hx-post"], data={"csrf_token": csrf, "state": state}, headers=HTMX,
+        )
+        assert changed.status_code == 200
+        client.cookies.clear()
+
+    client.cookies.clear()
+    initial = await fetch(path, browser)
+    off = DownloadPage()
+    off.feed(initial.text)
+    if (
+        not off.passive or len(off.downloads) != 3
+        or off.downloads[0] != ("?format=v1-uri-list", True)
+        or off.downloads[2] != ("?format=v2box-plain", True)
+        or "v2box-rules" in initial.text or "With rules" in initial.text
+        or "Direct traffic" in initial.text
+    ):
+        pytest.fail("expected only the ordinary and plain choices by default", pytrace=False)
+    before = await fetch(path, {})
+    plain_json = await fetch(path + "?format=v2box-plain", {})
+    rules_path = path + "?format=v2box-rules"
+    await set_bypass("on")
+    try:
+        page = await fetch(path, browser)
+        selected = await fetch(rules_path, browser)
+        refreshed = await fetch(rules_path, {})
+    finally:
+        await set_bypass("off")
+
+    assert page.status_code == 200
+    assert page.headers["content-type"].startswith("text/html")
+    assert page.headers["referrer-policy"] == "no-referrer"
+    assert "no-store" in page.headers["cache-control"].split(", ")
+    parsed = DownloadPage()
+    parsed.feed(page.text)
+    if not parsed.passive or len(parsed.downloads) != 5:
+        pytest.fail("expected passive markup and both V2Box choices", pytrace=False)
+    if parsed.downloads[:3] != off.downloads or "Direct traffic exposes" not in page.text:
+        pytest.fail("opt-in changed plain choices or omitted the warning", pytrace=False)
+    if (await fetch(path, browser)).content != initial.content:
+        pytest.fail("disabling bypass did not restore the plain page", pytrace=False)
+    if selected.content != refreshed.content or not any(
+        unique in item["remarks"] for item in selected.json()
+    ):
+        pytest.fail("explicit rules refresh lost the selected listener", pytrace=False)
+    outside_links = page.text
+    for index, variant in enumerate(("v2box-plain", "v2box-rules")):
+        query = "?format=" + variant
+        install, download = parsed.downloads[1 + index * 2:3 + index * 2]
+        outside_links = outside_links.replace(install[0], "", 1)
+        nested = urlsplit(install[0])
+        if (
+            install[1] or download != (query, True)
+            or (nested.scheme, nested.netloc) != ("v2box", "install-sub")
+            or parse_qs(nested.query) != {"url": [issued.json()["url"] + query]}
+        ):
+            pytest.fail("unexpected subscription target", pytrace=False)
+        response = await fetch(path + query, browser)
+        assert response.headers["content-type"].startswith("application/json")
+        assert "no-store" in response.headers["cache-control"]
+        assert response.headers["referrer-policy"] == "no-referrer"
+        configs = response.json()
+        if not isinstance(configs, list) or not any(
+            unique in item["remarks"] and "routing" not in item
+            and item["outbounds"][0]["protocol"] == "vless" for item in configs
+        ):
+            pytest.fail("expected the new listener as a plain Xray profile", pytrace=False)
+        if response.content != (await fetch(path + query, {})).content:
+            pytest.fail("refresh changed the selected JSON", pytrace=False)
+
+    if token in outside_links:
+        pytest.fail("unexpected bearer credential outside the import links", pytrace=False)
+    if (await fetch(rules_path, {})).content != plain_json.content:
+        pytest.fail("disabled rules URL did not refresh as plain JSON", pytrace=False)
+    plain = await fetch(path + parsed.downloads[0][0], browser)
+    assert plain.status_code == 200
+    assert plain.headers["content-type"].startswith("text/plain")
+    if plain.content != before.content:
+        pytest.fail("bypass changed the ordinary list", pytrace=False)
+    for headers in ({}, {"accept": "text/html"}, {**browser, "accept": "*/*"}):
+        app = await fetch(path, headers)
+        assert app.status_code == 200
+        assert app.headers["content-type"].startswith("text/plain")
+        if app.content != plain.content:
+            pytest.fail("legacy list bytes changed", pytrace=False)
+
+    archive = await fetch(path + "?format=" + CONFIG_FILE_FORMAT, browser)
+    assert archive.status_code == 200
+    assert archive.headers["content-type"] == "application/zip"
+    assert zipfile.is_zipfile(io.BytesIO(archive.content))
+
+    await operator.post("/panel/login", data=OPERATOR)
+    revoked = await operator.post(f"/api/users/{user_id}/revoke")
+    assert revoked.status_code == 200
+    client.cookies.clear()
+    for target in (path, f"/sub/{uuid.uuid4().hex}"):
+        for suffix in (
+            "", "?format=v1-uri-list", "?format=" + CONFIG_FILE_FORMAT,
+            "?format=v2box-plain", "?format=v2box-rules",
+        ):
+            denied = await fetch(target + suffix, browser)
+            if denied.status_code != 404 or denied.content:
+                pytest.fail("expected an empty denial", pytrace=False)

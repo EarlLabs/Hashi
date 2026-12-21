@@ -5291,6 +5291,8 @@ EVENT_SENTENCES = {
     AuditAction.NODE_RELOCATED: f"{TRAIL_NODE} moved to a new host",
     AuditAction.KEYS_ROTATED: f"keys rotated for {TRAIL_TRANSPORT} on {TRAIL_NODE}",
     AuditAction.PARAMS_REPLACED: f"parameters replaced for {TRAIL_TRANSPORT} on {TRAIL_NODE}",
+    AuditAction.DEVICE_BYPASS_ON: f"device bypass enabled for {TRAIL_TRANSPORT} on {TRAIL_NODE}",
+    AuditAction.DEVICE_BYPASS_OFF: f"device bypass disabled for {TRAIL_TRANSPORT} on {TRAIL_NODE}",
     AuditAction.DIRECT_ROUTING_SET: f"direct sites switched {TRAIL_TRANSPORT} on {TRAIL_NODE}",
     AuditAction.ROUTING_SOURCE_ADDED: f"routing source {TRAIL_NODE} added",
     AuditAction.ROUTING_SOURCE_SWITCHED: (

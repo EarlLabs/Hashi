@@ -1405,6 +1405,37 @@ POOL_SHORT_TO_OFFER = (
 )
 
 
+def _device_capable() -> set[str]:
+    return {name for name in discover() if profile(name).render_xray is not None}
+
+
+async def device_switches(session: AsyncSession) -> dict[str, bool]:
+    rows = await session.execute(select(NodeTransport.id, NodeTransport.device_bypass).where(
+        NodeTransport.purpose == TransportPurpose.USERS,
+        NodeTransport.transport_name.in_(_device_capable()),
+    ))
+    return dict(rows.all())
+
+
+async def set_device_bypass(
+    session: AsyncSession, node_transport_id: str, *, enabled: bool,
+) -> NodeTransport:
+    """Change one listener's import policy without touching the running tunnel."""
+    await lock_grant_population(session)
+    row = await get_node_transport(session, node_transport_id)
+    if row.purpose != TransportPurpose.USERS or row.transport_name not in _device_capable():
+        raise Conflict("Device bypass requires a compatible user listener.")
+    await session.refresh(row, ["device_bypass"], with_for_update={"of": NodeTransport})
+    if row.device_bypass != enabled:
+        row.device_bypass = enabled
+        audit.record(
+            session, AuditAction.DEVICE_BYPASS_ON if enabled else AuditAction.DEVICE_BYPASS_OFF,
+            first_label=row.node.name, second_label=row.config_name,
+        )
+        await session.commit()
+    return row
+
+
 async def set_transport_enabled(
     session: AsyncSession, *, node_transport_id: str, enabled: bool
 ) -> NodeTransport:

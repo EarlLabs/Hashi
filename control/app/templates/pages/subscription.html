@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Your subscription</title>
+</head>
+<body>
+  <main>
+    <h1>Your subscription</h1>
+    <p><a href="?format=v1-uri-list" download="subscription.txt">Download the plain subscription list</a></p>
+    {% if choices %}
+    <h2>V2Box</h2>
+    <p>Plain keeps traffic in the tunnel.
+      {% if with_rules %}
+      With rules allows device bypass on enabled listeners.
+      Direct traffic exposes your address to sites and is visible to your ISP outside the tunnel.
+      Other compatible listeners stay plain.
+      {% endif %}
+    </p>
+    {% for title, install, query, filename in choices %}
+    <p><a href="{{ install }}">Import V2Box · {{ title }}</a>
+      or <a href="{{ query }}" download="{{ filename }}.json">download {{ title }} JSON</a></p>
+    {% endfor %}
+    <p>Refresh your chosen subscription to get updates. Device import and recovery are unverified.
+      Keep the ordinary subscription link. Treat links and downloads as passwords.</p>
+    {% endif %}
+  </main>
+</body>
+</html>

@@ -49,6 +49,8 @@ from control.app.models import (
     VersionStatus,
 )
 from control.app.services import audit, relay
+from control.app.settings import Settings
+from edge.device_routing import DeviceRoutes
 from edge.direct import (
     Destinations,
     DirectRoutes,
@@ -791,6 +793,33 @@ async def lists_in_force(session: AsyncSession) -> Lists:
         always=tuple(entry.value for entry in owned[OwnerList.ALWAYS]),
         never=tuple(entry.value for entry in owned[OwnerList.NEVER]),
     )
+
+
+def device_routes(lists: Lists, settings: Settings) -> DeviceRoutes | None:
+    """One invalid or missing input disables the split, including the suffixes.
+
+    Never skip individual bad entries. Dropping a veto would widen the set
+    of destinations reached outside the tunnel.
+    """
+    if any(not lines for _, lines in lists.sources):
+        return None
+    try:
+        zones = Destinations.of(suffixes=(
+            item.strip().removeprefix(".")
+            for item in settings.routing_device_suffixes.split(",")
+        ))
+        if lists.size() + len(zones) > settings.routing_max_entries:
+            return None
+        direct = destinations_of(lists.direct_lines())
+        return DeviceRoutes(
+            direct=Destinations.of(
+                suffixes=(*zones.suffixes, *direct.suffixes),
+                names=direct.names, networks=direct.networks,
+            ),
+            never=destinations_of(lists.never),
+        )
+    except NotADestination:
+        return None
 
 
 async def direct_routes_for(

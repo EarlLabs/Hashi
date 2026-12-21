@@ -1,0 +1,83 @@
+model {
+  extend hashi.controlPlane {
+    subscriptionPage = component 'Your subscription' {
+      metadata { path 'control/app/templates/pages/subscription.html' }
+      link ./screens/your-subscription.png 'Screen'
+    }
+  }
+  extend hashi.controlPlane.panel {
+    listenersScreen = component 'Listeners' {
+      metadata { path 'control/app/templates/panel/screens/transports.html' }
+      link ./screens/listeners.png 'Screen'
+    }
+  }
+}
+
+views {
+  dynamic view rr1 {
+    title 'R-1. Choose a V2Box subscription'
+    variant sequence
+    owner -> user 'Start with V2Box based on its documented Xray JSON array and the earlier manual routing test. Physical import and refresh remain follow-up checks · RR-1'
+    alt {
+      when 'Reality or XHTTP available' {
+        user -> hashi.controlPlane.delivery 'Choose plain V2Box or explicitly request rules where enabled. Repeat the same URL to refresh the selection without stored preferences · RR-1'
+      }
+      when 'Other clients or unsupported transports' {
+        hashi.controlPlane.delivery -> user 'Keep existing formats and the ordinary subscription available · RR-1'
+      }
+    }
+    user -> owner '❓ Q-11. Field follow-up only. Which builds import and refresh both choices, and what happens after a bad update?' { color red }
+  }
+  dynamic view rr2 {
+    title 'R-2. Open or refresh the existing link'
+    variant sequence
+    user -> hashi.controlPlane.delivery 'GET /sub/{token}'
+    alt {
+      when 'Unknown or revoked credential' {
+        hashi.controlPlane.delivery -> user 'Same empty 404 for page and payload · RR-2'
+      }
+      when 'Explicit supported format or variant, including the existing archive' {
+        hashi.controlPlane.delivery -> user 'Return the selected payload even in a browser. Each button imports or downloads its variant on this same path and token · RR-3'
+      }
+      when 'Link without a selection opened by a positively identified browser navigating for HTML' {
+        hashi.controlPlane.subscriptionPage -> user 'Keep the ordinary link and offer eligible V2Box choices. No external assets or browser storage. Send Referrer-Policy: no-referrer and Cache-Control: no-store · RR-4'
+      }
+      when 'Client refresh, absent or ambiguous browser signals, or wildcard accept' {
+        hashi.controlPlane.delivery -> user 'Serve today’s plain list byte for byte, including an empty subscription · RR-5'
+      }
+    }
+    hashi.caddy -> hashi.controlPlane.delivery 'Across the delivery path keep access logs off. No log, table or panel records link opens, counts, times or source addresses · RR-6'
+  }
+  dynamic view rr3 {
+    title 'R-3. Choose where a destination sees the phone’s address'
+    variant sequence
+    owner -> hashi.controlPlane.panel.listenersScreen 'GET /panel/transports · POST /panel/transports/{node_transport_id}/device-bypass · Device bypass defaults off per user-facing listener. Enable it separately for each listener. Explain that direct traffic exposes the user’s address and is visible to the ISP outside the tunnel · RR-7'
+    hashi.controlPlane.services -> hashi.edge 'Render only qualified formats from shared M34 lists and configured zones. Avoid a dependency on missing geo files · RR-8'
+    alt {
+      when 'Plain selected, listener disabled or app cannot take rules' {
+        user -> hashi.entryNode 'Use the working plain tunnel and existing M34 routing · RR-9'
+      }
+      when 'User chose rules for an enabled listener' {
+        hashi.edge -> hashi.controlPlane.delivery 'Encode refusals first. Never-direct names then networks force proxy even over a direct match. Then direct names and networks include always-direct entries, configured Russian zones (.ru, .su, .рф) and M34 lists. Proxy the rest, with no silent direct fallback · RR-8'
+        hashi.controlPlane.delivery -> user 'Lab fixtures check direct and proxy choices. Follow up on Russian mobile data for VPN warnings in Ozon, hh and Gosuslugi and leaf egress at ifconfig.me · RR-10'
+      }
+      when 'Rules unavailable on refresh or client rejects an update' {
+        hashi.controlPlane.delivery -> user 'Fall back to plain for disabled listeners and keep the ordinary link available for recovery. Check client behaviour after bad updates separately in the field · RR-11'
+      }
+    }
+  }
+  dynamic view rr4 {
+    title 'R-4. Keep AmneziaWG files and offer manual splitting'
+    variant sequence
+    hashi.edge -> user 'Keep the existing AmneziaWG file. No usable AllowedIPs size has been measured · RR-12'
+    alt {
+      when 'User wants a manual split in AmneziaVPN' {
+        owner -> user 'Follow the upstream split tunnelling instructions for the device · RR-12'
+      }
+      when 'User keeps the ordinary file' {
+        user -> hashi.entryNode 'Continue with existing server routing · RR-12'
+      }
+    }
+    user -> owner '❓ Q-12. Field follow-up only. What AllowedIPs size, if any, remains usable on each device?' { color red }
+  }
+}

@@ -1713,6 +1713,53 @@ apply that their Reality routes still import. Either way such a person keeps a w
 only while a Reality route is in it: move them to one of the left-hand apps before the
 Reality ports are closed.
 
+## Optional V2Box device routing
+
+Open the existing subscription link in a browser. For eligible VLESS Reality
+(TCP/Vision) and VLESS XHTTP/Reality listeners, the page offers two V2Box
+subscriptions. Choose **Import** to hand the selected link to the app or
+**download** to save that JSON snapshot. Keep the link and files private.
+Anyone with the URL can fetch the credentials. Use only a trusted app.
+
+* **Plain** (`?format=v2box-plain`) keeps the tunnel and server routing.
+* **With rules** (`?format=v2box-rules`) allows direct connections on
+  listeners where the operator enables device bypass. **Sites see the
+  device's address and the ISP can see traffic outside the tunnel.**
+  Refreshing this choice can pick up later changes to listeners and lists.
+
+On **Transports**, locate the node, protocol and port. Set **Device bypass**
+separately for each listener. It starts off. Saving the switch changes the
+next rules request on the control plane. Apply the node to replace its
+delivery snapshot. A host link carries only that host's eligible entries.
+Refresh the selected URL or import again to pick up a change. Turning the
+switch off cannot withdraw rules already saved on a device.
+
+The rules block non-public destinations first. Never-direct names and
+networks force the tunnel even over a direct match. Always-direct entries,
+enabled source lists in force and configured suffixes go direct. Everything
+else uses the tunnel. The app receives these lists inline, so keep private
+or identifying details out of the lists. Compose supplies
+`HASHI_ROUTING_DEVICE_SUFFIXES=ru,su,xn--p1ai` (.ru, .su and .рф).
+Use comma-separated suffixes to change this. Blank or invalid suffixes, a
+missing enabled list, invalid destinations or a combined list over
+`HASHI_ROUTING_MAX_ENTRIES` leave the profiles plain.
+
+Keep the ordinary link for recovery and other clients. It still returns the
+base64 list on ordinary refresh, also available via `?format=v1-uri-list`.
+If the browser shows the list directly, use the explicit format on the same
+link. Physical import, refresh, mobile routing and behavior after a rejected
+update remain [field checks](../research/m35-client-imports.md).
+
+### AmneziaWG and manual splitting
+
+Continue using the existing config archive (`?format=client-config-file`).
+No usable size limit for generated AllowedIPs splits has been measured.
+To choose exceptions manually in AmneziaVPN, open the split tunnelling
+settings, choose the mode that excludes selected destinations from the VPN,
+and add the IP addresses or subnets. Android also offers app selection.
+Recheck addresses after DNS changes. Direct exceptions expose the device's
+address and bypass the tunnel. See the [device-specific instructions](https://docs.amnezia.org/documentation/instructions/vpn-split-tunneling/).
+
 ## Sites that only open from Russia (direct sites)
 
 Some sites refuse every visitor whose address is not Russian — state services, banks, a few
