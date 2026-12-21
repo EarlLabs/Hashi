@@ -1,3 +1,18 @@
+model {
+  extend hashi.controlPlane {
+    subscriptionPage = component 'Your subscription' {
+      metadata { path 'control/app/templates/pages/subscription.html' }
+      link ./screens/your-subscription.png 'Screen'
+    }
+  }
+  extend hashi.controlPlane.panel {
+    listenersScreen = component 'Listeners' {
+      metadata { path 'control/app/templates/panel/screens/transports.html' }
+      link ./screens/listeners.png 'Screen'
+    }
+  }
+}
+
 views {
   dynamic view rr1 {
     title 'R-1. Choose a V2Box subscription'
@@ -25,7 +40,7 @@ views {
         hashi.controlPlane.delivery -> user 'Return the selected payload even in a browser. Each button imports or downloads its variant on this same path and token · RR-3'
       }
       when 'Link without a selection opened by a positively identified browser navigating for HTML' {
-        hashi.controlPlane.delivery -> user 'Keep the ordinary link and offer eligible V2Box choices. No external assets or browser storage. Send Referrer-Policy: no-referrer and Cache-Control: no-store · RR-4'
+        hashi.controlPlane.subscriptionPage -> user 'Keep the ordinary link and offer eligible V2Box choices. No external assets or browser storage. Send Referrer-Policy: no-referrer and Cache-Control: no-store · RR-4'
       }
       when 'Client refresh, absent or ambiguous browser signals, or wildcard accept' {
         hashi.controlPlane.delivery -> user 'Serve today’s plain list byte for byte, including an empty subscription · RR-5'
@@ -36,7 +51,7 @@ views {
   dynamic view rr3 {
     title 'R-3. Choose where a destination sees the phone’s address'
     variant sequence
-    owner -> hashi.controlPlane.panel 'Device bypass defaults off per user-facing listener. Enable it separately for each listener. Explain that direct traffic exposes the user’s address and is visible to the ISP outside the tunnel · RR-7'
+    owner -> hashi.controlPlane.panel.listenersScreen 'GET /panel/transports · POST /panel/transports/{node_transport_id}/device-bypass · Device bypass defaults off per user-facing listener. Enable it separately for each listener. Explain that direct traffic exposes the user’s address and is visible to the ISP outside the tunnel · RR-7'
     hashi.controlPlane.services -> hashi.edge 'Render only qualified formats from shared M34 lists and configured zones. Avoid a dependency on missing geo files · RR-8'
     alt {
       when 'Plain selected, listener disabled or app cannot take rules' {
