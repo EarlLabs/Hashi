@@ -4,5 +4,9 @@
     {% if verdict.direct is none %}<span class="text-muted">{{ verdict.sentence }}</span>
     {% else %}<span class="tag {{ 'tag-accent' if verdict.direct else 'tag-neutral' }}">{{ "direct" if verdict.direct else "via hop" }}</span>
     {{ verdict.sentence }}{% endif %}</div>
+  {% if verdict.direct is not none %}
+  <div class="text-muted">Entry-side list preview only. On listeners with device bypass enabled,
+    V2Box “With rules” refuses non-public and reserved IP addresses even if listed as direct.</div>
+  {% endif %}
   {% if verdict.note %}<div class="text-muted">{{ verdict.note }}</div>{% endif %}
 </div>

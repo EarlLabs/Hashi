@@ -706,6 +706,18 @@ async def test_the_routing_screen_shows_the_lists_and_offers_the_configured_sugg
     assert "is not a name" in entry.text
 
 
+async def test_a_lookup_explains_device_bypass_refusals(client, session) -> None:
+    """RR-8: the lookup explains device refusals alongside the entry's list preview."""
+    await routing.add_owner_entry(session, which=OwnerList.ALWAYS, value="203.0.113.0/24")
+    answer = await client.post("/panel/routing/lookup", data={"destination": "203.0.113.5"})
+    assert answer.status_code == 200
+    result = " ".join(answer.text.split())
+    assert "directly from the entry — on your always-direct list" in result
+    assert "Entry-side list preview only" in result
+    assert "On listeners with device bypass enabled" in result
+    assert "V2Box “With rules” refuses non-public and reserved IP addresses" in result
+
+
 async def test_the_nodes_screen_offers_the_switch_and_says_when_it_is_on(
     client, session, settings, reality_params, hop_params, monkeypatch
 ) -> None:
