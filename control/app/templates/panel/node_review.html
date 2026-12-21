@@ -1,0 +1,28 @@
+{# This fragment is inside the original form. The signed review binds the
+   resubmitted values, including the key that never enters this response. #}
+{% from "panel/access_dialog.html" import dialog_header %}
+{% call dialog_header('review-title') %}{{ 'Ready to connect' if checked else 'Ready to register' }}{% endcall %}
+<div class="dlg-content dialog-form">
+  <div class="node-summary">
+    {% for label, key in [('Node', 'name'), ('Host address', 'address'), ('Provider', 'provider'), ('Country', 'country'), ('Location', 'location_label')] %}
+    <div><span>{{ label }}</span><strong>{{ values[key] or 'Unspecified' }}</strong></div>
+    {% endfor %}
+    {% if values.role %}<div><span>Role</span><strong>{{ values.role }}</strong></div>{% endif %}
+    <div><span>Access</span><strong>{{ 'Private' if recipient else 'Public' }}</strong></div>
+    {% if recipient %}<div><span>Available to</span><strong>{{ recipient }}</strong></div>{% endif %}
+  </div>
+  <div>Node details validated. Name available.</div>
+  {% if checked %}
+  <div>SSH login checked on {{ values.ssh_host or values.address }}. The host identity will be pinned.</div>
+  {% else %}
+  <div>SSH not checked. No private key supplied.</div>
+  {% endif %}
+  <div class="dialog-body">Register a draft. It serves nobody until configured and put into service.</div>
+  <input type="hidden" name="review" value="{{ review }}">
+  <div class="dialog-actions">
+    <button class="btn btn-secondary" type="button" data-close-dialog>cancel</button>
+    <button class="btn btn-secondary" type="button" data-revise-node>back</button>
+    <button class="btn btn-primary" type="button" hx-post="/panel/nodes/confirm"
+            hx-target="#dialog-slot" hx-disabled-elt="this">{{ 'connect node' if checked else 'register node' }}</button>
+  </div>
+</div>

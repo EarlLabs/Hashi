@@ -7,6 +7,7 @@ HOW: lock the user row through each mutation, commit credentials before pushing,
 """
 
 import datetime
+from collections.abc import Collection
 
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -14,7 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from control.app.errors import Conflict, DomainError, NotFound
 from control.app.models import AuditAction, Credential, Subscription, User
 from control.app.models.user import LinkDefault
-from control.app.services import addresses, audit, nodes, onboarding, subscriptions, users
+from control.app.services import access, addresses, audit, nodes, onboarding, subscriptions, users
 from control.app.settings import MAX_USER_LINK_LIMIT
 
 
@@ -113,27 +114,47 @@ async def check_capacity(session: AsyncSession, user: User) -> None:
 
 
 async def create_link(
-    session: AsyncSession, user_id: str, *, label: str
+    session: AsyncSession, user_id: str, *, label: str | None,
+    node_ids: Collection[str] | None = None, unique_label: bool = False,
 ) -> tuple[Subscription, onboarding.ReachOutcome]:
-    label = label.strip()
-    if not label or len(label) > 64:
-        raise DomainError("a link label must contain between 1 and 64 characters")
+    if label is not None:
+        label = label.strip()
+        if not label or len(label) > 64:
+            raise DomainError("a link label must contain between 1 and 64 characters")
     user = await _lock_user(session, user_id)
     if not user.is_active:
         raise Conflict("cannot add a link to a revoked user")
     await check_capacity(session, user)
-    short = await addresses.shortfalls(session, extra=1, user_id=user_id)
-    if short:
-        raise Conflict(addresses.too_small(short))
+    # Choose panel names under the same lock as issuance. Revoked names stay
+    # reserved and other clients may already have supplied a numbered label.
+    if label is None or unique_label:
+        history = list(await session.scalars(
+            select(Subscription.label).where(Subscription.user_id == user_id)
+        ))
+        used = {name.strip().casefold() for name in history}
+        if label is None:
+            number = len(history) + 1
+            while f"link {number}" in used:
+                number += 1
+            label = f"Link {number}"
+        elif label.casefold() in used:
+            raise Conflict("Choose a label this user has not used before.")
     serving = await nodes.serving_transports(session)
     link = subscriptions.issue(session, user, label=label)
     await session.flush()
-    granted = await users.grant_link_on(session, user, link, serving)
+    try:
+        if node_ids is not None:
+            await access.set_link_scope(session, user_id, link.id, node_ids=node_ids)
+        await addresses.check_link(session, serving, user_id, link.id)
+        granted = await users.grant_link_on(session, user, link, serving)
+    except DomainError:
+        await session.rollback()
+        raise
     granted_on = {credential.node_transport_id for credential in granted}
-    node_ids = list(dict.fromkeys(row.node_id for row in serving if row.id in granted_on))
+    affected = list(dict.fromkeys(row.node_id for row in serving if row.id in granted_on))
     audit.record(session, AuditAction.LINK_ADDED, first_label=user.nickname)
     await session.commit()
-    reached = await onboarding.reach(session, node_ids)
+    reached = await onboarding.reach(session, affected)
     await session.refresh(link)
     return link, reached
 
@@ -150,8 +171,7 @@ async def revoke_link(session: AsyncSession, user_id: str, link_id: str):
         ).unique()
     )
     affected = list({row.node_transport.id: row.node_transport for row in credentials}.values())
-    for credential in credentials:
-        await session.delete(credential)
+    await access.revoke_credentials(session, credentials)
     link.revoked_at = link.revoked_at or datetime.datetime.now(datetime.UTC)
     if withdrew:
         audit.record(session, AuditAction.LINK_REVOKED, first_label=user.nickname)

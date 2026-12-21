@@ -1,41 +1,44 @@
-{# Link inventory carries no bearer URLs; each is shown only on request. #}
-<div class="dialog-backdrop">
-  <div class="dialog blueprint dialog-wide" role="dialog" aria-modal="true"
-       aria-labelledby="user-links-title">
-    <div class="dialog-title" id="user-links-title">{{ user.nickname }}'s links</div>
-    <div class="dialog-body">
-      <span class="mono">{{ active_count }} / {{ user.effective_link_limit }}</span> active links ({{ "default" if user.link_limit is none else "override" }}).
-      {% if active_count > user.effective_link_limit %}<strong>over limit</strong>{% endif %}
-      Each link has its own credentials. Revoking this user withdraws all their links.
+{% from "panel/access_dialog.html" import sheet, link_name %}
+{% call sheet(user.nickname) %}
+  {% if warning %}<div class="banner banner-failure" role="alert">
+    <span class="banner-label">not confirmed</span><span>{{ warning }}</span>
+  </div>{% endif %}
+  {% if error and not error_field %}<div class="field-error" role="alert">{{ error }}</div>{% endif %}
+  <div class="statusline">
+    <strong>Node access</strong>
+    <div class="dialog-body">{{ access_label }}</div>
+    <small class="dialog-body">{{ included|join(', ') or 'No serving nodes' }}</small>
+  </div>
+  {% if created %}<small class="dialog-body">Link 1 was issued with this user as {{ link_name(issued[0]) }}. Open it to copy or customize it.</small>{% endif %}
+  <div class="saved-links">
+    {% for link in issued if link.is_active %}
+    <div class="saved-link">
+      <span><strong class="dialog-body">{{ link_name(link) }}</strong>
+        <small class="dialog-body">{{ access_label if link.inherit_scope else link_labels.get(link.id, 'No nodes') }}</small>
+      </span>
+      <button class="btn btn-secondary" type="button" hx-get="/panel/users/{{ user.id }}/subscription?link_id={{ link.id }}"
+              aria-label="open link {{ link_name(link) }}" hx-target="#dialog-slot">open link</button>
     </div>
-    {% if warning %}<div class="banner banner-failure" role="alert">
-      <span class="banner-label">not confirmed</span><span>{{ warning }}</span>
-    </div>{% endif %}
-    <div class="dialog-body table-scroll">
-      <table class="table">
-        <thead><tr><th>link</th><th>status</th><th class="right">actions</th></tr></thead>
-        <tbody>
-          {% for link in issued %}
-          <tr>
-            <td class="wraps">{{ link.label }}</td>
-            <td><span class="tag {{ 'tag-accent' if link.is_active else 'tag-neutral' }}">
-              {{ 'active' if link.is_active else 'revoked' }}
-            </span></td>
-            <td class="right">
-              {% if link.is_active %}<span class="row-actions">
-                <button class="btn btn-secondary" type="button"
-                        hx-get="/panel/users/{{ user.id }}/subscription?link_id={{ link.id }}"
-                        hx-target="#dialog-slot">show link</button>
-                <button class="btn btn-secondary" type="button"
-                        hx-get="/panel/users/{{ user.id }}/links/{{ link.id }}/revoke"
-                        hx-target="#dialog-slot">revoke link</button>
-              </span>{% endif %}
-            </td>
-          </tr>
-          {% endfor %}
-        </tbody>
-      </table>
+    {% else %}<small>No links yet</small>{% endfor %}
+  </div>
+  <div class="dialog-actions">
+    {% if user.is_active %}<button type="button" class="btn btn-secondary" hx-get="/panel/users/{{ user.id }}/access">edit access</button>{% endif %}
+    <button type="button" class="btn btn-secondary" data-close-dialog>done</button>
+    {% if user.is_active %}<button type="button" class="btn btn-primary" hx-get="/panel/users/{{ user.id }}/links/new">add link</button>{% endif %}
+  </div>
+  <details {% if error_field %}open{% endif %}>
+    <summary>Details</summary>
+    <span class="mono">{{ active_count }} / {{ user.effective_link_limit }}</span> active links ({{ "default" if user.link_limit is none else "override" }}).
+    {% if active_count > user.effective_link_limit %}<strong>over limit</strong>{% endif %}
+    {% for link in issued %}
+    <div class="saved-link">
+      <span><span class="dialog-body">{{ link_name(link) }}</span> · {{ 'active' if link.is_active else 'revoked' }}</span>
+      {% if link.is_active %}
+      <button class="btn btn-secondary" type="button" hx-get="/panel/users/{{ user.id }}/links/{{ link.id }}/revoke"
+              aria-label="revoke link {{ link_name(link) }}" hx-target="#dialog-slot">revoke link</button>
+      {% endif %}
     </div>
+    {% endfor %}
     {% if user.is_active %}
     {% if active_count < user.effective_link_limit %}
     <form hx-post="/panel/users/{{ user.id }}/links" hx-target="#dialog-slot">
@@ -48,7 +51,7 @@
         {% if error_field == 'label' %}<div class="field-error" id="link-label-error"
             role="alert">{{ error }}</div>{% endif %}
       </div>
-      <div class="dialog-actions"><button class="btn btn-primary" type="submit">add link</button></div>
+      <div class="dialog-actions"><button class="btn btn-primary" type="submit">create named link</button></div>
     </form>
     {% else %}
     {% if error_field == 'label' %}<div class="dialog-refusal" role="alert">{{ error }}</div>{% endif %}
@@ -77,10 +80,8 @@
       <button class="btn btn-secondary" type="submit">use the default</button>
     </form>
     {% endif %}
-    {% else %}
-    <div class="dialog-actions"><button class="btn btn-secondary" type="button"
-        data-close-dialog>close</button></div>
+    <p>Revoking this user withdraws all their links.</p>
+    <button type="button" class="btn btn-secondary" hx-get="/panel/users/{{ user.id }}/revoke" hx-target="#dialog-slot">revoke</button>
     {% endif %}
-    {% include "panel/corners.html" %}
-  </div>
-</div>
+  </details>
+{% endcall %}

@@ -1,0 +1,155 @@
+{# A selection is independently addressable. Echo only resolved keys into
+   the refresh request so a stale URL cannot inject another destination. #}
+{% from "panel/fleet_labels.html" import select, label, ends, country with context %}
+{% set node = fleet.selected_node %}
+{% set leg = fleet.selected_leg %}
+<input type="hidden" name="inspect" id="fleet-selection"
+       value="{{ fleet.selection }}">
+
+{% macro pair(name, value) %}
+  <div><dt>{{ name }}</dt><dd>{{ value }}</dd></div>
+{% endmacro %}
+{% macro enable_transport() %}
+  <button class="btn btn-secondary" type="button" hx-get="/panel/transports/new?node_id={{ node.id }}"
+          hx-target="#dialog-slot">enable transport</button>
+{% endmacro %}
+{% macro connections(title, items) %}
+  <div><dt>{{ title }}</dt><dd>
+    {% for item in items %}
+      {% set summary -%}
+        {% if item.is_hop %}{{ ends(item) }} · {{ item.protocol }} {{ item.port }}{% else %}{{ item.protocol }} · {{ item.port }}{% endif %}
+        {%- if item.state == 'disabled' %} · disabled{% endif %}
+      {%- endset %}
+      {% set description -%}
+        {{ label(item) }}{% if item.local_socket and item.target %} · local {{ item.local_socket }}{% endif %}
+      {%- endset %}
+      <a {{ select(item.key) }} aria-label="{{ summary }} · {{ description }}"
+         title="{{ description }}">{{ summary }}</a>{% if not loop.last %}{{ ' / ' if item.is_hop else ', ' }}{% endif %}
+    {% else %}None{% endfor %}
+  </dd></div>
+{% endmacro %}
+
+{% if node or leg or fleet.clients or fleet.panel_selected or fleet.stale %}
+<div id="fleet-detail" tabindex="-1" aria-label="Selected topology item">
+  {% if fleet.panel_selected %}
+    {% include "panel/fleet_admin.html" %}
+  {% elif node %}
+  <section class="node-profile">
+    <div class="profile-head">
+      <div class="mini-head">
+        <span class="tag tag-outline">{{ node.role }}</span>
+        <h3>{{ node.name }}</h3>
+        <span class="tag {{ 'tag-accent' if node.state == 'active' else 'tag-neutral' }}">{{ 'in service' if node.state == 'active' else 'out of service' }}</span>
+      </div>
+      <div class="row-actions">
+        {% if standalone %}
+        <a class="btn btn-secondary" href="/panel/?inspect={{ node.key }}" hx-get="/panel/?inspect={{ node.key }}"
+           hx-target="#main" hx-push-url="true">show on map</a>
+        {% else %}
+        <a class="btn btn-secondary" href="/panel/nodes/{{ node.id }}/profile" hx-get="/panel/nodes/{{ node.id }}/profile"
+           hx-target="#main" hx-push-url="true">open node page</a>
+        {% endif %}
+        <a class="btn btn-secondary" href="/panel/nodes/{{ node.id }}/edit" hx-get="/panel/nodes/{{ node.id }}/edit"
+           hx-target="#dialog-slot">edit node</a>
+        <button class="btn btn-secondary" type="button" hx-post="/panel/nodes/{{ node.id }}/probe" hx-target="#dialog-slot">probe</button>
+        {% if standalone %}{{ enable_transport() }}{% endif %}
+        {% if node.is_entry %}
+        <a class="btn btn-secondary" href="/panel/hops" hx-get="/panel/hops/new?entry_node_id={{ node.id }}" hx-target="#dialog-slot">connect hop</a>
+        {% endif %}
+      </div>
+    </div>
+    <div class="profile-groups">
+      <section>
+        <h4>Node</h4>
+        <dl>
+          {{ pair('Roles', node.role ~ (' + admin panel' if node is sameas fleet.panel_host else '')) }}
+          {{ pair('Address', node.address) }}
+          {{ pair('Country', country(node)) }}
+          {{ pair('Provider', node.provider or 'Unspecified') }}
+          {{ pair('Location', node.location) }}
+          {{ pair('Access', 'Explicit grants' if node.private else 'Public') }}
+          {% if node.primary_owner %}{{ pair('Primary user', node.primary_owner) }}{% endif %}
+        </dl>
+      </section>
+      <section>
+        <h4>Health</h4>
+        <dl aria-label="Health {{ node.health }}">
+          {{ pair('Last result', node.health) }}
+          {{ pair('Last checked', node.checked or '—') }}
+          {{ pair('Last success', node.last_probe if node.last_probe and not node.probe_failed else '—') }}
+          {{ pair('Last failure', node.last_probe if node.last_probe and node.probe_failed else '—') }}
+          {{ pair('Service', node.state) }}
+          {{ pair('Configuration', node.configuration) }}
+        </dl>
+      </section>
+      <section>
+        <h4>Connections</h4>
+        <dl>
+          {{ connections('Listeners', node.ways) }}
+          {{ connections('Hops', node.hops + node.incoming) }}
+        </dl>
+      </section>
+      <section>
+        <h4>Configured users</h4>
+        <dl>
+          {{ pair('Access granted', node.user_names|join(', ') or 'None') }}
+          {{ pair('Issued links', node.links) }}
+        </dl>
+      </section>
+    </div>
+  </section>
+  <details class="node-details" aria-label="Details for {{ node.name }}">
+    <summary>Details</summary>
+    <div class="row-actions">
+      {% if not standalone %}{{ enable_transport() }}{% endif %}
+      <a href="/panel/nodes#{{ node.key }}" hx-get="/panel/nodes/{{ node.id }}/transports"
+         hx-target="#dialog-slot" aria-label="manage or enable transports on {{ node.name }}">manage or enable</a>
+      <a href="/panel/users" hx-get="/panel/users" hx-target="#main" hx-push-url="true">view users</a>
+    </div>
+    <p class="quiet">Success and failure show only the latest retained manual probe.</p>
+    {% set node_id = node.id %}
+    {% include "panel/node_operations.html" %}
+    <p>Apply the current configuration to {{ node.name }} for its configured users and hop partners.</p>
+    <button type="button" class="btn btn-secondary" hx-post="/panel/nodes/{{ node.id }}/apply"
+            hx-target="#dialog-slot" hx-disabled-elt="this">apply</button>
+  </details>
+  {% elif leg %}
+  <div class="detail-text">
+    <span class="tag tag-accent">{{ leg.kind }}</span><b>{{ ends(leg) }}</b>
+    <span class="mono">{{ leg.transport }} · {{ leg.socket }}</span>{{ leg.state }}
+  </div>
+  <div class="row-actions">
+    {% if leg.source %}
+      {% set near = fleet.nodes[leg.source] %}
+      <a {{ select(near.key) }}>{{ near.name }} · {{ near.address }} · {{ leg.local_socket }}</a> →
+    {% endif %}
+    {% if leg.target %}
+      {% set far = fleet.nodes[leg.target] %}
+      <a {{ select(far.key) }}>{{ far.name }} · {{ far.address }} · {{ leg.socket }}</a>
+    {% endif %}
+    {% if leg.bound_hop in fleet.legs and fleet.legs[leg.bound_hop].source == leg.target %}
+      <a {{ select(leg.bound_hop) }}>{{ label(fleet.legs[leg.bound_hop]) }}</a>
+    {% endif %}
+    {% if leg.is_hop %}
+      {% if leg.source %}
+        {% for listener in near.ways if listener.bound_hop == leg.key %}
+          <a {{ select(listener.key) }}>{{ label(listener) }}</a>
+        {% endfor %}
+      {% endif %}
+      <button class="btn btn-secondary" type="button" hx-get="/panel/hops/{{ leg.id }}/edit" hx-target="#dialog-slot">edit hop</button>
+      <a class="btn btn-secondary" href="/panel/hops" hx-get="/panel/hops" hx-target="#main" hx-push-url="true">Hop operations</a>
+    {% else %}
+      <a class="btn btn-secondary" href="/panel/nodes#{{ far.key }}" hx-get="/panel/nodes/{{ far.id }}/transports" hx-target="#dialog-slot">view transports</a>
+    {% endif %}
+  </div>
+  {% elif fleet.clients %}
+  <div class="detail-text"><span class="tag tag-accent">Devices</span><b>Clients</b><span class="quiet">No device reports available.</span></div>
+  <a class="btn btn-secondary" href="/panel/users" hx-get="/panel/users" hx-target="#main" hx-push-url="true">view users</a>
+  {% else %}
+  <h3>This selection is no longer configured.</h3>
+  {% endif %}
+  {% if not standalone %}
+  <a id="fleet-close" href="/panel/?inspect=none#fleet-heading" hx-get="/panel/?inspect=none" hx-target="#inspect" hx-replace-url="true" hx-sync="#fleet:replace">Close details</a>
+  {% endif %}
+</div>
+{% endif %}

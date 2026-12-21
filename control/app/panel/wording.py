@@ -91,8 +91,8 @@ _THE_CONSOLES_DIRECTIONS: dict[str, str] = {
         f"Enable a transport on it from {apply.WHERE_TO_RETRY}, then apply it."
     ),
     apply.OFFER_ONE_AGAIN: (
-        f"Offer one of its transports again from {apply.WHERE_TO_RETRY} — which puts "
-        "that transport back in every user's link — and apply."
+        f"Offer one of its transports again from {apply.WHERE_TO_RETRY} — making it "
+        "available to eligible links — and apply."
     ),
     apply.NOTHING_STOPS_A_SERVING_HOST: (
         "Nothing else in this panel stops a node serving what it was last given."
@@ -192,6 +192,7 @@ _EVENTS: dict[AuditAction, str] = {
     AuditAction.USER_LINK_LIMIT_SET: "link limit changed for user {first}",
     AuditAction.USER_ADDED: "user {first} added",
     AuditAction.USER_REVOKED: "user {first} revoked — all links are dead",
+    AuditAction.NODE_UPDATED: "node {first} updated",
     AuditAction.NODE_ADDED: "node {first} added",
     AuditAction.NODE_STATE_CHANGED: "{first} is now {second}",
     AuditAction.NODE_APPLIED: "config applied to {first}",
@@ -206,6 +207,7 @@ _EVENTS: dict[AuditAction, str] = {
     # it describes is gone, so the sentence is the only thing left saying which happened.
     AuditAction.TRANSPORT_REMOVED: "{second} removed from {first}",
     AuditAction.HOP_ESTABLISHED: "hop established from {first} to {second}",
+    AuditAction.HOP_RETARGETED: "draft hop from {first} redirected to {second}",
     AuditAction.HOP_DISSOLVED: "hop torn down from {first} to {second}",
     AuditAction.KEYS_ROTATED: "keys rotated for {second} on {first}",
     AuditAction.PARAMS_REPLACED: "parameters replaced for {second} on {first}",

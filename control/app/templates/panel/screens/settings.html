@@ -1,8 +1,28 @@
+{# Display preferences and the process settings from the live allowlist. #}
+{% from "panel/table.html" import table, choices %}
 {% include "panel/console_header.html" %}
 <div class="panel">
-  <div class="stack-8">
-    {% include "panel/default_link_limit.html" %}
-    <section class="card blueprint stack-6">
+  <section class="screen-enter">
+    <div class="bar"><h3 id="table-heading">Preferences</h3></div>
+    {% call table(['Setting', 'Current value']) %}
+      <tr>
+        <td>Default link limit</td>
+        <td><span id="default-limit-value">{{ default_limit }}</span></td>
+        <td><button class="btn btn-secondary" type="button" aria-haspopup="dialog"
+                    data-open="default-limit-dialog">change</button></td>
+      </tr>
+      <tr>
+        <td>Table density</td>
+        <td data-density-label>Comfortable</td>
+        <td><button class="btn btn-secondary" type="button" data-switch-density>switch</button></td>
+      </tr>
+    {% endcall %}
+    {% call choices('default-limit-dialog', 'Default link limit') %}
+      {% include "panel/default_link_limit.html" %}
+    {% endcall %}
+    <details>
+      <summary>Details · control plane and admins</summary>
+    <section class="stack-6">
       <div class="card-head">
         <h4>This control plane</h4>
       </div>
@@ -44,10 +64,9 @@
       </div>
       <p class="text-muted section-note">{{ read_at_boot }}</p>
       <p class="text-muted section-note">{{ secrets_withheld }}</p>
-      {% include "panel/corners.html" %}
     </section>
 
-    <section class="card blueprint stack-6">
+    <section class="stack-6">
       <div class="card-head">
         <h4>Admins</h4>
       </div>
@@ -73,7 +92,7 @@
         </table>
       </div>
       <p class="text-muted section-note">{{ one_operator }}</p>
-      {% include "panel/corners.html" %}
     </section>
-  </div>
+    </details>
+  </section>
 </div>

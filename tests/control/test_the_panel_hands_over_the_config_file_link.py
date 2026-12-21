@@ -35,6 +35,7 @@ from sqlalchemy import select
 
 from control.app.models import AuditEntry, NodeState, NodeTransport
 from control.app.services import console as console_service
+from control.app.services import listener_effects
 from control.app.services import nodes as nodes_service
 from control.app.services import transports as transports_service
 from edge import registry
@@ -374,8 +375,10 @@ def test_every_sentence_about_a_config_file_transport_names_the_link_that_delive
     for sentence in (
         console_service.OFFER_NOT_IN_THE_LINK,
         console_service.OFFER_NOT_IN_THE_LINK_APPLIED,
-        console_service.ENABLING_NOT_IN_THE_LINK,
-        console_service.offer_summary("n", "t", deliverable=False),
+        console_service.enabling_notes(FILE_ONLY)[FILE_ONLY[0]],
+        console_service.offer_summary("n", "t", effect=listener_effects.Effect(
+            "Private", frozenset({SubscriptionFormat.CLIENT_CONFIG_FILE}), False, False,
+        )),
     ):
         assert FILE_HEADING in sentence, sentence
         assert "by asking for" not in sentence, sentence

@@ -1,0 +1,155 @@
+/* The approved Overview sheet and inspector use the panel's Barlow faces.
+   Limit shell adjustments to the mounted Overview, including after Back. */
+.app:has(#fleet, #nodes-table) .subtitle { display: none; }
+#fleet { display: flex; flex-direction: column; gap: 20px; overflow-wrap: anywhere; }
+#fleet .fleet-options { order: 1; display: flex; gap: 12px; justify-content: space-between; }
+#fleet .fleet-options > a { flex-shrink: 0; }
+#fleet .fleet-list ol { padding-left: 22px; }
+#fleet .fleet-list a { display: inline-block; padding-block: 6px; }
+#fleet .fleet-list [aria-current] { font-weight: 700; }
+#fleet .row-actions { flex-wrap: wrap; }
+#fleet .btn, #fleet svg a, #fleet .node-profile a { text-decoration: none; color: inherit; }
+#fleet .edge[aria-current] .wire { stroke: #294f70; }
+#fleet .sheet > p { padding: 12px 19px; }
+#fleet .graph-area, #fleet .toolset { display: none; }
+#fleet[data-graph-ready] .graph-area { display: block; }
+#fleet[data-graph-ready] .toolset { display: flex; }
+#fleet-close { display: inline-block; font-size: 13px; margin-top: 10px; }
+@keyframes graph-appear { from { opacity: .5; transform: translateY(3px); } to { opacity: 1; transform: none; } }
+
+.app:has(#fleet, #nodes-table) { background: var(--color-bg); }
+.app:has(#fleet, #nodes-table) .sidenav { background: var(--color-surface); z-index: 2; }
+.app:has(#fleet, #nodes-table) .console-header { min-height: 77px; align-items: center; }
+.app:has(#fleet, #nodes-table) .console-header h2 { font-size: 32px; }
+.app:has(#fleet, #nodes-table) .panel { gap: 20px; }
+.app:has(#fleet, #nodes-table) :is(.btn, button, a, input, select) { touch-action: manipulation; }
+.app:has(#fleet, #nodes-table) .btn { cursor: pointer; min-height: 34px; }
+.app:has(#fleet, #nodes-table) :is(.btn:focus-visible, a:focus-visible, summary:focus-visible, svg g:focus-visible) { outline: 2px solid var(--color-accent-700); outline-offset: 3px; }
+#fleet .sheet { background: var(--color-bg); }
+#fleet :is(.sheet-head, .row-actions) { display: flex; align-items: center; gap: 12px; }
+#fleet .sheet-head { justify-content: space-between; }
+#fleet .sheet-head { min-height: 64px; padding: 12px 19px; border-bottom: 1px solid var(--color-divider); }
+#fleet .sheet-head h3 { margin: 0; }
+#fleet .sheet-head h3 { font-size: 24px; }
+#fleet :is(.sheet-head small, .quiet, .counts) { color: var(--color-neutral-700); }
+#fleet .counts { font-size: 13px; }
+#fleet :is(.sheet-heading, .mini-head) { display: flex; gap: 13px; align-items: baseline; flex-wrap: wrap; }
+#fleet .graph-area { position: relative; overflow: hidden; background-color: #f7f7f8; background-image: radial-gradient(circle,#a9b3bf75 .8px,transparent 1px); background-size: 18px 18px; }
+#fleet .graph-area svg { display: block; width: 100%; user-select: none; -webkit-user-select: none; }
+#fleet .graph-hint { position: absolute; pointer-events: none; bottom: 9px; left: 15px; font-size: 12px; color: var(--color-neutral-700); background: #f7f7f8d9; padding: 2px 6px; border-radius: 3px; }
+#fleet .detail-text { display: flex; align-items: baseline; flex-wrap: wrap; gap: 8px 14px; }
+#fleet .detail-text b { font-family: var(--font-heading); font-size: 21px; }
+#fleet :is(.mono, code) { font-family: ui-monospace,SFMono-Regular,Menlo,monospace; font-size: 12px; }
+#fleet .graph-node { cursor: grab; }
+#fleet #map a { touch-action: none; -webkit-user-drag: none; }
+#fleet .graph-node.dragging { cursor: grabbing; }
+#fleet .edge { cursor: pointer; }
+#fleet .edge .wire { transition: stroke .18s,stroke-width .18s; }
+#fleet :is(.edge:hover .wire, .edge:focus .wire) { stroke: var(--color-accent-700); stroke-width: 3; }
+#fleet .node-name { font-family: var(--font-heading); font-weight: 600; font-size: 22px; fill: var(--color-text); }
+#fleet :is(.node-role, .edge-label) { font-family: var(--font-body); font-size: 13px; fill: var(--color-accent-800); }
+#fleet .edge-label { font-weight: 600; }
+#fleet .node-addr { font: 11px ui-monospace,Menlo,monospace; fill: var(--color-neutral-700); }
+#fleet .graph-node .halo { opacity: 0; transition: opacity .2s; }
+#fleet .graph-node.selected .halo { opacity: 1; }
+#fleet .sheet { animation: graph-appear .24s ease-out; }
+#fleet .toolset { align-items: center; gap: 8px; }
+#fleet summary { cursor: pointer; }
+#fleet .below-map { min-width: 0; }
+#fleet .node-profile { border: 1px solid var(--color-divider); padding: 17px 19px; background: var(--color-bg); }
+#fleet .profile-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+#fleet .profile-head h3 { margin: 0; font-size: 25px; }
+#fleet .profile-groups { display: grid; grid-template-columns: repeat(auto-fit,minmax(170px,1fr)); gap: 22px; margin-top: 18px; }
+#fleet .profile-groups section { min-width: 0; }
+#fleet .profile-groups h4 { margin: 0 0 7px; font-size: 18px; }
+#fleet :is(.profile-groups dl, .device-tip dl) { margin: 0; }
+#fleet :is(.profile-groups dl div, .device-tip dl div) { display: flex; gap: 10px; justify-content: space-between; padding: 5px 0; border-top: 1px solid var(--color-divider); font-size: 13px; }
+#fleet :is(.profile-groups dt, .device-tip dt) { color: var(--color-neutral-700); flex-shrink: 0; }
+#fleet :is(.profile-groups dd, .device-tip dd) { margin: 0; text-align: right; overflow-wrap: anywhere; }
+#fleet #fleet-detail > .detail-text { margin-bottom: 10px; }
+#fleet .device-toggle { display: flex; align-items: center; gap: 5px; font-size: 14px; cursor: pointer; }
+#fleet .device-toggle input { accent-color: var(--color-accent-700); }
+#fleet .graph-area svg { touch-action: none; cursor: grab; }
+#fleet .graph-area svg:active { cursor: grabbing; }
+#fleet .map-tools { position: absolute; bottom: 8px; right: 9px; display: flex; align-items: center; background: var(--color-bg); border: 1px solid var(--color-divider); font-size: 12px; }
+#fleet .map-tools button { cursor: pointer; min-width: 30px; min-height: 32px; font: inherit; border: 0; background: transparent; color: var(--color-accent-800); }
+#fleet .map-tools button:disabled { opacity: .36; }
+#fleet .map-tools button:hover { background: var(--color-accent-100); }
+#fleet .map-tools span { min-width: 36px; text-align: center; }
+#fleet .device-tip { position: absolute; pointer-events: none; width: min(226px,90%); background: var(--color-bg); border: 1px solid var(--color-accent-500); box-shadow: var(--shadow-md); padding: 11px 13px; }
+#fleet .device-tip strong { font: 600 19px var(--font-heading); }
+#fleet :is(.device-tip small, .report-hint) { font-size: 12px; color: var(--color-neutral-700); }
+#fleet .device-tip dl { margin: 5px 0; }
+#fleet .report-hint { padding: 7px 14px; border-top: 1px solid var(--color-divider); }
+#fleet .node-profile a:hover { text-decoration: underline; }
+#fleet .node-meta { font-family: var(--font-body),"Apple Color Emoji","Segoe UI Emoji",sans-serif; font-size: 13px; fill: var(--color-neutral-800); }
+#fleet .symbol-legend { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; padding: 6px 13px; border-top: 1px solid var(--color-divider); font-size: 12px; color: var(--color-neutral-700); }
+#fleet .symbol-legend :is(span, a) { display: inline-flex; align-items: center; gap: 4px; }
+#fleet .symbol-legend a { color: inherit; text-decoration: none; }
+#fleet .symbol-legend a:is(:hover, [aria-current]) { text-decoration: underline; }
+#fleet .symbol-legend svg { width: 24px; height: 20px; }
+#fleet .device-tip { z-index: 1; }
+#fleet .sheet-head .toolset { flex-wrap: wrap; }
+#fleet .device-tip.node-tip { width: min(270px,95%); }
+
+@media (max-width: 900px) {
+  .app:has(#fleet, #nodes-table) { display: block; }
+  .app:has(#fleet, #nodes-table) .sidenav { display: block; padding: 10px 12px 0; overflow: visible; }
+  .app:has(#fleet, #nodes-table) .sidenav>div:first-child { display: flex; align-items: baseline; gap: 8px; }
+  .app:has(#fleet, #nodes-table) .sidenav-list { overflow-x: auto; margin-top: 7px; padding-bottom: 7px; }
+  .app:has(#fleet, #nodes-table) .console-header { min-height: 61px; padding: 11px 14px; }
+  .app:has(#fleet, #nodes-table) .console-header h2 { font-size: 27px; }
+  .app:has(#fleet, #nodes-table) .panel { padding: 12px; }
+  #fleet .sheet-head { padding: 11px; }
+  #fleet .sheet-head { min-height: 55px; }
+  #fleet .sheet-heading { gap: 2px 9px; }
+  #fleet .sheet-head h3 { font-size: 21px; }
+  #fleet .sheet-head .counts { font-size: 12px; }
+  #fleet .detail-text { gap: 3px 8px; }
+  #fleet .row-actions { gap: 5px; flex-wrap: wrap; }
+  #fleet .graph-hint { display: none; }
+  .app:has(#fleet, #nodes-table) .btn { min-height: 37px; }
+  .app:has(#fleet, #nodes-table) .wordmark-kicker { font-size: 9px; }
+  #fleet .profile-groups { grid-template-columns: repeat(auto-fit,minmax(200px,1fr)); gap: 14px; }
+  #fleet :is(.sheet-head, .toolset) { flex-wrap: wrap; }
+  #fleet .node-profile { padding: 12px; }
+  #fleet .profile-head .row-actions { flex-wrap: wrap; }
+  #fleet .sheet-head { gap: 7px; }
+  #fleet .device-toggle { font-size: 13px; }
+  #fleet .symbol-legend { gap: 9px; padding: 4px 8px; }
+  #fleet .symbol-legend svg { width: 20px; }
+  #fleet .node-meta { font-size: 12px; }
+  .app:has(#fleet, #nodes-table) .sidenav { position: relative; }
+  .app:has(#fleet, #nodes-table) .sidenav-foot { position: absolute; top: 4px; right: 12px; }
+  .app:has(#fleet, #nodes-table) .sidenav-foot .text-muted { display: none; }
+  .app:has(#fleet, #nodes-table) .sidenav-foot .btn { margin: 0; min-height: 24px; padding: 1px 6px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  #fleet * { animation: none !important; transition: none !important; }
+}
+#fleet :is(.port, [data-panel]) { cursor: pointer; }
+#fleet [data-panel]:is(:hover, [aria-current]) > rect { stroke: var(--color-accent-800); stroke-width: 2; }
+#fleet .port:hover circle:first-of-type { fill: var(--color-accent-200); }
+
+/* The Nodes screen uses the same shell and spacing as the map. */
+#nodes-table .loaded { gap: 13px; }
+#nodes-table .bar { min-height: 38px; display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+#nodes-table .bar h3 { margin: 0; font-size: 23px; }
+#nodes-table .node-link { color: var(--color-accent-800); font-weight: 600; text-decoration: none; }
+#nodes-table .node-link:hover { text-decoration: underline; }
+#nodes-table .subrow { display: block; color: var(--color-neutral-700); font-size: 12px; margin-top: 3px; }
+#nodes-table .node-list a.btn { color: inherit; text-decoration: none; }
+.node-details > summary { cursor: pointer; font-size: 14px; color: var(--color-accent-800); }
+.node-details[open] > summary { margin-bottom: 12px; }
+.node-details .row-actions { flex-wrap: wrap; }
+.node-profile + .node-details { margin-top: 16px; }
+.node-dialog .htmx-request .when-busy { display: inline; }
+.node-dialog .htmx-request .when-idle { display: none; }
+.dialog-sheet .node-summary div { display: flex; justify-content: space-between; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--color-divider); }
+.dialog-sheet .node-summary strong { text-align: right; overflow-wrap: anywhere; }
+.dialog-sheet .node-summary span { flex-shrink: 0; }
+#node-review:empty { display: none; }
+@media (max-width: 900px) {
+  #nodes-table .node-list :is(td, th) { padding: 8px 6px; font-size: 13px; }
+  #nodes-table .node-list td.wraps { min-width: 5em; }
+}

@@ -38,6 +38,7 @@ from edge.bootstrap import node_stack
 from edge.health import listening
 
 from .conftest import GENERATED_SSH_KEY
+from .test_an_apply_measures_serving_and_not_liveness import bound
 
 # RFC 5737 documentation address, as everywhere in this zone. Never dialled: the
 # connection is replaced.
@@ -433,7 +434,7 @@ async def test_a_revoked_user_leaves_the_running_daemon_too(
     that user's client actually stops connecting is a field observation on real
     hardware, and this asserts only what makes it possible.
     """
-    host = host_for(monkeypatch, _FakeHost())
+    host = host_for(monkeypatch, _FakeHost(sockets=bound(reality_params["port"])))
     node_id = await a_node_with_a_transport(client, session, reality_params)
 
     user_id = (await client.post("/api/users", json={"nickname": "kolya"})).json()["id"]

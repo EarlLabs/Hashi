@@ -55,16 +55,20 @@
     {% if overview.backup.loud %}
     <div class="banner" role="status">
       <span class="banner-label">{{ overview.backup.label }}</span>
-      <span>{{ overview.backup.headline }} {{ overview.backup.detail }}</span>
+      <span>{{ overview.backup.headline }}</span>
     </div>
-    {% else %}
-    <p class="text-muted section-note">
-      {{ overview.backup.headline }} {{ overview.backup.detail }}
-    </p>
     {% endif %}
-    <p class="text-muted section-note">{{ overview.backup.caveat }}</p>
 
-    <div class="grid-4">
+    <details>
+      <summary>Fleet totals</summary>
+      {% if not overview.backup.loud %}
+      <p class="text-muted section-note">{{ overview.backup.headline }} {{ overview.backup.detail }}</p>
+      {% else %}
+      <p class="text-muted section-note">{{ overview.backup.detail }}</p>
+      {% endif %}
+      <p class="text-muted section-note">{{ overview.backup.caveat }}</p>
+      <p class="text-muted section-note">{{ overview.limit }}</p>
+      <div class="stack-6">
       {% for stat in overview.stats %}
       <div class="card blueprint">
         <div class="card-kicker">{{ stat.kicker }}</div>
@@ -73,7 +77,8 @@
         {% include "panel/corners.html" %}
       </div>
       {% endfor %}
-    </div>
+      </div>
+    </details>
 
     {#
       WHAT THE FOUR COUNTS DO NOT KNOW — M26's first acceptance walk, and the screen
@@ -97,14 +102,6 @@
       <span>{{ doubt }}</span>
     </div>
     {% endfor %}
-
-    {#
-      And the standing limit of all four, whatever the fleet looks like. It is here
-      rather than only in the notes above because a screen that is silent while it has
-      nothing to correct reads as a screen that checked — and nothing on this one dials
-      a host.
-    #}
-    <p class="text-muted section-note">{{ overview.limit }}</p>
 
     {% if not overview.nodes and not overview.users %}
     {#
@@ -132,6 +129,8 @@
          hx-push-url="true">add a node</a>
     </div>
     {% else %}
+    <details>
+      <summary>Users and nodes</summary>
     <div class="grid-2">
       <section class="card blueprint">
         <div class="card-head">
@@ -218,6 +217,7 @@
         {% include "panel/corners.html" %}
       </section>
     </div>
+    </details>
     {% endif %}
   </div>
 </div>

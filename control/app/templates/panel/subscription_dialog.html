@@ -1,3 +1,4 @@
+{% from "panel/access_dialog.html" import dialog_header %}
 {#
   The one place in the console that displays a live bearer credential.
 
@@ -14,36 +15,35 @@
     the string goes.
 #}
 <div class="dialog-backdrop">
-  <div class="dialog blueprint dialog-wide" role="dialog" aria-modal="true"
+  <div class="dialog dialog-sheet dialog-wide" role="dialog" aria-modal="true"
        aria-labelledby="subscription-title">
-    <div class="dialog-title" id="subscription-title">
-      {{ user.nickname }}'s {{ link_label or ("links" if handed and handed.links|length > 1 else "link") }}
+    {% call dialog_header("subscription-title") %}{{ user.nickname }}'s {{ link_label or ("links" if handed and handed.links|length > 1 else "link") }}{% endcall %}
+    <div class="dlg-content">
+      {% if handed %}
+      {#
+        AND WHAT IT WILL NOT CARRY YET — M26's first acceptance walk, said at the moment
+        the link is handed over because that is the moment the promise is made. Since M32
+        it is the block every screen draws (panel/not_pushed.html), ABOVE the link rather
+        than in grey under it — the owner read past the grey paragraph on 2026-10-03 and
+        imported a link that timed out — and its buttons apply the node from here.
+      #}
+      {% include "panel/not_pushed.html" %}
+      {% with prefix = "subscription" %}{% include "panel/links.html" %}{% endwith %}
+      <div class="dialog-actions">
+        <button class="btn btn-secondary" type="button"
+                hx-get="/panel/users/{{ user.id }}/links" hx-target="#dialog-slot">manage links</button>
+        <button class="btn btn-secondary" type="button" data-close-dialog>close</button>
+      </div>
+      {% else %}
+      <div class="dialog-body">
+        {{ user.nickname }} has no active link selected, so there is nothing to hand over.
+      </div>
+      <div class="dialog-actions">
+        <button class="btn btn-secondary" type="button"
+                hx-get="/panel/users/{{ user.id }}/links" hx-target="#dialog-slot">manage links</button>
+        <button class="btn btn-secondary" type="button" data-close-dialog>close</button>
+      </div>
+      {% endif %}
     </div>
-    {% if handed %}
-    {#
-      AND WHAT IT WILL NOT CARRY YET — M26's first acceptance walk, said at the moment
-      the link is handed over because that is the moment the promise is made. Since M32
-      it is the block every screen draws (panel/not_pushed.html), ABOVE the link rather
-      than in grey under it — the owner read past the grey paragraph on 2026-10-03 and
-      imported a link that timed out — and its buttons apply the node from here.
-    #}
-    {% include "panel/not_pushed.html" %}
-    {% with prefix = "subscription" %}{% include "panel/links.html" %}{% endwith %}
-    <div class="dialog-actions">
-      <button class="btn btn-secondary" type="button"
-              hx-get="/panel/users/{{ user.id }}/links" hx-target="#dialog-slot">manage links</button>
-      <button class="btn btn-secondary" type="button" data-close-dialog>close</button>
-    </div>
-    {% else %}
-    <div class="dialog-body">
-      {{ user.nickname }} has no active link selected, so there is nothing to hand over.
-    </div>
-    <div class="dialog-actions">
-      <button class="btn btn-secondary" type="button"
-              hx-get="/panel/users/{{ user.id }}/links" hx-target="#dialog-slot">manage links</button>
-      <button class="btn btn-secondary" type="button" data-close-dialog>close</button>
-    </div>
-    {% endif %}
-    {% include "panel/corners.html" %}
   </div>
 </div>

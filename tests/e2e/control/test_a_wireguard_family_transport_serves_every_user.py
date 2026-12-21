@@ -31,6 +31,8 @@ import zipfile
 
 import pytest
 
+from tests.control._panel_dom import dom, one, text_of
+
 OPERATOR = {"username": "owner", "password": "e2e-operator-password"}
 
 # The console asks with htmx; the refusal this scenario reads is a dialog re-rendered at
@@ -291,10 +293,15 @@ async def test_a_pool_smaller_than_the_fleet_is_refused_under_its_own_box(
     assert said.startswith("a pool of 1"), said
     # The word this product stopped using never reaches a page (M29).
     assert "friend" not in said.lower(), said
-    # Nothing was written: a second node with the same port would collide if the refused
-    # row had been created, and the key screen would carry it.
+    # Keys includes empty nodes. A refused listener must leave this node's
+    # configuration empty and have no corresponding placement in Details.
     keys = await operator.get("/panel/keys/table", headers=HTMX)
-    assert f"tooshort-{unique}" not in keys.text, "a refused form enabled a transport"
+    assert keys.status_code == 200
+    table = one(dom(keys.text), ".//*[@id='keys-table']")
+    name = f"tooshort-{unique}"
+    row = one(table, f".//tr[td='{name}']")
+    assert text_of(row.findall("td")[-1]) == "Nothing minted yet"
+    assert not table.findall(f".//details//tr[td='{name}']")
 
 
 async def test_a_full_pool_refuses_the_next_user_and_a_resize_lets_them_in(

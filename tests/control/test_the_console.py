@@ -58,6 +58,8 @@ from control.app.settings import Settings
 from edge import registry
 from edge.registry import profile
 
+from .conftest import a_hop, a_hop_transport, confirm_panel_hop, hop_side, two_nodes
+
 TEMPLATES = pathlib.Path(__file__).resolve().parents[2] / "control" / "app" / "templates"
 
 STATIC = pathlib.Path(__file__).resolve().parents[2] / "control" / "app" / "static"
@@ -543,7 +545,7 @@ async def test_an_empty_nodes_screen_names_the_next_action(client) -> None:
 
     assert "No nodes yet" in body
     assert "add node" in body
-    assert "<table" not in body
+    assert '<th scope="col">Node</th>' in body
 
 
 async def test_the_overview_sends_a_new_operator_to_the_nodes_screen(client) -> None:
@@ -1212,7 +1214,7 @@ async def test_the_transports_dialog_says_what_each_one_is_doing_for_a_user(
     assert offered.status_code == 200
     reading = _reading(offered.text)
     assert "Transports on offer-1" in reading
-    assert console_service.OFFER_IN_EVERY_LINK in reading
+    assert console_service.OFFER_IN_ELIGIBLE_LINKS in reading
     assert f'hx-get="/panel/transports/{node_transport_id}/withdraw"' in offered.text
     # The transport's name is on the button as DATA and next to the URL it leads to, and
     # that adjacency is a contract rather than a detail: it is what
@@ -1351,7 +1353,7 @@ async def test_an_offered_row_that_is_not_a_link_says_which_shape_it_arrives_in(
 
     reading = _reading((await client.get(f"/panel/nodes/{node_id}/transports")).text)
     assert console_service.OFFER_NOT_IN_THE_LINK in reading
-    assert console_service.OFFER_IN_EVERY_LINK not in reading, (
+    assert console_service.OFFER_IN_ELIGIBLE_LINKS not in reading, (
         "the row promises a delivery the document above proves does not happen"
     )
 
@@ -1359,7 +1361,7 @@ async def test_an_offered_row_that_is_not_a_link_says_which_shape_it_arrives_in(
     # same correction — one surface fixed and one left is the defect this came from.
     row = await console_service.offer_row(session, enabled.json()["id"])
     assert row.deliverable is False
-    said = console_service.offer_summary("by-file-1", transport, deliverable=False)
+    said = console_service.offer_summary("by-file-1", transport, effect=row.effect)
     assert "in every user's link" not in said, said
 
     # Last, and it is what keeps the empty link above from being vacuous: the same node,
@@ -1443,10 +1445,11 @@ async def test_the_enable_dialog_says_what_enabling_each_protocol_will_do(
 
     for name, markup in groups.items():
         said = _as_one_line(markup)
+        subscription = "Once serving · Subscription link on refresh."
+        file = "Once serving · Share the separate config-file link."
         promised, denied = (
-            (console_service.ENABLING_IN_EVERY_LINK, console_service.ENABLING_NOT_IN_THE_LINK)
-            if registry.profile(name).meta.subscription_expressible
-            else (console_service.ENABLING_NOT_IN_THE_LINK, console_service.ENABLING_IN_EVERY_LINK)
+            (subscription, file) if registry.profile(name).meta.subscription_expressible
+            else (file, subscription)
         )
         assert promised in said, (name, said)
         assert denied not in said, (name, said)
@@ -1557,7 +1560,7 @@ async def test_a_withdrawn_row_says_whether_an_apply_can_still_stop_it(
     )
     assert "an apply now has nothing to push and is refused" in said
     # The cost of the only remedy the product has, stated where the remedy is named.
-    assert "offered again" in said and "every user's link" in said
+    assert "offered again" in said and "eligible links" in said
     emptied = await client.get(f"/panel/nodes/{node_id}/transports")
     assert console_service.OFFER_WITHDRAWN_LAST_ON_THE_NODE in _reading(emptied.text)
     assert console_service.OFFER_WITHDRAWN not in _reading(emptied.text)
@@ -1653,7 +1656,7 @@ async def test_the_withdraw_confirmation_says_when_no_apply_will_stop_the_host(
     )
     assert "the apply that would stop the host serving it is refused" in said, said
     # The only way out the product has, with its cost, named before the press.
-    assert "offer this transport again" in said and "every user's link" in said, said
+    assert "offer this transport again" in said and "eligible links" in said, said
     # The judgement the whole finding turns on.
     assert "nothing else in this panel stops a node serving what it was last given" in said
     # Unchanged by the branch: the other action with the other reach is still named.
@@ -2735,79 +2738,7 @@ def test_every_state_a_node_may_move_to_says_what_it_means() -> None:
 # added to that sweep separately.
 HOP_SURFACES = ("/panel/hops", "/panel/hops/table", "/panel/hops/new")
 
-# The three questions the design says this dialog may ask, in the order it asks them.
-# Written out rather than derived, because THIS is the claim: a later screen that adds
-# a fourth question has to change this line, in front of a reviewer.
-THE_THREE_QUESTIONS = ("entry_node_id", "leaf_node_id", "transport_name")
-
-
-def a_hop_transport() -> str:
-    """Whichever installed transport may carry a hop. Never a literal.
-
-    The suite discovers it the same way the panel does, so this file does not become
-    the place a protocol name is written down — and a fleet whose hop transport is
-    replaced does not need this file edited.
-    """
-    installed = transports_service.hop_transports()
-    assert installed, "this image ships nothing that can carry a hop"
-    return installed[0]
-
-
-def hop_side(address: str, peer: str, port: int = 51820) -> dict:
-    """One end's operator-supplied parameters, as the API takes them.
-
-    The same block ``tests/e2e/control/test_a_hop_never_reaches_a_user.py`` uses.
-    RFC 5737 documentation addresses are not private, so the tunnel addresses are
-    RFC 1918 — the transport's own model refuses a public range, for the reason it
-    states there.
-    """
-    return {
-        "port": port,
-        "tunnel_address": address,
-        "peer_tunnel_address": peer,
-        "mtu": 1280,
-        "junk_packet_count": 4,
-        "junk_packet_min_size": 40,
-        "junk_packet_max_size": 80,
-        "init_packet_magic_header": 1020327352,
-        "response_packet_magic_header": 2060487442,
-        "underload_packet_magic_header": 3679305607,
-        "transport_packet_magic_header": 1436947798,
-    }
-
-
-async def two_nodes(client) -> tuple[str, str]:
-    """An entry and a leaf. Named so they cannot collide with ``a_serving_node``'s,
-    which the decision-9 sweep creates in the same database."""
-    ids = []
-    for name, address, label in (
-        ("entry-1", "192.0.2.20", "Entryland"),
-        ("exit-1", "192.0.2.10", "Exitland"),
-    ):
-        created = await client.post(
-            "/api/nodes",
-            json={"name": name, "address": address, "location_label": label},
-        )
-        assert created.status_code == 201, created.text
-        ids.append(created.json()["id"])
-    return ids[0], ids[1]
-
-
-async def a_hop(client) -> str:
-    """One established hop. Returns the ENTRY end's id, which is what addresses it."""
-    entry_id, leaf_id = await two_nodes(client)
-    created = await client.post(
-        "/api/hops",
-        json={
-            "entry_node_id": entry_id,
-            "leaf_node_id": leaf_id,
-            "transport_name": a_hop_transport(),
-            "entry_params": hop_side("10.44.0.1/24", "10.44.0.2/24"),
-            "leaf_params": hop_side("10.44.0.2/24", "10.44.0.1/24"),
-        },
-    )
-    assert created.status_code == 201, created.text
-    return created.json()["entry"]["id"]
+HOP_CHOICES = ("entry_node_id", "leaf_node_id", "transport_name", "leaf-port")
 
 
 class _Controls(html.parser.HTMLParser):
@@ -2916,7 +2847,7 @@ async def test_an_empty_hops_screen_says_what_no_hop_means(client) -> None:
 
     assert "No hops yet" in body
     assert "establish hop" in body
-    assert "<table" not in body
+    assert '<th scope="col">Entry → leaf</th>' in body
 
 
 async def test_the_hops_screen_measures_the_fleet_and_never_the_people(client) -> None:
@@ -2932,15 +2863,8 @@ async def test_the_hops_screen_measures_the_fleet_and_never_the_people(client) -
     assert "throughput" not in body
 
 
-async def test_establishing_a_hop_asks_three_questions(client) -> None:
-    """M9's own done-when, held mechanically rather than by looking at a screenshot.
-
-    "Asks three questions" is not a claim about how the dialog LOOKS. It is a claim
-    about where its form controls are: exactly three outside the disclosure, and every
-    other parameter — both ends of them — inside one. A later screen that adds a fourth
-    question, or that lifts one knob out of the disclosure "just this once", fails
-    here, which is the only way this claim survives four more screens.
-    """
+async def test_establishing_a_hop_asks_for_endpoints_transport_and_port(client) -> None:
+    """PM-4: expose the destination socket and keep every other tuning box available."""
     await two_nodes(client)
     transport = a_hop_transport()
 
@@ -2951,7 +2875,7 @@ async def test_establishing_a_hop_asks_three_questions(client) -> None:
     controls = _form_controls(dialog.text)
 
     outside = [name for name, _, behind in controls if not behind]
-    assert tuple(outside) == THE_THREE_QUESTIONS, (
+    assert tuple(outside) == HOP_CHOICES, (
         f"the hop dialog asks {len(outside)} questions before the disclosure: {outside}"
     )
 
@@ -2967,7 +2891,7 @@ async def test_establishing_a_hop_asks_three_questions(client) -> None:
         for carrier in transports_service.hop_transports()
         for parameter in transports_service.hop_tuning(carrier)
     }
-    assert inside == expected
+    assert inside == expected - {"leaf-port"}
 
     # The summary is what an operator sees while the disclosure is SHUT, so it carries
     # both numbers: how many boxes there are, and how many of them this transport
@@ -3260,9 +3184,7 @@ async def test_establishing_a_hop_names_what_is_left_to_do(client) -> None:
         for key, value in hop_side(address, peer).items():
             form[f"{side}-{key}"] = str(value)
 
-    response = await client.post(
-        "/panel/hops", data=form, headers={"HX-Request": "true"}
-    )
+    response = await confirm_panel_hop(client, form)
 
     assert response.status_code == 200, response.text
     assert "Establish a hop" not in response.text
@@ -3752,6 +3674,8 @@ async def every_console_surface(client, reality_params) -> list[str]:
         f"/panel/users/{user_id}/subscription",
         f"/panel/users/{user_id}/revoke",
         *NODE_SURFACES,
+        f"/panel/nodes/{node_id}/profile",
+        f"/panel/nodes/{node_id}/edit",
         *HOP_SURFACES,
         *TRANSPORT_SURFACES,
         *KEY_SURFACES,
@@ -4798,7 +4722,7 @@ async def test_an_empty_keys_screen_says_where_material_comes_from(client) -> No
     body = (await client.get("/panel/keys")).text
 
     assert "Nothing minted yet" in body
-    assert "<table" not in body
+    assert '<th scope="col">Revision</th>' in body
 
 
 # --- Settings (M10.2) ---------------------------------------------------------
@@ -5335,6 +5259,7 @@ EVENT_SENTENCES = {
     AuditAction.USER_LINK_LIMIT_SET: f"link limit changed for user {TRAIL_NODE}",
     AuditAction.USER_ADDED: f"user {TRAIL_NODE} added",
     AuditAction.USER_REVOKED: f"user {TRAIL_NODE} revoked — all links are dead",
+    AuditAction.NODE_UPDATED: f"node {TRAIL_NODE} updated",
     AuditAction.NODE_ADDED: f"node {TRAIL_NODE} added",
     AuditAction.NODE_ASSIGNED_TO_USER: f"{TRAIL_NODE} given to subscriber {TRAIL_TRANSPORT}",
     AuditAction.NODE_OWNER_SET: f"{TRAIL_NODE} given to {TRAIL_TRANSPORT}",
@@ -5346,6 +5271,7 @@ EVENT_SENTENCES = {
     AuditAction.TRANSPORT_WITHDRAWN: f"{TRAIL_TRANSPORT} withdrawn on {TRAIL_NODE}",
     AuditAction.TRANSPORT_REMOVED: f"{TRAIL_TRANSPORT} removed from {TRAIL_NODE}",
     AuditAction.HOP_ESTABLISHED: f"hop established from {TRAIL_NODE} to {TRAIL_TRANSPORT}",
+    AuditAction.HOP_RETARGETED: f"draft hop from {TRAIL_NODE} redirected to {TRAIL_TRANSPORT}",
     AuditAction.HOP_DISSOLVED: f"hop torn down from {TRAIL_NODE} to {TRAIL_TRANSPORT}",
     AuditAction.NODE_SSH_KEY_SET: f"ssh key set for {TRAIL_NODE}",
     AuditAction.NODE_RELOCATED: f"{TRAIL_NODE} moved to a new host",
@@ -5456,8 +5382,10 @@ async def test_the_audit_screen_names_what_the_operator_changed(
     body = (await client.get("/panel/audit")).text
     reads = _reading(body)
 
-    headers = [cells for cells in _table_rows(body) if cells == ["time", "actor", "event"]]
-    assert len(headers) == 1, "the audit table's columns are time / actor / event"
+    headers, *events = _table_rows(body)
+    assert headers == ["Event", ""]
+    assert all(len(row) == 2 and settings.operator_username in row[1] for row in events)
+    assert all(re.search(r"\d{2}:\d{2}", row[1]) for row in events)
     assert "source" not in reads.lower()
 
     for sentence in expected:
@@ -5468,7 +5396,7 @@ async def test_the_audit_screen_names_what_the_operator_changed(
             "rendered, and a machine key in front of the operator is the design's own "
             "failure mode"
         )
-    # The actor column, on every row, from the live settings object.
+    # Each event retains its operator from the live settings object.
     assert reads.count(settings.operator_username) >= len(expected)
 
     # Newest first, read down the page. The five changes above happened in one order and
@@ -5510,7 +5438,7 @@ async def test_an_empty_trail_says_what_would_appear_here_and_what_never_will(
     reads = _reading(body)
 
     assert "Nothing changed yet" in body
-    assert "<table" not in body
+    assert '<th scope="col">Event</th>' in body
     assert console_service.TRAIL_NOTHING_YET in reads
 
     # And it says how long the window is HERE, rather than sending a first-time operator
@@ -5688,7 +5616,7 @@ async def test_the_swept_console_walks_a_trail_that_is_not_empty(
         "the fleet every_console_surface builds leaves no audit entry, so every sweep "
         "over this screen is reading an empty state"
     )
-    rows = [cells for cells in _table_rows(body) if len(cells) == 3]
+    rows = [cells for cells in _table_rows(body) if len(cells) == 2]
     # A node, a transport, a state change, a user and a hop at the very least.
     assert len(rows) >= 6, rows
 

@@ -28,6 +28,8 @@ import pytest
 from control.app.services import transports
 from edge.registry import profile
 
+from .conftest import confirm_panel_hop
+
 HOP_TRANSPORT = "amneziawg"
 HTMX = {"HX-Request": "true"}
 
@@ -180,7 +182,7 @@ async def test_a_hop_can_be_established_from_what_the_form_arrived_with(
         for field in MATCHED:
             form[f"{side}-{field}"] = value_in(page, f"{side}-{field}")
 
-    created = await client.post("/panel/hops", data=form, headers=HTMX)
+    created = await confirm_panel_hop(client, form)
 
     assert created.status_code == 200, created.text
     assert len(await relay.list_hops(session)) == 1

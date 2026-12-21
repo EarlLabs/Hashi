@@ -21,6 +21,7 @@ from control.app.models.node import (
     NodeTransport,
     TransportPurpose,
 )
+from control.app.models.panel import PanelPlacement
 from control.app.models.probe import ProbeCredential
 from control.app.models.routing import (
     OwnerList,
@@ -31,7 +32,14 @@ from control.app.models.routing import (
     VersionStatus,
 )
 from control.app.models.telegram import TelegramAccount
-from control.app.models.user import Credential, PendingWithdrawal, Subscription, User
+from control.app.models.user import (
+    Credential,
+    PendingWithdrawal,
+    Subscription,
+    SubscriptionNode,
+    User,
+    UserNodeGrant,
+)
 
 __all__ = [
     "AlertKind",
@@ -47,6 +55,7 @@ __all__ = [
     "NodeState",
     "NodeTransport",
     "OwnerList",
+    "PanelPlacement",
     "PendingWithdrawal",
     "ProbeCredential",
     "RoutingListVersion",
@@ -55,7 +64,9 @@ __all__ = [
     "RoutingSource",
     "TransportPurpose",
     "Subscription",
+    "SubscriptionNode",
     "TelegramAccount",
     "User",
+    "UserNodeGrant",
     "VersionStatus",
 ]

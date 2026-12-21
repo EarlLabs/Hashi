@@ -33,7 +33,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from control.app.models import Node, User
-from control.app.services import apply, users
+from control.app.services import access, apply, users
 from control.app.services.apply import NotUpdated
 
 logger = logging.getLogger(__name__)
@@ -227,14 +227,16 @@ async def reach(session: AsyncSession, node_ids: Sequence[str]) -> ReachOutcome:
     return outcome
 
 
-async def add_users(session: AsyncSession, *, nicknames: Sequence[str]) -> AddOutcome:
+async def add_users(
+    session: AsyncSession, *, nicknames: Sequence[str], scope: access.UserScope | None = None,
+) -> AddOutcome:
     """Register these people, then apply every node they were given — each node once.
 
     The database half commits first and the push runs after it, revocation's order: if
     the process dies between the two, the durable state is "added, not yet pushed", which
     every screen names and an apply completes.
     """
-    created = await users.create_users(session, nicknames=nicknames)
+    created = await users.create_users(session, nicknames=nicknames, scope=scope)
     reached = await reach(session, created.node_ids)
     # Re-read, because the fan-out may have rolled the session back past an unexpected
     # error (``apply.apply_nodes``), and a rollback expires every object it holds whatever

@@ -1,10 +1,21 @@
-<form class="card blueprint stack-6" method="post" action="/panel/settings/link-limit" hx-post="/panel/settings/link-limit" hx-swap="outerHTML" hx-target="this">
-      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-  <label for="default-limit">Default links per user</label>
-  <input class="input mono" id="default-limit" name="link_limit" type="number" min="1"
-         max="2147483647" required value="{{ default_limit }}"
-         {% if error %}aria-invalid="true" aria-describedby="default-limit-error"{% endif %}>
-  {% if error %}<div id="default-limit-error" role="alert">{{ error }}</div>{% endif %}
-  <button class="btn btn-primary" type="submit">save default</button>
-  {% if saved %}<span role="status">Default saved</span>{% endif %}
+<form class="dialog-form" method="post" action="/panel/settings/link-limit"
+      hx-post="/panel/settings/link-limit" hx-swap="outerHTML" hx-target="this">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <div class="field">
+    <label for="default-limit">Links per user</label>
+    <input class="input" id="default-limit" name="link_limit" type="number" min="1"
+           max="2147483647" required value="{{ default_limit }}"
+           {% if error %}aria-invalid="true" aria-describedby="default-limit-error"{% endif %}>
+    {% if error %}<div class="field-error" id="default-limit-error" role="alert">{{ error }}</div>{% endif %}
+  </div>
+  <div class="dialog-actions">
+    <button class="btn btn-secondary" type="button" data-dismiss>cancel</button>
+    <button class="btn btn-primary" type="submit">save</button>
+  </div>
 </form>
+{% if saved %}
+  <span id="default-limit-value" hx-swap-oob="true">{{ default_limit }}</span>
+  {% with toast="Default link limit set to " ~ default_limit %}
+    {% include "panel/toast.html" %}
+  {% endwith %}
+{% endif %}

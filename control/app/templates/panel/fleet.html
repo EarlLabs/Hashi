@@ -1,0 +1,147 @@
+{# Render the authenticated snapshot once. The browser only positions these
+   anchors and their wires. Ordinary links work even without the diagram. #}
+{% import "panel/map_symbols.html" as art %}
+{% from "panel/fleet_labels.html" import select, label, node_label, country with context %}
+
+{% set show_map = fleet.nodes or fleet.panel_separate %}
+{% macro station(node=none, panel=false) %}
+  {% set key = node.key if node else "admin-service" if panel else "clients" %}
+  {% set name = node.name if node else "Admin panel" if panel else "Clients" %}
+  <a class="graph-node" data-node="{{ key }}" {% if node and node.is_entry %}data-entry="true"{% endif %}
+     {{ select(key, true) }} tabindex="0" role="button"
+     aria-label="Inspect {{ node_label(node) if node else name }}">
+    <rect x="-66" y="-56" width="132" height="112" rx="8" fill="transparent"/>
+    <path class="halo" d="M-48 -31 Q-56 -32 -54 -18 L-54 21 Q-54 28 -45 27 L44 27 Q53 27 53 20 L53 -24 Q53 -32 45 -32" transform="translate(0,-6)" fill="#e3eef6" fill-opacity=".72" stroke="#90aabe" stroke-dasharray="4 4"/>
+    <ellipse cx="1" cy="12" rx="35" ry="7" fill="#879bad" opacity=".17"/>
+    {% if panel %}{{ art.panel() }}
+    {% elif node %}{{ art.entry() if node.is_entry else art.leaf() }}
+    {% else %}{{ art.client() }}{% endif %}
+    <text text-anchor="middle" y="44" class="node-name">{{ name }}</text>
+    {% if node %}
+      <circle class="node-health" role="img" aria-label="Health {{ node.health }}" cx="-27" cy="-33" r="4.3" stroke="#f7f7f8" stroke-width="1"
+              fill="{{ {'up':'#24794a', 'down':'#bd3838'}.get(node.health, '#73777b') }}"/>
+      <text text-anchor="middle" y="61" class="node-meta"><tspan data-flag="{{ node.country }}">{{ node.country or '—' }}</tspan> {{ node.provider or 'Provider unspecified' }}</text>
+      <text text-anchor="middle" y="78" class="node-addr">{{ node.address }}</text>
+    {% else %}
+      <text text-anchor="middle" y="63" class="node-addr">{{ 'Separate host' if panel else 'devices' }}</text>
+    {% endif %}
+  </a>
+  {% if node and node.is_entry %}
+  <a class="port" data-connect="{{ key }}" tabindex="0" role="button"
+     href="/panel/hops" hx-get="/panel/hops/new?entry_node_id={{ node.id }}"
+     hx-target="#dialog-slot" hx-trigger="fleet-select" aria-label="Connect {{ node.name }}">
+    <title>Connect a hop from {{ node.name }}</title>
+    <circle cx="49" cy="-10" r="15" fill="transparent"/>
+    <circle cx="49" cy="-10" r="7" fill="#f3f6f9" stroke="#597ea3"/>
+    <path d="M46 -10h6 M49 -13v6" stroke="#416180" stroke-width="1.3"/>
+  </a>
+  {% endif %}
+  {% if node and node is sameas fleet.panel_host %}
+  <g data-attached="{{ key }}">
+    <a data-panel="true" {{ select("admin-service", true) }} tabindex="0" role="button"
+       aria-label="Inspect co-located admin panel" transform="translate(30,-29)">
+      <title>Admin panel on this machine</title>
+      <rect x="-15" y="-15" width="31" height="27" rx="3" fill="#ecf1f5" stroke="#859aab"/>
+      <g transform="scale(.48) translate(0,6)">{{ art.panel() }}</g>
+    </a>
+  </g>
+  {% endif %}
+{% endmacro %}
+
+<section class="sheet blueprint" aria-labelledby="fleet-heading">
+  <div class="sheet-head">
+    <div class="sheet-heading">
+      <h3 id="fleet-heading" tabindex="-1">Fleet topology</h3>
+      <span class="counts">{{ fleet.nodes|length + fleet.panel_separate }} hosts · {{ fleet.hop_count }} hops</span>
+    </div>
+    {% if show_map %}
+    <div class="toolset">
+      <label class="device-toggle"><input id="devices" type="checkbox" aria-controls="reportHint"> client devices</label>
+      <button class="btn btn-secondary" type="button" id="resetMap">reset layout</button>
+    </div>
+    {% endif %}
+  </div>
+  {% if show_map %}
+  <div class="graph-area">
+    <svg id="map" tabindex="0" role="group" aria-label="Interactive fleet topology">
+      <defs>
+        <marker id="arrow" markerWidth="7" markerHeight="7" refX="5" refY="3" orient="auto" markerUnits="userSpaceOnUse">
+          <path d="M0 0 L6 3 L0 6" fill="none" stroke="#607e96" stroke-width="1.4"/>
+        </marker>
+      </defs>
+      <g id="mapWorld">
+        {% for leg in fleet.map_legs %}
+        <a class="edge" tabindex="0" role="button" data-edge="{{ leg.key }}" {{ select(leg.key, true) }}
+           data-from="{{ fleet.nodes[leg.source].key if leg.source else ('' if leg.is_hop else 'clients') }}"
+           data-to="{{ fleet.nodes[leg.target].key if leg.target else '' }}"
+           aria-label="Inspect {{ label(leg) }}">
+          <path stroke="transparent" stroke-width="22" fill="none"/>
+          <path class="wire" vector-effect="non-scaling-stroke" marker-end="url(#arrow)" stroke="#678199" stroke-width="2.1" fill="none"
+                {% if not leg.target or not leg.source and leg.is_hop or fleet.nodes[leg.target].private %}stroke-dasharray="6 5"{% endif %}/>
+          <g data-protocol="{{ leg.protocol }}" data-port="{{ leg.port }}">
+            <rect x="-52" y="-11" width="104" height="22" rx="3" fill="#f5f7f8" stroke="#c3cdd5"/>
+            <text text-anchor="middle" y="4" class="edge-label">{{ leg.protocol }} · {{ leg.port }}</text>
+          </g>
+        </a>
+        {% endfor %}
+        {{ station() }}
+        {% for node in fleet.nodes.values() %}{{ station(node) }}{% endfor %}
+        {% if fleet.panel_separate %}{{ station(panel=true) }}{% endif %}
+      </g>
+    </svg>
+    <aside id="deviceTip" class="device-tip node-tip" hidden></aside>
+    {% for node in fleet.nodes.values() %}
+    <template id="tip-{{ node.key }}">
+      <strong>{{ node.name }}</strong>
+      <dl>
+        <div><dt>Provider</dt><dd>{{ node.provider or 'Unspecified' }}</dd></div>
+        <div><dt>Country</dt><dd>{{ country(node) }}</dd></div>
+        <div><dt>Health</dt><dd>{{ node.health }}</dd></div>
+        <div><dt>Latest check</dt><dd>{{ node.checked or '—' }}</dd></div>
+      </dl>
+    </template>
+    {% endfor %}
+    <div class="graph-hint">Drag canvas to pan · Drag a node to arrange</div>
+    <div class="map-tools">
+      <button type="button" id="zoomOut" aria-label="Zoom out">−</button>
+      <span id="zoomValue">100%</span>
+      <button type="button" id="zoomIn" aria-label="Zoom in">+</button>
+      <button type="button" id="fitMap">fit</button>
+    </div>
+  </div>
+  {% endif %}
+  {% if not fleet.nodes %}
+  <p>No nodes yet. Choose Add node to start the fleet.</p>
+  {% endif %}
+  <div class="symbol-legend">
+    {% for title, symbol in [('Client', art.client), ('Entry', art.entry), ('Leaf', art.leaf)] %}
+    <span><svg aria-hidden="true" viewBox="-39 -42 79 65">{{ symbol() }}</svg>{{ title }}</span>
+    {% endfor %}
+    <a {{ select("admin-service") }}><svg aria-hidden="true" viewBox="-39 -42 79 65">{{ art.panel() }}</svg>Admin panel</a>
+  </div>
+  {% if show_map %}
+  <div id="reportHint" class="report-hint" role="status" hidden>No device reports available.</div>
+  {% endif %}
+  {% include "panel/corners.html" %}
+</section>
+<div class="fleet-options">
+  <details class="fleet-list" open>
+    <summary>Named nodes and legs</summary>
+    <ol>
+      {% if show_map %}
+      <li><a {{ select("clients") }}>Clients · Client devices</a></li>
+      {% endif %}
+      {% for node in fleet.nodes.values() %}
+      <li><a {{ select(node.key) }}>{{ node_label(node) }}</a></li>
+      {% endfor %}
+      <li><a {{ select("admin-service") }}>Admin panel · {{ fleet.panel_host.name if fleet.panel_host else 'Separate host' if fleet.panel_separate else 'Not declared' }}</a></li>
+      {% for leg in fleet.legs.values() %}
+      <li><a {{ select(leg.key) }}>{{ label(leg) }}</a></li>
+      {% endfor %}
+    </ol>
+  </details>
+  <a href="/panel/nodes" hx-get="/panel/nodes/new" hx-target="#dialog-slot">Add node</a>
+</div>
+<div id="inspect" class="below-map" aria-live="polite" aria-label="Selected topology item">
+  {% include "panel/fleet_detail.html" %}
+</div>

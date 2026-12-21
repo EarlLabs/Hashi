@@ -1,0 +1,25 @@
+{# One set of destinations and descriptions for SVG, ordered list and profile. #}
+{% macro select(key, svg=false) -%}
+  href="/panel/?inspect={{ key }}#fleet-detail" data-selection="{{ key }}"
+  hx-get="/panel/?inspect={{ key }}" hx-target="{{ '#main' if standalone else '#inspect' }}"
+  {% if standalone %}hx-push-url="true"{% else %}hx-replace-url="true"{% endif %}
+  {% if not standalone %}hx-sync="#fleet:replace"{% endif %}{% if svg %} hx-trigger="fleet-select"{% endif %}
+  {% if key == fleet.selection %}aria-current="true"{% endif %}
+{%- endmacro %}
+
+{% macro ends(leg) -%}
+  {{ fleet.nodes[leg.source].name if leg.source else ('Missing entry' if leg.is_hop else 'Client') }}
+  → {{ fleet.nodes[leg.target].name if leg.target else 'Missing leaf' }}
+{%- endmacro %}
+
+{% macro label(leg) -%}
+  {{ leg.kind }} · {{ ends(leg) }} · {{ leg.transport }} · {{ leg.socket }} · {{ leg.state }}
+{%- endmacro %}
+
+{% macro node_label(node) -%}
+  {{ node.role }} · {{ node.name }} · {{ node.address }} · {{ node.state }} · Health {{ node.health }}
+{%- endmacro %}
+
+{% macro country(node) -%}
+  <span data-country="{{ node.country }}">{{ node.country or 'Country unspecified' }}</span>
+{%- endmacro %}

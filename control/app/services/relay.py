@@ -74,12 +74,18 @@ async def peer_of(session: AsyncSession, end: NodeTransport) -> NodeTransport:
     return peer
 
 
+def paired(end, peer) -> bool:
+    """Check reciprocal binding on full records or just the projected topology columns."""
+    return (
+        peer.peer_node_transport_id == end.id and end.peer_node_transport_id == peer.id
+        and peer.node_id != end.node_id and peer.purpose != end.purpose
+        and peer.purpose in TransportPurpose.relays() and end.purpose in TransportPurpose.relays()
+        and peer.transport_name == end.transport_name and peer.dedicated == end.dedicated
+    )
+
+
 def _check_pair(end: NodeTransport, peer: NodeTransport) -> None:
-    if (peer.peer_node_transport_id != end.id or end.peer_node_transport_id != peer.id
-            or peer.node_id == end.node_id or peer.purpose == end.purpose
-            or peer.purpose not in TransportPurpose.relays()
-            or end.purpose not in TransportPurpose.relays()
-            or peer.transport_name != end.transport_name or peer.dedicated != end.dedicated):
+    if not paired(end, peer):
         raise DomainError("the hop ends disagree about their binding")
 
 
@@ -101,17 +107,16 @@ class EligibleExit(NamedTuple):
     owner_user_id: str | None
 
 
-async def eligible_far_node(
-    session: AsyncSession, row: NodeTransport, *, require_serving: bool = False,
-) -> EligibleExit | None:
-    """Only a live reciprocal binding supplies ownership. NULL ownership then means public."""
+def eligible_exits(*, require_serving: bool, include_disabled: bool = False):
+    """Project validated dedicated bindings for both scope checks and route labels."""
     from control.app.services.apply import cannot_serve_again  # noqa: PLC0415
 
     applicable = [state for state in NodeState if not cannot_serve_again(state)]
     entry = aliased(Node)
     near, far = aliased(NodeTransport), aliased(NodeTransport)
-    result = await session.execute(
-        select(Node.name, Node.location_label, Node.owner_user_id)
+    return (
+        select(NodeTransport.id.label("listener_id"), Node.id.label("exit_id"),
+               Node.name, Node.location_label, Node.owner_user_id)
         .select_from(NodeTransport)
         .join(near, near.id == NodeTransport.bound_hop_id)
         .join(far, far.id == near.peer_node_transport_id)
@@ -120,14 +125,26 @@ async def eligible_far_node(
         .where(
             Node.state.in_(NodeState.serving() if require_serving else applicable),
             entry.state.in_(applicable),
-            NodeTransport.id == row.id, NodeTransport.dedicated.is_(True),
-            NodeTransport.enabled.is_(True), NodeTransport.purpose == TransportPurpose.USERS,
+            NodeTransport.dedicated.is_(True),
+            True if include_disabled else NodeTransport.enabled.is_(True),
+            NodeTransport.purpose == TransportPurpose.USERS,
             near.node_id == NodeTransport.node_id, near.purpose == TransportPurpose.RELAY_ENTRY,
             far.node_id != near.node_id, far.purpose == TransportPurpose.RELAY_LEAF,
             far.peer_node_transport_id == near.id, far.transport_name == near.transport_name,
             near.dedicated.is_(True), far.dedicated.is_(True),
             near.enabled.is_(True), far.enabled.is_(True),
         )
+    )
+
+
+async def eligible_far_node(
+    session: AsyncSession, row: NodeTransport, *, require_serving: bool = False,
+) -> EligibleExit | None:
+    """Only a live reciprocal binding supplies ownership. NULL ownership then means public."""
+    exits = eligible_exits(require_serving=require_serving).subquery()
+    result = await session.execute(
+        select(exits.c.name, exits.c.location_label, exits.c.owner_user_id)
+        .where(exits.c.listener_id == row.id)
     )
     exit_row = result.one_or_none()
     return EligibleExit(*exit_row) if exit_row is not None else None
@@ -270,7 +287,8 @@ HOP_WOULD_NOT_WORK = "these two ends would not form a working tunnel: {reason}"
 
 
 def check_renders_as_a_pair(
-    end: NodeTransport, peer: NodeTransport, *, end_params: dict, peer_params: dict
+    end: NodeTransport, peer: NodeTransport, *, end_params: dict, peer_params: dict,
+    peer_node: Node | None = None,
 ) -> None:
     """Refuse two hop ends that would not carry traffic — before either one is written.
 
@@ -288,7 +306,8 @@ def check_renders_as_a_pair(
     which is the only place it belongs.
     """
     near = edge_relay.HopEnd(node=nodes.node_view(end.node), params=end_params)
-    far = edge_relay.HopEnd(node=nodes.node_view(peer.node), params=peer_params)
+    # Render a proposed destination without reparenting a persisted row for a preview.
+    far = edge_relay.HopEnd(node=nodes.node_view(peer_node or peer.node), params=peer_params)
     entry, leaf = (
         (near, far) if end.purpose == TransportPurpose.RELAY_ENTRY else (far, near)
     )
@@ -463,7 +482,7 @@ def _without(text: str, values: list[str], marker: str = WITHHELD) -> str:
     return text
 
 
-async def establish_hop(
+async def prepare_hop(
     session: AsyncSession,
     *,
     dedicated: bool = False,
@@ -474,7 +493,7 @@ async def establish_hop(
     transport_name: str,
     entry_params: dict,
     leaf_params: dict,
-) -> tuple[NodeTransport, NodeTransport]:
+) -> tuple[NodeTransport, NodeTransport, NodeTransport | None]:
     """Configure both ends of one hop, minting each end's material.
 
     Validated as a PAIR before either row is written. A hop whose ends disagree is two
@@ -683,7 +702,29 @@ async def establish_hop(
     except edge_relay.HopNotRenderable as exc:
         raise DomainError(HOP_WOULD_NOT_WORK.format(reason=exc)) from exc
 
-    session.add_all(ends)
+    return entry_end, leaf_end, template
+
+
+async def establish_hop(
+    session: AsyncSession,
+    *,
+    dedicated: bool = False,
+    template_id: str | None = None,
+    listener_port: int | None = None,
+    entry_node_id: str,
+    leaf_node_id: str,
+    transport_name: str,
+    entry_params: dict,
+    leaf_params: dict,
+) -> tuple[NodeTransport, NodeTransport]:
+    """Revalidate both ends inside the transaction that creates the pair."""
+    entry_end, leaf_end, template = await prepare_hop(
+        session, entry_node_id=entry_node_id, leaf_node_id=leaf_node_id,
+        transport_name=transport_name, entry_params=entry_params, leaf_params=leaf_params,
+        dedicated=dedicated, template_id=template_id, listener_port=listener_port,
+    )
+    entry_node, leaf_node = entry_end.node, leaf_end.node
+    session.add_all([entry_end, leaf_end])
     await session.flush()
     entry_end.peer_node_transport_id = leaf_end.id
     leaf_end.peer_node_transport_id = entry_end.id
@@ -710,9 +751,9 @@ async def establish_hop(
         listener.bound_hop_id = entry_end.id
         await session.flush()
         if entry_node.state in NodeState.serving():
-            owner = await users.get_user(session, leaf_node.owner_user_id)
-            if owner.is_active:
-                await users.grant_on(session, owner, [listener])
+            for user in await users.list_users(session):
+                if user.is_active:
+                    await users.grant_on(session, user, [listener])
     # Which two nodes, by the names the operator gave them, in the order the tunnel
     # runs: the entry dials, the leaf waits. Neither end's parameters and neither
     # node's address — a hop's twenty-two typed values are what this table has no

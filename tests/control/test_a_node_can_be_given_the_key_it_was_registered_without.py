@@ -24,7 +24,7 @@ from sqlalchemy import select
 from control.app.models import AuditAction, AuditEntry, NodeState
 from control.app.services import apply, nodes
 
-from .conftest import GENERATED_SSH_KEY
+from .conftest import GENERATED_SSH_KEY, ssh_key_review
 
 # RFC 5737 documentation address, as everywhere in this zone.
 NODE_ADDRESS = "192.0.2.80"
@@ -73,7 +73,8 @@ async def test_the_dialog_exists_and_stores_what_is_pasted_into_it(
 
     stored = await client.post(
         f"/panel/nodes/{node_id}/ssh-key",
-        data={"ssh_private_key": GENERATED_SSH_KEY},
+        data={"review": await ssh_key_review(client, node_id),
+              "ssh_private_key": GENERATED_SSH_KEY},
         headers={"HX-Request": "true"},
     )
 
@@ -98,7 +99,7 @@ async def test_a_paste_this_control_plane_cannot_read_is_refused_under_its_own_b
 
     refused = await client.post(
         f"/panel/nodes/{node_id}/ssh-key",
-        data={"ssh_private_key": typed},
+        data={"review": await ssh_key_review(client, node_id), "ssh_private_key": typed},
         headers={"HX-Request": "true"},
     )
 
@@ -125,7 +126,7 @@ async def test_an_empty_submission_never_clears_a_stored_key(
 
     refused = await client.post(
         f"/panel/nodes/{node_id}/ssh-key",
-        data={"ssh_private_key": ""},
+        data={"review": await ssh_key_review(client, node_id), "ssh_private_key": ""},
         headers={"HX-Request": "true"},
     )
 
@@ -264,7 +265,8 @@ async def test_storing_the_key_stops_the_row_saying_the_node_has_none(
 
     stored = await client.post(
         f"/panel/nodes/{node_id}/ssh-key",
-        data={"ssh_private_key": GENERATED_SSH_KEY},
+        data={"review": await ssh_key_review(client, node_id),
+              "ssh_private_key": GENERATED_SSH_KEY},
         headers={"HX-Request": "true"},
     )
 

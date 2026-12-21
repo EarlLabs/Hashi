@@ -1,3 +1,4 @@
+{% from "panel/access_dialog.html" import dialog_header %}
 {#
   "Transports on <node>" — what this node offers a user, and the form that adds one.
 
@@ -27,50 +28,12 @@
   is named for its own group — a hidden input is still submitted, and two transports
   that both declare a `port` would otherwise send two boxes under one name.
 #}
-{% macro box(group, parameter, values, errors) %}
-{#
-  One box: label, input, and the aria wiring that ties its placeholder, hint and error
-  together. A macro rather than a copy per field — the wiring is what silently rots when
-  a transport gains a parameter, and there is exactly one copy of it here.
-
-  `.param-field` and not the hop dialog's `.tuning-field`: that one caps its input at
-  136px, which is right for twenty-four short numeric knobs and wrong for a form whose
-  boxes hold a hostname or a filesystem path.
-
-  Deliberately NOT marked `required` in the markup, although most of these are required
-  by the transport. A browser refuses to submit a form with an empty required field it
-  cannot focus, and a field inside a HIDDEN group is exactly that — choosing one
-  transport would make the form silently unsubmittable because another group's boxes are
-  empty. The server refuses per box at 422 instead, and only for the boxes whose
-  transport declares no default for them.
-
-  MOST, not all, since M23: this list is every field an operator MAY supply rather than
-  only the ones they MUST, so a box here can be one the transport defaults. What says
-  which is the PLACEHOLDER, and that is the mechanism M9 built for exactly this — a
-  declared default is shown in the empty box, so leaving it alone visibly produces that
-  value, while a box with no default shows the shape it will accept instead. See
-  services/transports.py's `tuning_field`.
-#}
-{% set field = group ~ "-" ~ parameter.name %}
-<div class="param-field">
-  <label class="mono" for="enable-{{ field }}">{{ parameter.name }}</label>
-  <input class="input" id="enable-{{ field }}" name="{{ field }}" type="text"
-         value="{{ values.get(field, "") }}" placeholder="{{ parameter.placeholder }}"
-         autocomplete="off" spellcheck="false"
-         {% if parameter.hint or errors.get(field) %}aria-describedby="{% if parameter.hint %}enable-{{ field }}-hint{% endif %}{% if parameter.hint and errors.get(field) %} {% endif %}{% if errors.get(field) %}enable-{{ field }}-error{% endif %}"{% endif %}
-         {% if errors.get(field) %}aria-invalid="true"{% endif %}>
-  {% if parameter.hint %}
-  <div class="field-hint" id="enable-{{ field }}-hint">{{ parameter.hint }}</div>
-  {% endif %}
-  {% if errors.get(field) %}
-  <div class="field-error" id="enable-{{ field }}-error" role="alert">{{ errors[field] }}</div>
-  {% endif %}
-</div>
-{% endmacro %}
+{% from "panel/transport_field.html" import box %}
 <div class="dialog-backdrop">
-  <div class="dialog dialog-wide blueprint" role="dialog" aria-modal="true"
+  <div class="dialog dialog-wide dialog-sheet" role="dialog" aria-modal="true"
        aria-labelledby="node-transports-title">
-    <div class="dialog-title" id="node-transports-title">Transports on {{ node.name }}</div>
+    {% call dialog_header('node-transports-title') %}Transports on {{ node.name }}{% endcall %}
+    <div class="dlg-content">
 
     {% if failure or refused %}
     {#
@@ -90,7 +53,7 @@
       offer and therefore no form to put it in. Same treatment as a field error because
       it is the same thing: a request that was refused.
     #}
-    <div class="field-error" role="alert">
+    <div class="field-error" role="alert" tabindex="-1" data-access-error>
       {% if failure %}<div>{{ failure }}</div>{% endif %}
       {% if refused %}<div>{{ refused }}</div>{% endif %}
     </div>
@@ -108,7 +71,7 @@
     <div class="stack-6">
       {% for offer in offers %}
       <div class="section-head">
-        <p class="text-muted section-note">
+        <p class="text-muted section-note" id="standing-{{ offer.id }}">
           <span class="mono">{{ offer.transport }}</span> — {{ offer.standing }}
           {% if offer.withheld %}
           {#
@@ -161,6 +124,7 @@
           #}
           {% else %}
           <button class="btn btn-secondary" type="button" data-transport="{{ offer.transport }}"
+                  aria-describedby="standing-{{ offer.id }}"
                   hx-post="/panel/transports/{{ offer.id }}/offer"
                   hx-target="#dialog-slot" hx-swap="innerHTML">offer</button>
           {% endif %}
@@ -249,6 +213,7 @@
         #}
         <p class="text-muted section-note">what
           <span class="mono">{{ name }}</span> needs on this node</p>
+        <p class="hint-form" role="status">{{ enabling[name] }}</p>
         {% for parameter in tuning[name] %}
         {{ box(name, parameter, values, errors) }}
         {% endfor %}
@@ -271,20 +236,6 @@
         {% if name in pools %}
         {{ box(name, pools[name], values, errors) }}
         {% endif %}
-        {#
-          WHAT ENABLING THIS ONE DOES — M20's acceptance, round 2. It was a single
-          sentence in the footer below, said unchanged for every protocol on this dialog,
-          and it promised every active user's link: true of a transport that rides in the
-          link and false of one whose configuration is a file, which is what this node's
-          own serving protocol is. Read at the MOMENT OF DECISION, which is why it is in
-          the group with the boxes rather than under the button.
-
-          Composed in services/console.py from the transport's own declaration, like every
-          other sentence on this screen, so this file still names no protocol and cannot
-          tell one from another. Inside the group, so the operator reads the sentence for
-          the protocol they chose — a group is hidden with its own boxes.
-        #}
-        <p class="text-muted section-note">{{ enabling[name] }}</p>
       </div>
       {% endfor %}
 
@@ -326,12 +277,12 @@
       whose only outcome is a refusal is a worse answer than saying so.
     #}
     <div class="dialog-body">
-      Every protocol this image can hand to a user is already enabled on {{ node.name }}.
+      No installed protocol is available to enable for user links.
     </div>
     <div class="dialog-actions">
       <button class="btn btn-secondary" type="button" data-close-dialog>close</button>
     </div>
     {% endif %}
-    {% include "panel/corners.html" %}
+    </div>
   </div>
 </div>

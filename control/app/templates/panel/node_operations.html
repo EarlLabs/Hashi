@@ -1,0 +1,7 @@
+{# These operations have their own validations and consequences. #}
+<div class="row-actions">
+  {% for path, title in [('state', 'set state'), ('owner', 'who gets it'), ('resolver', 'resolver'), ('direct', 'direct sites'), ('ssh-key', 'ssh key')] %}
+  <button type="button" class="btn btn-secondary"
+          hx-get="/panel/nodes/{{ node_id }}/{{ path }}" hx-target="#dialog-slot">{{ title }}</button>
+  {% endfor %}
+</div>

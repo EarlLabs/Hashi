@@ -47,6 +47,7 @@ panel is the operator's screen and was never the second API it was being read as
 """
 
 import dataclasses
+import json
 import logging
 import pathlib
 import secrets
@@ -58,9 +59,9 @@ from pydantic import ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from control.app import auth
-from control.app.api import schemas
 from control.app.dependencies import session_dependency
 from control.app.errors import (
+    Conflict,
     DomainError,
     HopEndRefused,
     NodeCannotServe,
@@ -70,12 +71,18 @@ from control.app.errors import (
 from control.app.models import NodeState, OwnerList, TransportPurpose
 from control.app.panel import wording
 from control.app.services import (
+    access,
+    access_dialogs,
     addresses,
     apply,
     backups,
     console,
     health,
+    hop_editor,
     links,
+    listener_effects,
+    node_editor,
+    node_registration,
     nodes,
     onboarding,
     relay,
@@ -83,6 +90,7 @@ from control.app.services import (
     rotation,
     routing,
     routing_refresh,
+    topology,
     transports,
     users,
 )
@@ -238,7 +246,14 @@ async def _overview(request: Request, session: AsyncSession) -> console.Overview
 
 @router.get("/", response_class=HTMLResponse)
 async def overview(request: Request, session: AsyncSession = Depends(session_dependency)):
-    """Overview — the fleet's health, in facts about the fleet and never about a person."""
+    """The map can refresh independently, without fetching the overview previews."""
+    fleet = await topology.overview(session, request.query_params.get("inspect"))
+    context = {"fleet": fleet, "csrf_token": _limit_form_token(request)}
+    if _is_htmx(request):
+        target = request.headers.get("HX-Target")
+        if target in {"fleet", "inspect"}:
+            template = "panel/fleet_detail.html" if target == "inspect" else "panel/fleet.html"
+            return TEMPLATES.TemplateResponse(request, template, context)
     return _screen(
         request,
         screen="panel/screens/overview.html",
@@ -248,7 +263,47 @@ async def overview(request: Request, session: AsyncSession = Depends(session_dep
             "what is serving, who can dial it, and whether the nodes are running "
             "what you told them to"
         ),
-        context={"overview": await _overview(request, session)},
+        context={**context, "overview": await _overview(request, session)},
+    )
+
+
+@router.post("/overview/panel-host", response_class=HTMLResponse)
+async def panel_host(
+    request: Request, host: str = Form(""), csrf_token: str = Form(""),
+    session: AsyncSession = Depends(session_dependency),
+):
+    """Save an authenticated operator's map choice and keep the panel selected."""
+    expected = _limit_form_token(request)
+    if not csrf_token.isascii() or not secrets.compare_digest(expected, csrf_token):
+        raise HTTPException(status_code=403, detail="Reopen the panel host picker and try again.")
+    error = None
+    try:
+        await topology.place_panel(session, host)
+    except DomainError as exc:
+        error = exc.message
+    if not error and not _is_htmx(request):
+        return RedirectResponse("/panel/?inspect=admin-service", status_code=303)
+    fleet = await topology.overview(session, "admin-service")
+    return TEMPLATES.TemplateResponse(
+        request, "panel/fleet.html",
+        {"fleet": fleet, "csrf_token": csrf_token, "placement_error": error},
+        status_code=422 if error else 200,
+    )
+
+
+@router.get("/nodes/{node_id}/profile", response_class=HTMLResponse)
+async def fleet_profile(
+    node_id: str, request: Request, session: AsyncSession = Depends(session_dependency)
+):
+    """The Overview inspector on its own, with the existing node edit operations."""
+    fleet = await topology.profile(session, node_id)
+    return _screen(
+        request,
+        screen="panel/fleet_profile.html",
+        current="nodes",
+        title=fleet.selected_node.name,
+        subtitle="",
+        context={"fleet": fleet, "standalone": True},
     )
 
 
@@ -300,8 +355,10 @@ async def _users_context(session: AsyncSession) -> dict:
     # on a revoked row are two answers to the same question, and asking it twice is how
     # they come to disagree: the cell may only say the access is gone while the note says
     # nothing is in doubt.
-    unconfirmed = await console.unconfirmed_nodes(session)
     rows = await console.user_rows(session)
+    unconfirmed = await console.unconfirmed_nodes(
+        session, revoked_users=any(not row.is_active for row in rows)
+    )
     return {
         "users": rows,
         "serving": len(await nodes.serving_transports(session)),
@@ -315,15 +372,7 @@ async def _users_context(session: AsyncSession) -> dict:
         # services/console.py from the Nodes screen's own two readings, and ``None`` on a
         # fleet where every host is confirmed, so the table carries no standing warning.
         #
-        # AND ONLY WHEN SOMEBODY'S ACCESS HAS BEEN WITHDRAWN — fix round 5. The note is
-        # about what a withdrawal cannot promise, and three walks read it on a panel with
-        # no revoked user at all, fired by any node that was merely behind: a warning
-        # about nobody, on the screen of a fleet with a node to apply. A revocation keeps
-        # the user's row (``users.revoke`` deletes credentials, not the person), so
-        # "nobody here is revoked" is exactly "nobody here was withdrawn".
-        "withdrawal_doubt": console.withdrawal_doubt(
-            unconfirmed if any(not row.is_active for row in rows) else []
-        ),
+        "withdrawal_doubt": console.withdrawal_doubt(unconfirmed),
         # The cell that used to read "no access", and since round 3 reads nothing at all
         # while that note is up. Passed in rather than written in the template because
         # whether it may be said is a decision this zone makes — see ``withdrawn_cell``.
@@ -335,44 +384,23 @@ async def _users_context(session: AsyncSession) -> dict:
 async def add_user_dialog(
     request: Request, session: AsyncSession = Depends(session_dependency)
 ) -> Response:
-    """The empty add-user dialog — and, since M17.2, whether there is room for one.
-
-    IT TAKES A SESSION NOW, which the "it asks for one field" version deliberately did
-    not. Creating a user grants them an address on every serving transport that hands out
-    one, so a full pool anywhere in the fleet refuses every submission of this form. The
-    dialog asks the same question the service asks (``console.full_pools``, which is
-    ``addresses.shortfalls(extra=1)``) and draws no submit button when the answer is not
-    empty: a control whose only outcome is a refusal is worse than the sentence that
-    explains why there is no control.
-    """
     return TEMPLATES.TemplateResponse(
-        request, "panel/add_user_dialog.html", await _add_user_form(session)
+        request, "panel/add_user_dialog.html", await _add_user_form(request, session)
     )
 
 
 async def _add_user_form(
-    session: AsyncSession, *, nickname: str = "", error: str | None = None
+    request: Request, session: AsyncSession, *, nickname: str = "", error: str | None = None,
+    scope: access.UserScope | None = None,
 ) -> dict:
-    """What the add-user dialog needs, in one place so first paint and refusal agree.
-
-    The same shape ``_enable_form`` and ``_params_form`` have, and for the same reason:
-    this dialog is rendered by two routes, and a context built twice is two dialogs that
-    drift. It became worth having when the dialog gained a second state — M17.2's, where
-    a full pool means there is no form at all.
-
-    Every sentence in it is composed in ``services/console.py``; the only thing decided
-    here is that a nickname refused by name gets its message under the field, while "the
-    fleet has no room" is not a complaint about anything the operator typed.
-    """
+    # A full public pool blocks the default batch, but the operator can still
+    # select individual nodes for a new user.
     full = await console.full_pools(session)
     return {
-        "nickname": nickname,
-        "error": error,
-        "full_pools": full,
-        # Composed from the length of the list it introduces, so the sentence cannot say
-        # "one of those pools" over two of them — M17.2's acceptance.
+        "nickname": nickname, "error": error, "batch_error": error and scope is None,
+        "scope": scope or access.UserScope(), "fleet": await access_dialogs.choices(session),
+        "csrf_token": _limit_form_token(request), "full_pools": full,
         "no_room": console.no_room_for_another_user(len(full)),
-        "what_to_do": console.NO_ROOM_WHAT_TO_DO,
     }
 
 
@@ -422,10 +450,73 @@ async def _nodes_context(request: Request, session: AsyncSession) -> dict:
     }
 
 
+@router.get("/nodes/{node_id}/edit", response_class=HTMLResponse)
+async def edit_node_dialog(
+    node_id: str, request: Request, session: AsyncSession = Depends(session_dependency)
+):
+    return TEMPLATES.TemplateResponse(
+        request, "panel/edit_node_dialog.html",
+        {**await node_editor.form(session, node_id), "errors": {}},
+    )
+
+
+@router.post("/nodes/{node_id}/edit", response_class=HTMLResponse)
+async def edit_node(
+    node_id: str, request: Request, name: str = Form(""), provider: str = Form(""),
+    country: str = Form(""), location_label: str = Form(""), version: str = Form(""),
+    confirmation: str = Form(""), session: AsyncSession = Depends(session_dependency),
+):
+    """Keep the original version on refusal, including across confirmation."""
+    editor = await node_editor.form(session, node_id, lock=True, confirming=bool(confirmation))
+    data = await request.form()
+    values = editor["values"].copy()
+    for key, value in (("name", name), ("location_label", location_label)):
+        if key in data:
+            values[key] = value.strip()
+    for key, value in (("provider", provider), ("country", country)):
+        if key in data:
+            values[key] = value.strip() or None
+    for key in ("address", "role", "visibility", "owner", "service"):
+        if key in data:
+            values[key] = str(data[key]).strip()
+    try:
+        review = await node_editor.submit(
+            session, editor, values, version, confirmation, request.app.state.settings
+        )
+    except ValidationError as exc:
+        errors = {str(e["loc"][0]): _refused_field(e) for e in exc.errors()}
+    except DomainError as exc:
+        field = getattr(exc, "field", "review")
+        errors = {field: wording.for_the_page(exc.message)}
+    else:
+        if review:
+            return TEMPLATES.TemplateResponse(
+                request, "panel/edit_node_dialog.html",
+                {**editor, **review, "values": values, "errors": {}},
+            )
+        toast = f"{values['name']} updated"
+        if values["owner"] != editor["values"]["owner"]:
+            hosts = await console.owner_apply_hosts(session, node_id)
+            if hosts:
+                toast += f" — apply {' and '.join(hosts)} to update credentials"
+        return _mutation(request, toast=toast, keeping=values["name"],
+                         events="nodes-changed, users-changed")
+    await session.rollback()
+    editor = await node_editor.form(session, node_id)
+    for field in editor["restrictions"]:
+        values[field] = editor["values"][field]
+    return TEMPLATES.TemplateResponse(
+        request, "panel/edit_node_dialog.html",
+        {**editor, "values": values, "version": version, "errors": errors}, status_code=422,
+    )
+
+
 @router.get("/nodes/new", response_class=HTMLResponse)
-async def add_node_dialog(request: Request) -> Response:
-    """The empty add-node dialog. No session work: it asks for a record, not a fleet."""
-    return TEMPLATES.TemplateResponse(request, "panel/add_node_dialog.html", _node_form())
+async def add_node_dialog(request: Request, session: AsyncSession = Depends(session_dependency)):
+    return TEMPLATES.TemplateResponse(
+        request, "panel/add_node_dialog.html",
+        _node_form(people=await console.owner_choices(session)),
+    )
 
 
 def _node_form(
@@ -433,6 +524,7 @@ def _node_form(
     errors: dict | None = None,
     *,
     key_dropped: bool = False,
+    people=(),
 ) -> dict:
     """What the add-node dialog needs, in one place so first paint and refusal agree.
 
@@ -452,6 +544,7 @@ def _node_form(
         "values": values or {},
         "errors": errors or {},
         "key_dropped": key_dropped,
+        "people": people,
         "defaults": {
             "ssh_user": nodes.DEFAULT_SSH_USER,
             "ssh_port": nodes.DEFAULT_SSH_PORT,
@@ -580,7 +673,7 @@ async def withdraw_transport(
     request: Request,
     session: AsyncSession = Depends(session_dependency),
 ):
-    """Take one transport out of every user's subscription — criterion 3's other half.
+    """Withdraw a transport from eligible links — criterion 3's other half.
 
     On this path rather than the pre-redesign page's ``POST /transports/{id}/state``
     only until M9.6 deleted that page; the direction stays in the URL rather than in a
@@ -595,7 +688,7 @@ async def offer_transport(
     request: Request,
     session: AsyncSession = Depends(session_dependency),
 ):
-    """Put a withdrawn transport back into every user's link. No confirmation: it takes
+    """Restore a withdrawn transport to eligible links. No confirmation: it takes
     nothing away, and what it gives is stated on the row the button sits on."""
     return await _set_offered(request, session, node_transport_id, offered=True)
 
@@ -654,7 +747,7 @@ async def _set_offered(
         # material a user holds moves and the Keys screen's "users on it" count with it.
         events = "nodes-changed, keys-changed, users-changed"
         toast = console.offer_summary(
-            offer.node, offer.transport, deliverable=offer.deliverable, private=offer.private
+            offer.node, offer.transport, effect=offer.effect
         )
     else:
         # Withdrawing fires two as well. What it does NOT take away is a MINTED
@@ -668,7 +761,6 @@ async def _set_offered(
         toast = console.withdrawal_summary(
             offer.node,
             offer.transport,
-            private=offer.private,
             nothing_left_enabled=await console.nothing_left_enabled_on(
                 session, offer.node_id
             ),
@@ -779,6 +871,51 @@ async def node_transports_dialog(
     )
 
 
+def _enable_tuning(installed: list[str]) -> dict[str, tuple]:
+    """Both enable forms expose only the registry's operator-supplied fields."""
+    return {
+        name: _in_the_pages_words(transports.operator_tuning(name))
+        for name in installed
+    }
+
+
+@router.get("/transports/new", response_class=HTMLResponse)
+async def transport_picker(
+    request: Request,
+    node_id: str = "",
+    session: AsyncSession = Depends(session_dependency),
+):
+    return await _placement_dialog(request, session, node_id)
+
+
+async def _placement_dialog(
+    request: Request, session: AsyncSession, node_id: str, *,
+    values: dict | None = None, errors: dict | None = None, failure: str | None = None,
+) -> Response:
+    """One placement choice, including after refusal. No fleet-specific defaults."""
+    choices = await listener_effects.placements(session)
+    if node_id and node_id not in choices:
+        errors = {**(errors or {}), "node_id": "Choose a node that is still available."}
+    installed = transports.offerable_transports()
+    # The operator can change node in place. A floor computed for the initial
+    # selection would go stale, so leave sizing to the selected node's validator.
+    pools = {
+        name: transports.TuningField(addresses.POOL_BOX, "", console.POOL_BOX_HINT, None)
+        for name in installed if addresses.spec_for(name) is not None
+    }
+    return TEMPLATES.TemplateResponse(
+        request, "panel/enable_transport_dialog.html",
+        {
+            "choices": choices, "node_id": node_id, "tuning": _enable_tuning(installed),
+            "delivery": console.delivery_notes(installed),
+            "port_field": transports.PORT_FIELD, "pools": pools,
+            "unavailable": [row for row in console.transport_rows() if row.name not in installed],
+            "values": values or {}, "errors": errors or {}, "failure": failure,
+        },
+        status_code=status.HTTP_422_UNPROCESSABLE_CONTENT if errors or failure else 200,
+    )
+
+
 async def _enable_form(
     session: AsyncSession,
     node_id: str,
@@ -828,10 +965,7 @@ async def _enable_form(
         "node": node,
         "offers": offers,
         "transports": installed,
-        "tuning": {
-            name: _in_the_pages_words(transports.operator_tuning(name))
-            for name in installed
-        },
+        "tuning": _enable_tuning(installed),
         # ONE MORE BOX, and only for the transports that declare each person needs an
         # address of their own — M17. Keyed by transport so the template renders it in
         # that group and nowhere else, and composed in ``services/console.py`` so the
@@ -839,7 +973,7 @@ async def _enable_form(
         # ``tuning`` above: that list is the transport's own required parameters, and the
         # pool size is a column on the node-transport record rather than anything the
         # transport declares or validates.
-        "pools": await console.pool_boxes(session, installed, owner_id=node.owner_user_id),
+        "pools": await console.pool_boxes(session, installed, node_id=node.id),
         # WHAT ENABLING THIS ONE DOES, per transport — M20's acceptance, round 2. Keyed
         # like ``pools`` above and printed inside the group, because the dialog's footer
         # said it once for every protocol on it and a config-file transport is in nobody's
@@ -876,6 +1010,10 @@ async def _refuse_enable(
     Every caller of this has already established that htmx asked: a caller that did not
     has nowhere to render a field error and gets the error envelope instead.
     """
+    if "node_id" not in request.path_params:
+        return await _placement_dialog(
+            request, session, node_id, values=values, errors=errors, failure=failure
+        )
     return TEMPLATES.TemplateResponse(
         request,
         "panel/node_transports_dialog.html",
@@ -989,11 +1127,10 @@ async def node_ssh_key_dialog(
     it decides whether this dialog is supplying or replacing — and the value itself is
     the one credential in this system that reaches every host in the fleet.
     """
-    node = await nodes.get_node(session, node_id)
     return TEMPLATES.TemplateResponse(
         request,
         "panel/node_ssh_key_dialog.html",
-        {"node": node, "has_key": bool(node.ssh_private_key), "errors": {}},
+        await node_editor.ssh_key_form(session, node_id, request.app.state.settings),
     )
 
 
@@ -1002,6 +1139,7 @@ async def set_node_ssh_key(
     node_id: str,
     request: Request,
     ssh_private_key: str = Form(""),
+    review: str = Form(""),
     session: AsyncSession = Depends(session_dependency),
 ):
     """Store the pasted key, or say why it cannot be read — M23.
@@ -1013,34 +1151,23 @@ async def set_node_ssh_key(
     — ``SSH_KEY_UNUSABLE`` is a sentence about the shape of a key and never about this
     one.
     """
-    node = await nodes.get_node(session, node_id)
+    settings = request.app.state.settings
     try:
-        # NOT stripped, unlike every other box in this console: ``create_node`` above
-        # hands this same field over exactly as it was pasted, and a key that survives one
-        # route and not the other is a difference nobody would look for. What decides
-        # whether it is usable is the loader, asked by the service.
-        node = await nodes.set_ssh_key(
-            session, node_id=node_id, ssh_private_key=ssh_private_key
+        node = await node_editor.replace_ssh_key(
+            session, node_id, settings, review, ssh_private_key
         )
     except DomainError as exc:
-        return _refuse_ssh_key(
-            request, node, errors={"ssh_private_key": wording.for_the_page(exc.message)}
+        form = await node_editor.ssh_key_form(session, node_id, settings)
+        form["errors"]["ssh_private_key"] = wording.for_the_page(exc.message)
+        return TEMPLATES.TemplateResponse(
+            request, "panel/node_ssh_key_dialog.html", form,
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
         )
     return _mutation(
         request,
         toast=console.ssh_key_set(node.name),
         keeping=node.name,
         events="nodes-changed",
-    )
-
-
-def _refuse_ssh_key(request: Request, node, *, errors: dict) -> Response:
-    """The ssh-key dialog again, at 422, with the message under the box and an empty box."""
-    return TEMPLATES.TemplateResponse(
-        request,
-        "panel/node_ssh_key_dialog.html",
-        {"node": node, "has_key": bool(node.ssh_private_key), "errors": errors},
-        status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
     )
 
 
@@ -1257,11 +1384,23 @@ async def hops_table(
 async def establish_hop_dialog(
     request: Request, session: AsyncSession = Depends(session_dependency)
 ):
-    """The empty establish-hop dialog. It needs the fleet: two of its three questions
-    are which node."""
-    return TEMPLATES.TemplateResponse(
-        request, "panel/establish_hop_dialog.html", await _hop_form(session)
-    )
+    """Resolve a connector drop against the current fleet before opening a dialog."""
+    entry = request.query_params.get("entry_node_id")
+    leaf = request.query_params.get("leaf_node_id")
+    if entry and leaf:
+        for hop in await console.hop_rows(session):
+            if (hop.entry_id, hop.leaf_id) == (entry, leaf):
+                return await edit_hop_dialog(hop.id, request, session)
+
+    form = await _hop_form(session)
+    if len(form["transports"]) == 1:
+        form["values"]["transport_name"] = form["transports"][0]
+    available = {node.id for node in form["nodes"]}
+    if entry in available:
+        form["values"]["entry_node_id"] = entry
+        if leaf in available and leaf != entry:
+            form["values"]["leaf_node_id"] = leaf
+    return TEMPLATES.TemplateResponse(request, "panel/establish_hop_dialog.html", form)
 
 
 def _in_the_pages_words(boxes: tuple) -> tuple:
@@ -1346,8 +1485,9 @@ async def _hop_form(
     them one of their boxes is wrong is the shape of a form nobody trusts.
     """
     installed = transports.hop_transports()
-    fleet = await nodes.list_nodes(session)
+    fleet = [node for node in await nodes.list_nodes(session) if node.state != NodeState.RETIRED]
     return {
+        "port_field": transports.PORT_FIELD,
         "nodes": fleet,
         "listener_templates": console.listener_templates(fleet),
         "transports": installed,
@@ -1388,6 +1528,11 @@ async def establish_hop(
     """
     form = await request.form()
     typed = {key: str(value).strip() for key, value in form.multi_items()}
+    confirmation = typed.pop("confirmation", None)
+    if typed.pop("revise", "") == "yes":
+        return TEMPLATES.TemplateResponse(
+            request, "panel/establish_hop_dialog.html", await _hop_form(session, values=typed)
+        )
     transport_name = typed.get("transport_name", "")
 
     # A hop over a transport this panel has stopped offering — M20, and the same answer
@@ -1451,8 +1596,8 @@ async def establish_hop(
         )
 
     try:
-        await relay.establish_hop(
-            session,
+        result = await hop_editor.connect(
+            session, request.app.state.settings, typed, confirmation,
             entry_node_id=typed.get("entry_node_id", ""),
             leaf_node_id=typed.get("leaf_node_id", ""),
             transport_name=transport_name,
@@ -1480,17 +1625,18 @@ async def establish_hop(
             request, session, values=typed, failure=wording.for_the_page(exc.message)
         )
 
-    return _mutation(
-        request,
-        # UI-PATTERNS §8: an action with a delayed real-world effect says so. Nothing
-        # is carrying traffic until both nodes are applied — until then the hop exists
-        # only in the database, and a toast reading "hop established" would be the
-        # panel telling the operator a tunnel is up that has never been pushed.
-        toast="hop establishing — apply both nodes to bring it up",
-        # Both, because a hop is two node-transport rows: the Nodes screen tags them on
-        # the two nodes it lists, and its table is refreshed by the other event.
-        events="hops-changed, nodes-changed",
-    )
+    if isinstance(result, dict):
+        return TEMPLATES.TemplateResponse(request, "panel/hop_review.html", result)
+    return _hop_saved(request, result, "hop establishing — apply both nodes to bring it up")
+
+
+def _hop_saved(request: Request, entry_id: str, toast: str) -> Response:
+    """Keep normal mutation feedback and refresh the exact committed leg."""
+    key = f"hop-{entry_id}"
+    events = {"hops-changed": {}, "nodes-changed": {"inspect": key}}
+    response = _mutation(request, toast=toast, events=json.dumps(events))
+    response.headers["HX-Push-Url"] = f"/panel/?inspect={key}"
+    return response
 
 
 def _on_their_boxes(exc: HopEndRefused, tuning: tuple) -> dict:
@@ -1538,11 +1684,56 @@ async def _refuse_hop(
     failure: str | None = None,
 ) -> Response:
     """The establish-hop dialog again, at 422, with what was typed still in it."""
+    # Listener validation can fail after flushing both ends. Reload only persisted choices.
+    await session.rollback()
     return TEMPLATES.TemplateResponse(
         request,
         "panel/establish_hop_dialog.html",
         await _hop_form(session, values=values, errors=errors, failure=failure),
         status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+    )
+
+
+@router.get("/hops/{hop_id}/edit", response_class=HTMLResponse)
+async def edit_hop_dialog(
+    hop_id: str, request: Request, session: AsyncSession = Depends(session_dependency),
+):
+    return TEMPLATES.TemplateResponse(
+        request, "panel/edit_hop_dialog.html", await hop_editor.editor(session, hop_id)
+    )
+
+
+@router.post("/hops/{hop_id}/edit", response_class=HTMLResponse)
+async def edit_hop(
+    hop_id: str, request: Request, session: AsyncSession = Depends(session_dependency),
+):
+    form = await request.form()
+    values = {key: str(value).strip() for key, value in form.multi_items()}
+    confirmation = values.pop("confirmation", None)
+    revise = values.pop("revise", "") == "yes"
+    failure = None
+    if not revise:
+        try:
+            review = await hop_editor.change_draft(
+                session, request.app.state.settings, hop_id, values, confirmation,
+            )
+        except DomainError as exc:
+            await session.rollback()
+            failure = wording.for_the_page(exc.message)
+        else:
+            if review:
+                return TEMPLATES.TemplateResponse(request, "panel/hop_review.html", review)
+            return _hop_saved(request, hop_id, "hop saved — apply both nodes to bring it up")
+    try:
+        context = await hop_editor.editor(session, hop_id)
+    except DomainError:
+        return _mutation(request, banner=hop_editor.STALE, events="hops-changed, nodes-changed",
+                         status_code=422)
+    return TEMPLATES.TemplateResponse(
+        request, "panel/edit_hop_dialog.html",
+        {**context, "port": values.get("port"), "selected_leaf": values.get("leaf_node_id"),
+         "failure": failure},
+        status_code=422 if failure else 200,
     )
 
 
@@ -1593,31 +1784,18 @@ async def tear_down_hop(
 # --- Transports (M9.3) -------------------------------------------------------
 
 @router.get("/transports", response_class=HTMLResponse)
-async def transports_screen(request: Request) -> Response:
-    """Transports — what this image can speak, and what each protocol survives.
-
-    Read-only, and the only console screen that takes no session: its whole content is
-    discovered from the packages under ``edge/transports/``, so there is nothing about
-    the fleet on it and nothing a query could add. It also has no self-swapping
-    fragment for the same reason — the other three screens have one so a mutation can
-    refresh them, and no mutation in this panel can change which protocols the image
-    ships. A ``/panel/transports/table`` URL would exist only to be listed.
-
-    Note that ``GET /panel/transports`` cannot collide with the withdraw and offer
-    routes on ``/panel/transports/{node_transport_id}/...`` further up: different shape,
-    and a different subject — this screen is about the protocols the IMAGE ships, those
-    are about one row on one node.
-    """
+async def transports_screen(request: Request, session: AsyncSession = Depends(session_dependency)):
+    """Listeners belong to the fleet. The protocol catalog belongs to the image."""
     return _screen(
         request,
         screen="panel/screens/transports.html",
         current="transports",
         title="Transports",
-        subtitle=(
-            "the protocols this image can speak, and which of them survives a network "
-            "that inspects traffic"
-        ),
-        context={"transports": console.transport_rows()},
+        subtitle="",
+        context={
+            "fleet": await topology.read(session), "transports": console.transport_rows(),
+            "restoring": await listener_effects.listeners(session, withdrawn_only=True),
+        },
     )
 
 
@@ -1652,7 +1830,7 @@ async def keys_screen(request: Request, session: AsyncSession = Depends(session_
             "what each node holds, and how to replace it without anyone re-importing "
             "their link"
         ),
-        context={"keys": await console.key_rows(session)},
+        context={"configurations": await console.configurations(session)},
     )
 
 
@@ -1660,7 +1838,8 @@ async def keys_screen(request: Request, session: AsyncSession = Depends(session_
 async def keys_table(request: Request, session: AsyncSession = Depends(session_dependency)):
     """The keys table on its own, for the refresh after a rotation."""
     return TEMPLATES.TemplateResponse(
-        request, "panel/keys_table.html", {"keys": await console.key_rows(session)}
+        request, "panel/keys_table.html",
+        {"configurations": await console.configurations(session)},
     )
 
 
@@ -2058,11 +2237,19 @@ async def _refuse_params(
 # --- actions (HTMX fragments) ------------------------------------------------
 
 @router.post("/nodes", response_class=HTMLResponse)
+@router.post("/nodes/confirm", response_class=HTMLResponse)
 async def create_node(
     request: Request,
     name: str = Form(""),
     address: str = Form(""),
     location_label: str = Form(""),
+    provider: str = Form(""),
+    country: str = Form(""),
+    role: str | None = Form(None),
+    visibility: str = Form("public"),
+    owner: str = Form(""),
+    stage: str = Form(""),
+    review: str = Form(""),
     resolver: str = Form(""),
     ssh_host: str = Form(""),
     ssh_user: str = Form(""),
@@ -2070,34 +2257,32 @@ async def create_node(
     ssh_private_key: str = Form(""),
     session: AsyncSession = Depends(session_dependency),
 ):
-    """Register a node from the console's dialog.
+    """Check the guided form, then revalidate on confirmation.
 
-    Until M9.6 this one route had two answers: the console's, and a 303 back to the
-    pre-redesign form at ``/panel/fleet``, which was a plain browser POST and so could
-    be told apart by a header. The page is gone and so is the redirect — the console
-    asks with htmx and gets the console's answer: the dialog closes, a toast names the
-    node, and the table refreshes itself.
-
-    Every field arrives as text, including the port, and every one of them is checked
-    by ``schemas.NodeCreate`` — the API's own model, so the two surfaces cannot drift
-    about what a node record may contain. Before M9 this route trusted the form: an
-    over-long name reached the column and came back as an opaque 500, which is exactly
-    the defect M8 fixed one screen over for a nickname.
+    Keep direct registration for existing POST callers without a stage.
     """
+    people = await console.owner_choices(session)
     typed = {
+        "role": role, "visibility": visibility, "owner": owner,
         "name": name.strip(),
         "address": address.strip(),
         "location_label": location_label.strip(),
+        "provider": provider.strip(),
+        "country": country.strip(),
         "resolver": resolver.strip(),
         "ssh_host": ssh_host.strip(),
         "ssh_user": ssh_user.strip(),
         "ssh_port": ssh_port.strip(),
     }
     try:
-        payload = schemas.NodeCreate(
+        recipient = node_editor.recipient(visibility, owner, people)
+        payload = node_registration.Registration(
+            declared_role=role, owner_user_id=recipient,
             name=typed["name"],
             address=typed["address"],
             location_label=typed["location_label"],
+            provider=typed["provider"] or None,
+            country=typed["country"] or None,
             # Empty means "this node will never dial a hop", and is stored as nothing.
             resolver=typed["resolver"] or None,
             # An empty box means "the usual one", and the usual one is declared in
@@ -2109,12 +2294,18 @@ async def create_node(
             ssh_port=typed["ssh_port"] or nodes.DEFAULT_SSH_PORT,
             ssh_private_key=ssh_private_key or None,
         )
+    except node_editor.InvalidChoice as exc:
+        return _refuse_node(
+            request, people=people, values=typed, errors={exc.field: exc.message},
+            key_dropped=bool(ssh_private_key),
+        )
     except ValidationError as exc:
         return _refuse_node(
-            request,
+            request, people=people,
             values=typed,
             errors={
-                str(error["loc"][0]): _refused_field(error) for error in exc.errors()
+                ("role" if error["loc"][0] == "declared_role" else str(error["loc"][0])):
+                _refused_field(error) for error in exc.errors()
             },
             key_dropped=bool(ssh_private_key),
         )
@@ -2125,7 +2316,7 @@ async def create_node(
     # place; which surface can place it is what differs.
     if ssh_private_key and not nodes.ssh_key_is_usable(ssh_private_key):
         return _refuse_node(
-            request,
+            request, people=people,
             values=typed,
             errors={"ssh_private_key": nodes.SSH_KEY_UNUSABLE},
             # The box is emptied on every refusal, so it is emptied on this one too —
@@ -2135,6 +2326,12 @@ async def create_node(
             key_dropped=True,
         )
 
+    if ssh_private_key and len(request.app.state.secret_box.encrypt(ssh_private_key)) > 4096:
+        return _refuse_node(
+            request, people=people, values=typed, key_dropped=True,
+            errors={"ssh_private_key": "This private key is too large to store encrypted."},
+        )
+
     # The resolver, asked the same way and for the same reason as the key: the service
     # refuses it with this sentence for every other caller, and asking first is only so
     # the answer lands under its own box. Kept in the form when refused — an address the
@@ -2142,24 +2339,50 @@ async def create_node(
     problem = typed["resolver"] and nodes.resolver_problem(typed["resolver"])
     if problem:
         return _refuse_node(
-            request,
+            request, people=people,
             values=typed,
             errors={"resolver": wording.for_the_page(problem)},
             key_dropped=bool(ssh_private_key),
         )
 
+    confirming = request.url.path.endswith("/confirm")
+    settings = request.app.state.settings
+    pin = None
     try:
-        node = await nodes.create_node(session, **payload.model_dump())
+        if confirming:
+            pin = node_registration.confirmed_pin(payload, review, settings)
+        elif stage == "check":
+            for field in ("address", "ssh_host"):
+                if typed[field] and not node_registration.valid_host(typed[field]):
+                    return _refuse_node(
+                        request, people=people, values=typed,
+                        errors={field: "Enter a hostname or IP address."},
+                        key_dropped=bool(ssh_private_key),
+                    )
+            ticket = await node_registration.check(session, payload, settings)
+            return TEMPLATES.TemplateResponse(
+                request, "panel/node_review.html",
+                {"values": typed, "review": ticket, "checked": bool(ssh_private_key),
+                 "recipient": next((u.nickname for u in people if u.id == recipient), None)},
+                headers={"HX-Retarget": "#node-review"},
+            )
+        elif stage or review:
+            raise DomainError("Check the connection again before confirming.")
+        node = await nodes.create_node(
+            session, unique_address=True, ssh_host_key=pin, **payload.model_dump()
+        )
     except DomainError as exc:
-        # ``create_node`` refuses exactly one thing — a name already in the fleet — so
-        # the message goes under the name field rather than being guessed at. Through
-        # ``wording.for_the_page`` like every other sentence a service composes.
+        if isinstance(exc, nodes.AddressInUse):
+            field = exc.field
+        else:
+            field = "name" if isinstance(exc, Conflict) else "review" if confirming else "ssh_host"
         return _refuse_node(
-            request,
-            values=typed,
-            errors={"name": wording.for_the_page(exc.message)},
+            request, people=people, values=typed, errors={field: wording.for_the_page(exc.message)},
             key_dropped=bool(ssh_private_key),
         )
+
+    if confirming:
+        return Response(headers={"HX-Redirect": f"/panel/nodes/{node.id}/profile"})
 
     return _mutation(
         request,
@@ -2170,7 +2393,7 @@ async def create_node(
 
 
 def _refuse_node(
-    request: Request, *, values: dict, errors: dict, key_dropped: bool = False
+    request: Request, *, people, values: dict, errors: dict, key_dropped: bool = False
 ) -> Response:
     """A refused node form: the dialog back at 422, with the message under its field.
 
@@ -2194,7 +2417,7 @@ def _refuse_node(
     return TEMPLATES.TemplateResponse(
         request,
         "panel/add_node_dialog.html",
-        _node_form(values=values, errors=errors, key_dropped=key_dropped),
+        _node_form(values=values, errors=errors, key_dropped=key_dropped, people=people),
         status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
     )
 
@@ -2211,6 +2434,8 @@ def _refused_field(error) -> str:
     about a port being out of range: what the operator needs to know is that the value
     is not one a node can listen on, and the range is the schema's business.
     """
+    if error["loc"][0] == "country":
+        return "Enter a two-letter ISO country code."
     kind = error["type"]
     if kind in {"missing", "string_too_short"}:
         return "required — a node cannot be registered without it"
@@ -2401,6 +2626,26 @@ async def apply_node(
     )
 
 
+@router.post("/transports/new", response_class=HTMLResponse)
+async def place_transport(
+    request: Request, session: AsyncSession = Depends(session_dependency)
+):
+    """Adapt the placement controls to the same prefixed form as the node editor."""
+    form = await request.form()
+    typed = {key: str(value).strip() for key, value in form.multi_items()}
+    node_id = typed.pop("node_id", "")
+    name = typed.get("transport_name", "")
+    # Only this form has a single, always-visible port. Never let a hidden
+    # protocol group override it or broaden the node editor's accepted names.
+    port = typed.pop("port", "")
+    typed[f"{name}-{transports.PORT_FIELD}"] = port
+    if node_id not in await listener_effects.placements(session):
+        return await _placement_dialog(
+            request, session, node_id, values=typed, errors={"node_id": "Choose a node."}
+        )
+    return await _submit_transport(request, session, node_id, typed)
+
+
 @router.post("/nodes/{node_id}/transports", response_class=HTMLResponse)
 async def enable_transport(
     node_id: str,
@@ -2429,6 +2674,12 @@ async def enable_transport(
     """
     form = await request.form()
     typed = {key: str(value).strip() for key, value in form.multi_items()}
+    return await _submit_transport(request, session, node_id, typed)
+
+
+async def _submit_transport(
+    request: Request, session: AsyncSession, node_id: str, typed: dict[str, str],
+) -> Response:
     transport_name = typed.get("transport_name", "")
 
     if not transport_name:
@@ -2829,7 +3080,7 @@ async def create_user(
             # answer is "there is no room at all", which renders the dialog with no form
             # rather than with a message under the nickname.
             await _add_user_form(
-                session, nickname=typed, error=wording.for_the_page(exc.message)
+                request, session, nickname=typed, error=wording.for_the_page(exc.message)
             ),
             # 422 rather than 200, and htmx is configured in static/app.js to swap
             # this one status: an invalid form is not a success, and saying so is
@@ -2950,13 +3201,14 @@ async def user_subscription(
     a copy button for exactly this reason.
     """
     user = await users.get_user(session, user_id)
-    selected = await links.get_link(session, user_id, link_id) if link_id else None
+    if link_id:
+        return await _link_result(request, session, user_id, link_id)
     return TEMPLATES.TemplateResponse(
         request,
         "panel/subscription_dialog.html",
         {
             "user": user,
-            "link_label": selected.label if selected else None,
+            "link_label": None,
             "handed": await console.links_for(
                 session, request.app.state.settings.public_base_url, user, link_id
             ),
@@ -2976,12 +3228,13 @@ async def user_subscription(
 
 async def _user_links_dialog(
     request, session, user_id, *, toast=None, warning=None, error=None,
-    error_field=None, values=None, changed=False,
+    error_field=None, values=None, changed=False, created=False,
 ):
     user = await users.get_user(session, user_id)
     issued = await links.list_links(session, user_id)
     context = {
-        "user": user, "issued": issued,
+        **await access_dialogs.profile(session, user),
+        "issued": issued, "created": created,
         "active_count": sum(link.is_active for link in issued),
         "csrf_token": _limit_form_token(request),
         "default_limit": await links.default_limit(session),
@@ -2993,7 +3246,7 @@ async def _user_links_dialog(
         return _mutation(
             request, dialog="panel/user_links_dialog.html", context=context,
             toast=toast, banner=warning,
-            events="users-changed, keys-changed, nodes-changed" if changed else None,
+            events=("users-created" if created else _ACCESS_EVENTS) if changed else None,
             status_code=422 if error else 200,
         )
     return TEMPLATES.TemplateResponse(request, "panel/user_links_dialog.html", context)
@@ -3012,7 +3265,7 @@ async def add_user_link(
     session: AsyncSession = Depends(session_dependency),
 ):
     try:
-        link, reached = await links.create_link(session, user_id, label=label)
+        link, reached = await links.create_link(session, user_id, label=label, unique_label=True)
     except DomainError as exc:
         await session.rollback()
         return await _user_links_dialog(
@@ -3041,6 +3294,189 @@ def _verify_limit_form(request: Request, csrf_token: str = Form("")) -> None:
     expected = request.session.get("limit_form_token")
     if not expected or not csrf_token.isascii() or not secrets.compare_digest(expected, csrf_token):
         raise HTTPException(status_code=403, detail="Reopen the link limit form and try again.")
+
+
+_ACCESS_EVENTS = "users-changed, keys-changed, nodes-changed"
+
+
+def _submitted_scope(form) -> access.UserScope:
+    return access.UserScope(
+        all_public="allPublic" in form,
+        public_ids=form.getlist("public_ids"), private_ids=form.getlist("private_ids"),
+    )
+
+
+@router.post("/users/new", response_class=HTMLResponse, dependencies=[Depends(_verify_limit_form)])
+async def save_scoped_user(
+    request: Request, session: AsyncSession = Depends(session_dependency),
+):
+    form = await request.form()
+    submitted = str(form.get("name", ""))
+    name = submitted.strip()
+    scope = _submitted_scope(form)
+    checking_name = True
+    try:
+        await access_dialogs.check_name(session, name)
+        checking_name = False
+        outcome = await onboarding.add_users(session, nicknames=[name], scope=scope)
+    except DomainError as exc:
+        await session.rollback()
+        context = await _add_user_form(
+            request, session, nickname=submitted, scope=scope,
+            error=wording.for_the_page(exc.message),
+        )
+        context["name_error"] = checking_name
+        return TEMPLATES.TemplateResponse(
+            request, "panel/add_user_dialog.html", context, status_code=422
+        )
+    warning = await access_dialogs.pending_warning(session, list(outcome.nodes_failed))
+    return await _user_links_dialog(
+        request, session, outcome.users[0].id, changed=True, created=True,
+        toast=None if warning else f"User saved · {name}", warning=warning,
+    )
+
+
+@router.get("/users/{user_id}/access", response_class=HTMLResponse)
+async def user_access_dialog(
+    request: Request, user_id: str, session: AsyncSession = Depends(session_dependency),
+):
+    user = await users.get_user(session, user_id)
+    return TEMPLATES.TemplateResponse(request, "panel/add_user_dialog.html", {
+        **await access_dialogs.profile(session, user), "csrf_token": _limit_form_token(request),
+    })
+
+
+@router.post("/users/{user_id}/access", response_class=HTMLResponse,
+             dependencies=[Depends(_verify_limit_form)])
+async def save_user_access(
+    request: Request, user_id: str, session: AsyncSession = Depends(session_dependency),
+):
+    scope = _submitted_scope(await request.form())
+    try:
+        results = await access.update_user_scope(session, user_id, scope)
+    except DomainError as exc:
+        user = await users.get_user(session, user_id)
+        return TEMPLATES.TemplateResponse(request, "panel/add_user_dialog.html", {
+            **await access_dialogs.profile(session, user), "csrf_token": _limit_form_token(request),
+            "scope": scope, "error": wording.for_the_page(exc.message),
+        }, status_code=422)
+    failed = [n for n, err in results.items() if err]
+    warning = await access_dialogs.pending_warning(session, failed)
+    return await _user_links_dialog(
+        request, session, user_id, changed=True,
+        toast=None if warning else "Node access updated", warning=warning,
+    )
+
+
+async def _link_form(request, session, user_id, link_id=None, *, error=None, form=None):
+    user = await users.get_user(session, user_id)
+    selected = await links.get_link(session, user_id, link_id) if link_id else None
+    if not user.is_active or (selected and not selected.is_active):
+        return await _user_links_dialog(
+            request, session, user_id, error="This user or link is no longer active."
+        )
+    context = await access_dialogs.profile(session, user, selected)
+    if form is not None:
+        context.update(inherit=form.get("scope") == "public", picked=form.getlist("node"))
+    at_limit = False
+    if not selected:
+        limit = user.effective_link_limit
+        if limit is None:
+            error = error or "the default link limit is unavailable"
+        else:
+            issued = await links.list_links(session, user_id)
+            at_limit = sum(link.is_active for link in issued) >= limit
+    return TEMPLATES.TemplateResponse(request, "panel/link_scope_dialog.html", {
+        **context, "csrf_token": _limit_form_token(request),
+        "at_limit": at_limit,
+        "error": wording.for_the_page(error) if error else None,
+    }, status_code=422 if error else 200)
+
+
+@router.get("/users/{user_id}/links/new", response_class=HTMLResponse)
+async def new_link_dialog(
+    request: Request, user_id: str, session: AsyncSession = Depends(session_dependency),
+):
+    return await _link_form(request, session, user_id)
+
+
+@router.get("/users/{user_id}/links/{link_id}/access", response_class=HTMLResponse)
+async def edit_link_dialog(
+    request: Request, user_id: str, link_id: str,
+    session: AsyncSession = Depends(session_dependency),
+):
+    return await _link_form(request, session, user_id, link_id)
+
+
+@router.post("/users/{user_id}/links/new", response_class=HTMLResponse,
+             dependencies=[Depends(_verify_limit_form)])
+async def create_scoped_link(
+    request: Request, user_id: str, session: AsyncSession = Depends(session_dependency),
+):
+    return await _save_link_scope(request, session, user_id)
+
+
+@router.post("/users/{user_id}/links/{link_id}/access", response_class=HTMLResponse,
+             dependencies=[Depends(_verify_limit_form)])
+async def save_link_access(
+    request: Request, user_id: str, link_id: str,
+    session: AsyncSession = Depends(session_dependency),
+):
+    return await _save_link_scope(request, session, user_id, link_id)
+
+
+async def _save_link_scope(request, session, user_id, link_id=None):
+    form = await request.form()
+    try:
+        if form.getlist("scope") == ["pick"]:
+            node_ids = form.getlist("node")
+        elif form.getlist("scope") == ["public"] and "node" not in form:
+            node_ids = None
+        else:
+            raise DomainError("Choose how this link gets node access.")
+        if link_id:
+            results = await access.update_link_scope(session, user_id, link_id, node_ids=node_ids)
+            failed = [n for n, err in results.items() if err]
+            message = "Link access updated"
+        else:
+            link, reached = await links.create_link(
+                session, user_id, label=None, node_ids=node_ids
+            )
+            link_id = link.id
+            failed = list(reached.nodes_failed)
+            message = "Link created"
+    except DomainError as exc:
+        await session.rollback()
+        return await _link_form(request, session, user_id, link_id, error=exc.message, form=form)
+    return await _link_result(
+        request, session, user_id, link_id, toast=message,
+        warning=await access_dialogs.pending_warning(session, failed),
+    )
+
+
+async def _link_result(request, session, user_id, link_id, *, toast=None, warning=None):
+    selected = await links.get_link(session, user_id, link_id)
+    if not selected.is_active:
+        return await _user_links_dialog(
+            request, session, user_id, error="This link is no longer active."
+        )
+    context = {
+        **await access_dialogs.profile(session, selected.user, selected),
+        "handed": await console.links_for(
+            session, request.app.state.settings.public_base_url, selected.user, link_id
+        ),
+        "not_pushed": console.not_pushed(
+            await console.nodes_missing_what_they_would_be_given(session)
+        ),
+        "in_dialog": True, "warning": warning,
+    }
+    template = "panel/link_result_dialog.html"
+    if toast:
+        return _mutation(
+            request, dialog=template, context=context, events=_ACCESS_EVENTS,
+            toast=None if warning else toast, banner=warning,
+        )
+    return TEMPLATES.TemplateResponse(request, template, context)
 
 
 @router.post("/users/{user_id}/link-limit", response_class=HTMLResponse,
@@ -3143,33 +3579,7 @@ async def revoke_user(
 
 @router.get("/audit", response_class=HTMLResponse)
 async def audit_screen(request: Request, session: AsyncSession = Depends(session_dependency)):
-    """Audit log — what the operator changed, in plain words.
-
-    Three columns, and the design's fourth one — ``source`` — does not exist:
-    ``docs/decisions.md`` (2026-09-11) drops it outright rather than leaving it blank,
-    because an address of a person against a time is the record the charter says is
-    absent here. TIME is when the change committed, ACTOR is the configured operator
-    RENDERED rather than stored (there is one, so the column cannot vary), and EVENT is
-    a sentence composed in ``panel/wording.py`` from a machine key and two labels.
-
-    Every cell passes the test this console applies to every cell (``docs/decisions.md``,
-    2026-09-09): *does it move when a user connects?* None of them does, and that is a
-    property of the table rather than of this route — the delivery endpoint writes no row
-    at all, which has a scenario of its own in both suites.
-
-    It reads the trail through ``console.trail_entries`` rather than through
-    ``services/audit``, and the reason is mechanical as well as tidy:
-    ``test_no_route_writes_the_trail`` refuses the audit service and the model anywhere
-    under ``api/`` or ``panel/``, so a route that reached for the table directly would go
-    red whether it read it or wrote it. The rule is stronger than the thing it is aimed
-    at, deliberately.
-
-    THE FIRST CONSOLE SCREEN SINCE M9.5 WITH A SESSION AGAIN. Transports and Settings
-    have none; this one is a fact about the fleet, so it queries. No self-swapping
-    fragment and no ``-changed`` trigger: nothing an operator can do from this screen
-    changes what is on it, and every mutation that WOULD is on another screen, which
-    they will navigate back from — a refresh URL here would exist only to be listed.
-    """
+    """Show operator changes with their UTC timestamps, newest first."""
     entries = await console.trail_entries(session)
     return _screen(
         request,
@@ -3340,19 +3750,19 @@ async def routing_apply(request: Request, session: AsyncSession = Depends(sessio
         return _mutation(
             request,
             notice="every entry with direct sites on already holds what the lists say",
-            events="routing-changed nodes-changed",
+            events="routing-changed, nodes-changed",
         )
     failed = [a for a in applied if a.failure]
     if failed:
         return _mutation(
             request,
             banner="; ".join(f"{a.node} was not updated: {a.failure}" for a in failed),
-            events="routing-changed nodes-changed",
+            events="routing-changed, nodes-changed",
         )
     return _mutation(
         request,
         toast="applied " + ", ".join(a.node for a in applied),
-        events="routing-changed nodes-changed",
+        events="routing-changed, nodes-changed",
     )
 
 
@@ -3524,6 +3934,39 @@ async def routing_add_entry(
     )
 
 
+@router.get("/routing/entries/{entry_id}/edit", response_class=HTMLResponse)
+async def routing_edit_dialog(
+    entry_id: str, request: Request, session: AsyncSession = Depends(session_dependency)
+):
+    entry = await routing.owner_entry(session, entry_id)
+    return TEMPLATES.TemplateResponse(
+        request, "panel/routing_entry_dialog.html",
+        {"entry": entry, "values": {"which": entry.list, "value": entry.value}},
+    )
+
+
+@router.post("/routing/entries/{entry_id}/edit", response_class=HTMLResponse)
+async def routing_edit_entry(
+    entry_id: str, request: Request, which: str = Form(""),
+    session: AsyncSession = Depends(session_dependency),
+):
+    entry = await routing.owner_entry(session, entry_id)
+    try:
+        await routing.move_owner_entry(session, entry_id, OwnerList(which))
+    except (ValueError, Conflict) as exc:
+        message = exc.message if isinstance(exc, Conflict) else "choose one of the two lists."
+        return TEMPLATES.TemplateResponse(
+            request, "panel/routing_entry_dialog.html",
+            {"entry": entry, "values": {"which": which, "value": entry.value},
+             "error": wording.for_the_page(message)},
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+        )
+    return _mutation(
+        request, toast=f"{entry.value} on {routing.LIST_NAMES[entry.list]} — apply entries",
+        events="routing-changed",
+    )
+
+
 @router.post("/routing/entries/{entry_id}/remove", response_class=HTMLResponse)
 async def routing_remove_entry(
     entry_id: str, request: Request, session: AsyncSession = Depends(session_dependency)
@@ -3560,6 +4003,7 @@ async def _owner_dialog_context(session, node, *, error: str | None) -> dict:
     people = await console.owner_choices(session)
     return {
         "apply_hosts": await console.owner_apply_hosts(session, node.id),
+        "additional": await console.additional_recipients(session, node),
         "node": node,
         "users": [user for user in people if user.revoked_at is None],
         "revoked_owner": next(
@@ -3611,7 +4055,7 @@ async def set_node_owner(
     hosts = await console.owner_apply_hosts(session, node_id)
     return _mutation(
         request,
-        toast=f"{node.name} is now {'private' if node.owner_user_id else 'for everyone'}"
+        toast=f"{node.name} is now {'private' if node.owner_user_id else 'public'}"
         + (f" — apply {' and '.join(hosts)} to update credentials" if hosts else ""),
         keeping=node.name,
         events="nodes-changed",
