@@ -14,6 +14,8 @@ The owner permits closure and merge after lab acceptance and the usual project c
 
 ## Lab checks for the [four scenarios](../c4/routing-rules.c4)
 
+For RR-8, the [operator lookup](../../control/app/templates/panel/routing_lookup.html#L7-L10) previews how the entry’s lists classify a destination. On listeners with device bypass enabled, V2Box “With rules” refuses non-public and reserved IP addresses even when the preview says “direct”. The [lookup regression](../../tests/control/test_listed_sites_leave_from_the_entry.py#L709-L718) checks that the notice appears alongside an always-direct result.
+
 | Approved conditions | Implementation | Test evidence |
 | --- | --- | --- |
 | RR-1, RR-4 · Show “With rules” and the address warning only when an eligible listener on this link and host has bypass enabled | [Choice filtering](../../control/app/services/subscriptions.py#L324), [subscription page](../../control/app/api/delivery.py#L132), [mirror page](../../control/app/services/delivery.py#L369) | [No eligible listeners, all off and mixed settings](../../tests/control/test_browser_subscription.py#L43-L76), [restricted links and mirror choices before and after applying changes](../../tests/control/test_an_apply_hands_a_node_the_subscriptions_it_serves.py#L637-L756) |
