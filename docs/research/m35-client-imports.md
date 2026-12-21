@@ -2,7 +2,7 @@
 
 The [approved decision](../../spec/decisions/0008-device-routing-by-explicit-import.md) selects V2Box for explicit plain and with-rules imports of Reality and XHTTP. See the [operator instructions](../deploy/runbook.md#optional-v2box-device-routing). Q-11 (app behavior) and Q-12 (file limits) remain open for field trials. No current-use inventory or physical-device results are available.
 
-The charter lists example clients. The plan records an October V2Box manual-rule success and earlier AmneziaWG use. The runbook identifies v2RAGE on the owner's iPhone and distinguishes Xray clients from sing-box clients for XHTTP. These observations establish candidates, not current usage or automatic import. [Charter](../product/charter.md) · [Plan](../../spec/milestones/M35.md) · [Runbook](../deploy/runbook.md#which-apps-can-use-an-xhttp-route)
+The charter lists example clients. The plan records an October V2Box manual-rule success and earlier AmneziaWG use. The runbook identifies v2RAGE on the owner's iPhone and distinguishes Xray clients from sing-box clients for XHTTP. These observations establish candidates, not current usage or automatic import. [Charter](../product/charter.md) · [Plan](../../spec/milestones/done/M35.md) · [Runbook](../deploy/runbook.md#which-apps-can-use-an-xhttp-route)
 
 | Candidate | Source evidence as of 2026-12-20 | Question for the device trial |
 |---|---|---|

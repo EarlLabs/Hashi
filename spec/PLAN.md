@@ -225,7 +225,6 @@ One file per milestone since 2026-12-13: open ones in `milestones/`, closed and 
 - → M48 — The panel opens from anywhere, but only on the owner's own devices (mTLS) · [M48](milestones/M48.md)
 - → M47 — The entry leaves the country over TCP, not AmneziaWG · [M47](milestones/M47.md)
 - → M45 — XHTTP becomes the Russian entry's one way in, on 443 · [M45](milestones/M45.md)
-- → M35 — Russian destinations bypass the tunnel on the user's device, by rules the subscription delivers · [M35](milestones/M35.md)
 
 ## Done
 
@@ -254,6 +253,7 @@ One file per milestone since 2026-12-13: open ones in `milestones/`, closed and 
 - ✅ M29 — One word for the person who uses this, and the product already picked a different one than the code did · [M29](milestones/done/M29.md)
 - ✅ M28 — The control plane must be restorable on a machine it has never run on · [M28](milestones/done/M28.md)
 - ✅ M49 — The panel, redesigned: the fleet as a map, everyday tasks in a few clicks · verified 2026-12-20 · [M49](milestones/done/M49.md)
+- ✅ M35 — Optional device routing through the subscription · lab verified 2026-12-21 · [M35](milestones/done/M35.md)
 - ✅ M46 — The link limit is set in the panel, for everyone or for one user, and applies at once · verified 2026-12-20 · [M46](milestones/done/M46.md)
 - ✅ M44 — A node for one user, reachable directly and through the entry · verified 2026-12-20 · [M44](milestones/done/M44.md)
 - ✅ M43 — The owner hears about a dead node from Telegram, not from a user · verified 2026-12-20 · [M43](milestones/done/M43.md)
