@@ -472,6 +472,10 @@ class NodeTransport(Base, TimestampMixin):
         ForeignKey("node_transports.id", ondelete="CASCADE"), nullable=True
     )
 
+    device_bypass: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default="false"
+    )
+
     # An operator can enable a transport without exposing it to users yet.
     # Disabled means "configured on the node but not in anyone's subscription".
     enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)

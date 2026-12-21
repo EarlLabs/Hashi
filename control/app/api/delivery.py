@@ -1,8 +1,8 @@
 """The delivery endpoint — the only route a user ever touches.
 
 WHAT: ``GET /sub/{token}`` returns that user's subscription — the base64 document by
-      default, or their configuration files as one archive with
-      ``?format=client-config-file`` (item 27).
+      default, explicit archive or V2Box JSON by format, and the choice page
+      for browser document navigation.
 WHY:  backlog item 8, charter criterion 5. This is the single artefact a user
       holds, and the reason a node or protocol can be swapped without them acting:
       their client re-fetches this URL and gets the new fleet.
@@ -22,18 +22,16 @@ HOW:  unauthenticated by design — the token IS the credential — which makes 
 """
 
 import re
-from pathlib import Path as FilePath
 
 from fastapi import APIRouter, Depends, Path, Query, Request, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from control.app.dependencies import session_dependency
 from control.app.services import subscriptions
+from edge.device_routing import Variant
 from edge.registry import SubscriptionFormat
 
-SUBSCRIPTION_PAGE = (
-    FilePath(__file__).resolve().parents[1] / "templates/pages/subscription.html"
-).read_bytes()
+PAGE_POLICY = "default-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 
 router = APIRouter()
 
@@ -61,9 +59,11 @@ DELIVERY_HEADERS = {
 ARCHIVE_FILENAME = "hashi-configs.zip"
 
 
-# Recognise simple media ranges with an optional HTTP quality weight.
+# A signed exchange version can accompany HTML on Chromium navigations.
+# Keep rejecting other unrecognised parameters and ambiguous weights.
 _ACCEPT_RANGE = re.compile(
-    r"([a-z0-9!#$%&'^_`|~.+-]+/(?:[a-z0-9!#$%&'^_`|~.+-]+|\*)|\*/\*)"
+    r"(application/signed-exchange;v=b3|"
+    r"[a-z0-9!#$%&'^_`|~.+-]+/(?:[a-z0-9!#$%&'^_`|~.+-]+|\*)|\*/\*)"
     r"(?:[ \t]*;[ \t]*q[ \t]*=[ \t]*(0(?:\.[0-9]{0,3})?|1(?:\.0{0,3})?))?",
     re.ASCII | re.IGNORECASE,
 )
@@ -76,7 +76,7 @@ def _prefers_html(accept: str) -> bool:
         match = _ACCEPT_RANGE.fullmatch(item.strip())
         if match is None:
             return False
-        media_type = match[1].lower()
+        media_type = match[1].lower().partition(";")[0]
         if media_type in weights:
             return False
         weights[media_type] = float(match[2] or "1")
@@ -90,7 +90,7 @@ async def deliver_subscription(
     # Bounded so an absurd path cannot become an expensive digest computation, and
     # so the route does not accept something that could never be a real token.
     token: str = Path(min_length=16, max_length=512),
-    subscription_format: SubscriptionFormat = Query(
+    subscription_format: SubscriptionFormat | Variant = Query(
         default=SubscriptionFormat.V1_URI_LIST,
         alias="format",
     ),
@@ -107,6 +107,21 @@ async def deliver_subscription(
         # to avoid.
         return Response(status_code=status.HTTP_404_NOT_FOUND)
 
+    if isinstance(subscription_format, Variant):
+        entries = await subscriptions.device_entries(session, subscription)
+        routes = None
+        if (
+            subscription_format is Variant.RULES
+            and len(request.query_params.getlist("format")) == 1
+            and any(entry.bypass for entry in entries)
+        ):
+            routes = await subscriptions.current_routes(session)
+        return Response(
+            content=subscriptions.device_document(entries, routes),
+            media_type="application/json",
+            headers=DELIVERY_HEADERS,
+        )
+
     if (
         "format" not in request.query_params
         and request.headers.getlist("sec-fetch-mode") == ["navigate"]
@@ -114,12 +129,14 @@ async def deliver_subscription(
         and _prefers_html(",".join(request.headers.getlist("accept")))
     ):
         return Response(
-            content=SUBSCRIPTION_PAGE,
+            content=subscriptions.subscription_page(
+                request.app.state.settings.public_base_url, token,
+                compatible=bool(await subscriptions.device_entries(session, subscription)),
+            ),
             media_type="text/html",
             headers={
                 **DELIVERY_HEADERS,
-                "Content-Security-Policy": "default-src 'none'; base-uri 'none'; "
-                "form-action 'none'; frame-ancestors 'none'",
+                "Content-Security-Policy": PAGE_POLICY,
             },
         )
 

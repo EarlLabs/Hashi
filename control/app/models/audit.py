@@ -110,6 +110,8 @@ class AuditAction(enum.StrEnum):
     # name, a source name or the name of one of the owner's two lists — never a
     # destination, which is free text up to 253 characters and is shown on the Routing
     # screen instead.
+    DEVICE_BYPASS_ON = "device-bypass-on"
+    DEVICE_BYPASS_OFF = "device-bypass-off"
     DIRECT_ROUTING_SET = "direct-routing-set"
     ROUTING_SOURCE_ADDED = "routing-source-added"
     ROUTING_SOURCE_SWITCHED = "routing-source-switched"

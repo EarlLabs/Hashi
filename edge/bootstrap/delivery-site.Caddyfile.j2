@@ -152,18 +152,51 @@
 		not query format=*
 	}
 	handle @{{ default_shape.matcher }} {
-{% if default_shape.headers %}
-		# The response headers, and the `file` matcher is what keeps them off a 404 — see
-		# the comment above the first shape.
-		@{{ default_shape.present }} file /{re.{{ default_shape.matcher }}.1}{{ default_shape.extension }}
-		header @{{ default_shape.present }} {
-{% for name, value in default_shape.headers %}
-			{{ name }} `{{ value }}`
-{% endfor %}
+		# Only a document navigation may select the local page. Check for the
+		# page itself so an older snapshot still answers with the plain file.
+		@navigation {
+			# Append a default weight after validation so the first q always
+			# wins. Each offer is [media type, weight]. Reject repeated types
+			# even when their weights agree, but allow different types to tie.
+			expression `{http.request.header.Sec-Fetch-Mode} == 'navigate' &&
+				{http.request.header.Sec-Fetch-Dest} == 'document' &&
+				[{http.request.header.Accept}.lowerAscii().split(',')].all(items,
+					items.all(item, item.matches(r'{{ accept_range }}')) &&
+					[items.map(item, (item.replace(';v=b3', '') + ';q=1').split(';'))
+						.map(parts, [parts[0].trim(), parts[1].split('=')[1].trim()])
+					].all(offers,
+						offers.exists(html, html[0] == 'text/html' && double(html[1]) > 0.0 &&
+							offers.all(offer, double(offer[1]) <= double(html[1]))) &&
+						offers.all(offer, offers.exists_one(other, other[0] == offer[0]))
+					)
+				)`
+			file /{re.{{ default_shape.matcher }}.1}{{ page.extension }}
 		}
+		handle @navigation {
+{% if page.headers %}
+			header {
+{% for name, value in page.headers %}
+				{{ name }} `{{ value }}`
+{% endfor %}
+			}
 {% endif %}
-		rewrite * /{re.{{ default_shape.matcher }}.1}{{ default_shape.extension }}
-		file_server
+			rewrite * /{re.{{ default_shape.matcher }}.1}{{ page.extension }}
+			file_server
+		}
+		handle {
+{% if default_shape.headers %}
+			# The response headers, and the `file` matcher is what keeps them off a 404 — see
+			# the comment above the first shape.
+			@{{ default_shape.present }} file /{re.{{ default_shape.matcher }}.1}{{ default_shape.extension }}
+			header @{{ default_shape.present }} {
+{% for name, value in default_shape.headers %}
+				{{ name }} `{{ value }}`
+{% endfor %}
+			}
+{% endif %}
+			rewrite * /{re.{{ default_shape.matcher }}.1}{{ default_shape.extension }}
+			file_server
+		}
 	}
 
 	# Everything else, including a shape this host does not have and the directory

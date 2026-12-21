@@ -47,7 +47,13 @@ after ``remove_delivery``, nothing at all.
 import re
 from collections.abc import Mapping
 
-from edge.bootstrap.delivery import ARTIFACT_EXTENSION, ARTIFACT_NAME, DELIVERY_DIR
+from edge.bootstrap.delivery import (
+    ARTIFACT_EXTENSION,
+    ARTIFACT_NAME,
+    DELIVERY_DIR,
+    ArtifactShape,
+    Page,
+)
 from edge.bootstrap.node_stack import NODE_ROOT, digest_of
 from edge.bootstrap.ssh import NodeConnection
 from edge.registry import Layer4, SubscriptionFormat
@@ -141,6 +147,15 @@ DEFAULT_SHAPE = SubscriptionFormat.V1_URI_LIST
 _NAME = ARTIFACT_NAME.pattern.removeprefix("^").removesuffix("$")
 _PATH_PATTERN = f"^{SUBSCRIPTION_PATH}({_NAME})$"
 
+# Validate one lowercased Accept range before extracting its weight in CEL.
+# Hex escapes keep the apostrophe and backtick inside the two quoting layers.
+_MEDIA_TOKEN = r"[a-z0-9!#$%&\x27^_\x60|~.+-]+"
+_ACCEPT_RANGE = (
+    r"^[ \t]*(application/signed-exchange;v=b3|"
+    rf"{_MEDIA_TOKEN}/({_MEDIA_TOKEN}|\*)|\*/\*)"
+    r"([ \t]*;[ \t]*q[ \t]*=[ \t]*(0([.][0-9]?[0-9]?[0-9]?)?|1([.]0?0?0?)?))?[ \t]*$"
+)
+
 # What may be written into the rendered configuration. Everything below goes into a
 # Caddyfile as a bare or quoted token, so a value carrying a line break or the quote
 # character it is wrapped in could close the block it sits in and open another — the
@@ -178,7 +193,7 @@ class UnservableSite(Exception):
 _NO_SHAPE_NAMED = "no_shape_named"
 
 
-def _matcher_for(shape: SubscriptionFormat) -> str:
+def _matcher_for(shape: ArtifactShape) -> str:
     """A Caddy matcher name for one shape, and the name of its path capture with it.
 
     Derived from the format's own value so the file reads as the vocabulary it
@@ -189,7 +204,7 @@ def _matcher_for(shape: SubscriptionFormat) -> str:
 
 
 def _shape(
-    shape: SubscriptionFormat, headers: Mapping[str, str], *, matcher: str | None = None
+    shape: ArtifactShape, headers: Mapping[str, str], *, matcher: str | None = None
 ) -> dict:
     name = matcher or _matcher_for(shape)
     return {
@@ -244,7 +259,7 @@ def render_delivery_site(
     *,
     site_address: str,
     headers: Mapping[str, str],
-    shape_headers: Mapping[SubscriptionFormat, Mapping[str, str]] | None = None,
+    shape_headers: Mapping[ArtifactShape, Mapping[str, str]] | None = None,
     certificate: str | None = None,
 ) -> str:
     """The site configuration a delivery host serves its placed directory through.
@@ -349,7 +364,10 @@ def render_delivery_site(
         shapes=[
             _shape(shape, {**headers, **per_shape.get(shape, {})})
             for shape in sorted(ARTIFACT_EXTENSION, key=lambda one: one.value)
+            if shape is not Page.HTML
         ],
+        page=_shape(Page.HTML, {**headers, **per_shape.get(Page.HTML, {})}),
+        accept_range=_ACCEPT_RANGE,
         default_shape=_shape(
             DEFAULT_SHAPE,
             {**headers, **per_shape.get(DEFAULT_SHAPE, {})},

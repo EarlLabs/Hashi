@@ -15,6 +15,7 @@ HOW:  the server config comes from ``server.j2``; the client entry is a URI this
 from collections.abc import Mapping, Sequence
 from urllib.parse import quote, urlencode
 
+from edge.device_routing import reality_profile
 from edge.direct import DirectRoutes, direct_resolver_problem
 from edge.egress import (
     NOT_THE_INTERNET,
@@ -132,6 +133,25 @@ def render_server(
     )
 
 
+def _client_fields(params: Mapping[str, object]) -> dict[str, str]:
+    return {
+        "encryption": "none",
+        "flow": "xtls-rprx-vision",
+        "security": "reality",
+        "type": "tcp",
+        "sni": params["server_names"][0],
+        "fp": params["fingerprint"],
+        "pbk": params["public_key"],
+        "sid": params["short_id"],
+    }
+
+
+def render_xray(
+    node: NodeView, params: Mapping[str, object], credential: Credential,
+) -> dict:
+    return reality_profile(node, params["port"], credential, _client_fields(params))
+
+
 def render_client(
     node: NodeView,
     params: Mapping[str, object],
@@ -144,16 +164,7 @@ def render_client(
     every scheme in it shares.
     """
     query = urlencode(
-        {
-            "encryption": "none",
-            "flow": "xtls-rprx-vision",
-            "security": "reality",
-            "type": "tcp",
-            "sni": params["server_names"][0],
-            "fp": params["fingerprint"],
-            "pbk": params["public_key"],
-            "sid": params["short_id"],
-        },
+        _client_fields(params),
         # Ordered by construction (dicts keep insertion order) so the same inputs
         # always produce the same bytes — a URI whose query order drifts would
         # make every golden file and every drift comparison useless.
@@ -215,7 +226,7 @@ def _direct_for_xray(
 
 # Re-exported so a reader of this module can see which transport it belongs to
 # without opening meta.py. Not used by the registry, which imports meta directly.
-__all__ = ["META", "render_client", "render_server"]
+__all__ = ["META", "render_client", "render_server", "render_xray"]
 
 
 def tcp_hop_settings(params: Params, machine_id: str) -> tuple[dict, dict]:

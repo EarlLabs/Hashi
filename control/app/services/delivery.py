@@ -7,7 +7,7 @@ WHY:  M27. `/sub/{token}` is served by the host the control plane lives on, so t
       border the control plane is on. Rendering a subscription needs the database, so
       what moves to a node is the rendered result, pushed on apply over the channel
       that already exists — control plane to node, never the reverse.
-HOW:  the two shapes ``services/subscriptions`` already produces, rendered over the
+HOW:  subscription documents and browser choices rendered over the
       rows one apply is pushing to one node, and nothing else.
 
 THE NAME IS A ONE-WAY DIGEST OF THE TOKEN, AND THAT IS THIS MODULE'S ONE DECISION.
@@ -81,6 +81,7 @@ from control.app.models import (
 from control.app.services import access, subscriptions
 from control.app.settings import Settings
 from edge.bootstrap import NodeConnection, delivery, delivery_site, node_stack
+from edge.device_routing import Variant
 from edge.registry import SubscriptionFormat
 
 # Domain separation, in the shape ``crypto.py``'s derivation labels use and for the
@@ -264,7 +265,7 @@ async def is_delivery_host(
 async def artifacts_for_node(
     session: AsyncSession, node: Node, enabled: list[NodeTransport]
 ) -> list[delivery.Artifact]:
-    """Both shapes of every subscription this node's own users would fetch from it.
+    """The subscription artifacts this node’s own users would fetch from it.
 
     ``enabled`` is the rows this apply is pushing, handed in rather than queried
     again: the material has to describe the configuration the host is being given in
@@ -345,6 +346,10 @@ async def artifacts_for_node(
     )
     live = await session.scalars(select(Subscription).where(Subscription.id.in_(held)))
     artifacts: list[delivery.Artifact] = []
+    address = delivery_site_address(node)
+    routes = None
+    if address and any(row.device_bypass for row in user_facing):
+        routes = await subscriptions.current_routes(session)
     for subscription in live.unique():
         document = await subscriptions.render(
             session, subscription.user, over=user_facing, subscription_id=subscription.id
@@ -359,6 +364,18 @@ async def artifacts_for_node(
             delivery.Artifact(name=name, shape=SubscriptionFormat.CLIENT_CONFIG_FILE,
                               content=archive),
         ])
+        if address:
+            entries = await subscriptions.device_entries(session, subscription, over=user_facing)
+            page = subscriptions.subscription_page(
+                f"https://{address}", name, compatible=bool(entries)
+            )
+            artifacts.extend([
+                delivery.Artifact(name, delivery.Page.HTML, page),
+                delivery.Artifact(name, Variant.PLAIN,
+                                  subscriptions.device_document(entries, None)),
+                delivery.Artifact(name, Variant.RULES,
+                                  subscriptions.device_document(entries, routes)),
+            ])
     return artifacts
 
 
@@ -588,6 +605,7 @@ def listener_for(node: Node, settings: Settings) -> DeliveryListener | None:
         certificate=certificate.certificate,
         headers=api_delivery.DELIVERY_HEADERS,
         shape_headers={
+            delivery.Page.HTML: {"Content-Security-Policy": api_delivery.PAGE_POLICY},
             SubscriptionFormat.CLIENT_CONFIG_FILE: {
                 "Content-Disposition": (
                     f'attachment; filename="{api_delivery.ARCHIVE_FILENAME}"'

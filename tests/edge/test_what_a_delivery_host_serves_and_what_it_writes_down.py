@@ -22,7 +22,7 @@ to ``render_compose`` and places the file.
 import pytest
 
 from edge.bootstrap import delivery_site, node_stack
-from edge.bootstrap.delivery import ARTIFACT_EXTENSION, ARTIFACT_NAME, DELIVERY_DIR
+from edge.bootstrap.delivery import ARTIFACT_EXTENSION, ARTIFACT_NAME, DELIVERY_DIR, Page
 from edge.bootstrap.node_stack import CONFIG_DIR
 from edge.registry import Layer4, SubscriptionFormat
 
@@ -112,7 +112,11 @@ def test_every_subscription_shape_is_served_under_its_own_query(
     this file.
     """
     site = a_site()
-    assert f"query format={shape.value}" in site, site
+    if shape is Page.HTML:
+        assert f"query format={shape.value}" not in site
+        assert "@navigation {" in site
+    else:
+        assert f"query format={shape.value}" in site, site
     assert ARTIFACT_EXTENSION[shape] in site, (
         f"the {shape.value} shape is matched but no block rewrites to its suffix, so "
         f"the file the push wrote is not the file a request would ask for:\n{site}"
@@ -225,9 +229,8 @@ def test_no_header_of_ours_is_set_on_a_refusal() -> None:
         f"the catch-all refusal sets a header of ours:\n{refusal}"
     )
     for name in HEADERS:
-        # Once per shape block and never outside one. Three blocks: the two formats and
-        # the request that names no format.
-        assert site.count(f"{name} `") == 3, site
+        # One block per artifact plus the plain fallback.
+        assert site.count(f"{name} `") == len(ARTIFACT_EXTENSION) + 1, site
 
 
 def test_the_headers_are_set_only_where_the_artifact_is_really_there() -> None:
@@ -246,11 +249,13 @@ def test_the_headers_are_set_only_where_the_artifact_is_really_there() -> None:
     site = a_site()
     guarded = {
         delivery_site._matcher_for(shape): extension
-        for shape, extension in ARTIFACT_EXTENSION.items()
+        for shape, extension in ARTIFACT_EXTENSION.items() if shape is not Page.HTML
     }
     guarded[delivery_site._NO_SHAPE_NAMED] = ARTIFACT_EXTENSION[
         delivery_site.DEFAULT_SHAPE
     ]
+    navigation = site.split("@navigation {", 1)[1].split("handle @navigation", 1)[0]
+    assert "file /{re.no_shape_named.1}.html" in navigation
     for matcher, extension in guarded.items():
         assert f"@present_{matcher} file /{{re.{matcher}.1}}{extension}" in site, site
         assert f"header @present_{matcher} {{" in site, site

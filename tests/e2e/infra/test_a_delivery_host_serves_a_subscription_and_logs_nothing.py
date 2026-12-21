@@ -43,7 +43,7 @@ from edge.bootstrap import delivery_site, node_stack
 from edge.bootstrap.delivery import DELIVERY_DIR
 from edge.registry import SubscriptionFormat
 
-# The two artifacts on the host: one subscription, both shapes, under a name of the
+# Synthetic artifacts for one subscription, under a name of the
 # shape ``control`` derives — 64 hex characters. Written here rather than derived,
 # because what a listener does with a name must not depend on how one was arrived at.
 NAME = "3f" + "c" * 62
@@ -93,6 +93,9 @@ class DeliveryHost:
         """Everything an apply would put on the host, at the paths it would use."""
         (self.served / f"{NAME}.txt").write_bytes(DOCUMENT)
         (self.served / f"{NAME}.zip").write_bytes(ARCHIVE)
+        (self.served / f"{NAME}.html").write_text("<h1>Choose</h1>")
+        for variant in ("plain", "rules"):
+            (self.served / f"{NAME}.{variant}.json").write_text(f'["{variant}"]')
         site = delivery_site.render_delivery_site(
             # No name and no TLS: a delivery host's name and certificate are M27.6's,
             # and a scenario cannot be given either.
@@ -223,6 +226,52 @@ def test_a_held_link_is_answered_with_that_users_document(host: DeliveryHost) ->
     answer = answered(host, f"/sub/{NAME}")
     assert "200" in answer.splitlines()[0], answer[:400]
     assert DOCUMENT.decode() in answer, answer[:400]
+
+
+@pytest.mark.parametrize("_rules", [None], ids=["RR-2 RR-3 RR-4 RR-5 RR-6"])
+def test_navigation_and_explicit_json_on_the_same_path(host: DeliveryHost, _rules) -> None:
+    """RR-2 RR-3 RR-4 RR-5 RR-6: ask the pinned sidecar with real HTTP headers."""
+    path = f"/sub/{NAME}"
+    signals = ("-H", "Sec-Fetch-Mode: navigate", "-H", "Sec-Fetch-Dest: document")
+    browser = (
+        *signals, "-H",
+        "Accept: text/html,application/xhtml+xml,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7",
+    )
+    page = answered(host, path, *browser)
+    assert "<h1>Choose</h1>" in page and "text/html" in page
+    for accept in (
+        "TEXT/HTML ; Q = 0.750 , */*;q=0.5",
+        "text/html;q=0.750, */*;q=0.5",
+        "image/webp;q=0.4, text/html;q=0.751, application/xml;q=0.75",
+        "text/plain;q=0.750, text/html;q=0.75",
+    ):
+        response = answered(host, path, *signals, "-H", f"Accept: {accept}")
+        assert "<h1>Choose</h1>" in response and "text/html" in response, accept
+    assert DOCUMENT.decode() in answered(host, path, "-H", "Accept: text/html")
+    for accept in (
+        "*/*", "text/html;q=0", "text/html;q=0.3,*/*;q=0.8",
+        "text/plain;q=0.751, text/html;q=0.75",
+        "text/html;q=0.750, text/plain",
+        "text/html;q=0.7500, */*;q=0.5",
+        "text/html, text/plain;charset=utf-8",
+        "text/html,text/html;q=0", "text/html,text/plain;q=bogus",
+        "text/html,text/plain;q=1,text/plain;q=0",
+        "text/html,application/xml,image/webp,APPLICATION/XML;q=0",
+        "text/html,*/*;q=0.8,*/*;q=0.8",
+    ):
+        response = answered(host, path, *signals, "-H", f"Accept: {accept}")
+        assert response.partition("\n\n")[2] == DOCUMENT.decode(), accept
+    assert DOCUMENT.decode() in answered(host, path + "?format=v1-uri-list", *browser)
+    for variant in ("plain", "rules"):
+        query = f"?format=v2box-{variant}"
+        response = answered(host, path + query, *browser)
+        assert f'["{variant}"]' in response and "application/json" in response
+        for name, value in HEADERS.items():
+            for content in (page, response):
+                assert f"{name}: {value}".lower() in content.lower()
+        denied = answered(host, f"/sub/{UNKNOWN}{query}", *browser)
+        assert "404" in denied.splitlines()[0] and "no-store" not in denied
+    assert NAME not in host.logs()
 
 
 def test_the_archive_shape_is_answered_under_a_name_that_identifies_nobody(
@@ -356,6 +405,9 @@ def test_the_listener_writes_nothing_into_what_it_serves(host: DeliveryHost) -> 
     survive until the next push — and if it were a log, it would survive a seizure.
     """
     assert sorted(one.name for one in host.served.iterdir()) == [
+        f"{NAME}.html",
+        f"{NAME}.plain.json",
+        f"{NAME}.rules.json",
         f"{NAME}.txt",
         f"{NAME}.zip",
     ]

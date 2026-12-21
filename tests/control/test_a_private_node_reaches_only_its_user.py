@@ -74,8 +74,9 @@ async def _entries(session, user_id: str) -> int:
     return len(await subscriptions.entries_for(session, await users.get_user(session, user_id)))
 
 
+@pytest.mark.parametrize("_rules", [None], ids=["RR-1"])
 async def test_pn_1_pn_3_a_private_node_is_in_its_users_link_and_nobody_elses(
-    client, session, reality_params, accepting_nodes
+    client, session, reality_params, accepting_nodes, _rules
 ) -> None:
     """PN-1, PN-3: The panel selection governs existing and newly issued access."""
     anna = await _user(client, "anna")
@@ -92,6 +93,12 @@ async def test_pn_1_pn_3_a_private_node_is_in_its_users_link_and_nobody_elses(
 
     assert await _entries(session, anna) == 1
     assert await _entries(session, boris) == 0
+    # RR-1: a browser cannot discover a private listener through either variant.
+    for person, count in ((anna, 1), (boris, 0)):
+        link = (await client.get(f"/api/users/{person}/subscription")).json()["url"]
+        for variant in ("v2box-plain", "v2box-rules"):
+            answer = await client.get(link, params={"format": variant})
+            assert answer.status_code == 200 and len(answer.json()) == count
 
     # A user added after it is serving is not handed it either.
     carl = await _user(client, "carl")
@@ -457,9 +464,16 @@ class LocalDelivery:
         self.unmount()
         self.mount = os.open(self.root / "delivery", os.O_RDONLY | os.O_DIRECTORY)
 
+    def mounted_shapes(self, url):
+        name = url.removeprefix("/sub/")
+        files = set(os.listdir(self.mount))
+        return {shape for shape, suffix in host_delivery.ARTIFACT_EXTENSION.items()
+                if name + suffix in files}
+
     def fetch(self, request):
         name = request.url.path.removeprefix("/sub/")
-        suffix = ".zip" if request.url.params.get("format") == "client-config-file" else ".txt"
+        shape = request.url.params.get("format", SubscriptionFormat.V1_URI_LIST)
+        suffix = host_delivery.ARTIFACT_EXTENSION[shape]
         if self.mount is None:
             return httpx.Response(404)
         try:
@@ -587,6 +601,8 @@ async def test_pn_3_old_delivery_link_after_ownership_save(
         base_url="https://entry.example.test", transport=httpx.MockTransport(host.fetch)
     ) as reader:
         archive = {"format": "client-config-file"}
+        all_shapes = set(host_delivery.ARTIFACT_EXTENSION)
+        assert host.mounted_shapes(old_url) == host.mounted_shapes(kept_url) == all_shapes
         assert (await reader.get(old_url)).status_code == 200
         assert (await reader.get(old_url, params=archive)).status_code == 200
         endpoint = f"/panel/nodes/{node_id}/owner"
@@ -606,10 +622,9 @@ async def test_pn_3_old_delivery_link_after_ownership_save(
         response = await client.post(endpoint, data={"owner": owner})
         if failure == "prune":
             assert response.status_code == 422
-            before_repair = [
-                (await reader.get(old_url, params=params)).status_code for params in ({}, archive)
-            ]
-            assert sorted(before_repair) == [200, 404]
+            # The first file unlinked can be any shape in directory order.
+            assert len(host.mounted_shapes(old_url)) == len(all_shapes) - 1
+            assert host.mounted_shapes(kept_url) == all_shapes
             session.expire_all()
             committed = await nodes.get_node(session, node_id)
             assert committed.owner_user_id is None and committed.owner_delivery_pending
@@ -619,7 +634,8 @@ async def test_pn_3_old_delivery_link_after_ownership_save(
             assert "save everyone again" in table.text and f'hx-get="{endpoint}"' in table.text
             monkeypatch.setattr(host, "run", run)
             assert (await client.post(endpoint, data={"owner": "everyone"})).status_code == 200
-            for params in ({}, archive):
+            assert host.mounted_shapes(old_url) == all_shapes
+            for params in ({}, archive, {"format": "v2box-plain"}, {"format": "v2box-rules"}):
                 restored = await reader.get(old_url, params=params)
                 expected = await client.get("/sub/" + other_token, params=params)
                 assert restored.status_code == expected.status_code == 200
@@ -638,6 +654,8 @@ async def test_pn_3_old_delivery_link_after_ownership_save(
             assert (await reader.get(old_url)).status_code == 404
             assert (await reader.get(old_url, params=archive)).status_code == 404
             assert (await reader.get(kept_url)).status_code == 200
+            assert not host.mounted_shapes(old_url)
+            assert host.mounted_shapes(kept_url) == all_shapes
             write = host.write_file
 
             attempted = 0

@@ -1,6 +1,6 @@
-# M35.1 client import qualification · 2026-12-20
+# Client imports and device follow-up · 2026-12-21
 
-Incomplete. No current-use inventory or physical-device trials are available. Q-11 (apps and formats) and Q-12 (file limits) remain open. No app qualifies for buttons yet.
+The [approved decision](../../spec/decisions/0008-device-routing-by-explicit-import.md) selects V2Box for explicit plain and with-rules imports of Reality and XHTTP. See the [operator instructions](../deploy/runbook.md#optional-v2box-device-routing). Q-11 (app behavior) and Q-12 (file limits) remain open for field trials. No current-use inventory or physical-device results are available.
 
 The charter lists example clients. The plan records an October V2Box manual-rule success and earlier AmneziaWG use. The runbook identifies v2RAGE on the owner's iPhone and distinguishes Xray clients from sing-box clients for XHTTP. These observations establish candidates, not current usage or automatic import. [Charter](../product/charter.md) · [Plan](../../spec/milestones/M35.md) · [Runbook](../deploy/runbook.md#which-apps-can-use-an-xhttp-route)
 
@@ -28,4 +28,4 @@ Use a fresh disposable profile and isolated fixtures. Keep only the fields below
 |---|---|---|---|---|---|---|---|---|---|
 | unknown | pending | pending | untested | untested | untested | untested | unmeasured | unknown | plain/M34 |
 
-Copy one row per trial. Offer both choices only for a confirmed app/build with both variants and all applicable checks passing. Require an explicit **yes** in the Russian mobile data field before offering buttons. Record only yes/no/unknown for this check, without carrier, address, location or other identifying values. For no or unknown, or any other unmet requirement, retain the plain subscription and M34 path. [Frozen scenarios](../../spec/c4/routing-rules.c4) · [Import decision](../../spec/decisions/0008-device-routing-by-explicit-import.md)
+Copy one row per trial. Record only yes/no/unknown for the mobile network check, without carrier, address, location or other identifying values. The [approved scenarios](../../spec/c4/routing-rules.c4) allow delivery before these checks. Keep the ordinary subscription, existing M34 routing and unchanged AmneziaWG files available throughout.

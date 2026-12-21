@@ -22,6 +22,8 @@ PATH = "/sub/synthetic-fixture-only"
 async def endpoint(monkeypatch):
     app = FastAPI()
     app.include_router(delivery.router)
+    app.state.settings = SimpleNamespace(public_base_url="https://control.example:8443")
+    monkeypatch.setattr(delivery.subscriptions, "device_entries", AsyncMock(return_value=[]))
     app.dependency_overrides[delivery.session_dependency] = lambda: object()
     lookup = AsyncMock(return_value=SimpleNamespace(user=object(), id=1))
     render = AsyncMock(return_value=b"cGxhaW4=")
@@ -33,6 +35,7 @@ async def endpoint(monkeypatch):
 
 @pytest.mark.parametrize("accept", [
     NAVIGATION["accept"],
+    NAVIGATION["accept"] + ",application/signed-exchange;v=b3;q=0.7",
     "text/html;q=1.0",
     "TEXT/HTML ; Q = 0.750 , */*;q=0.5",
 ])
@@ -60,6 +63,7 @@ async def test_rr1_rr4_rr6_navigation(endpoint, accept):
     ("", {**NAVIGATION, "accept": "text/html;q=0.7,*/*;q=0.8"}),
     ("", {**NAVIGATION, "accept": "text/html;q=0.7,text/plain"}),
     ("", {**NAVIGATION, "accept": "text/html,text/html;q=0"}),
+    ("", {**NAVIGATION, "accept": "text/html,text/plain;q=1,text/plain;q=0"}),
     ("", {**NAVIGATION, "accept": "text/html,text/plain;q=bogus"}),
     ("", {**NAVIGATION, "accept": "text/html;q=1.001"}),
     ("", {"user-agent": "Mozilla/5.0", "accept": "text/html"}),
@@ -102,3 +106,61 @@ async def test_rr3_invalid_format_on_navigation(endpoint):
     response = await client.get(PATH + "?format=unknown", headers=NAVIGATION)
     assert response.status_code == 422
     lookup.assert_not_awaited()
+
+
+@pytest.mark.parametrize("_rules", [None], ids=["RR-8 RR-11"])
+def test_device_policy_inputs(_rules):
+    """RR-8 RR-11: normalize configured zones and reject incomplete or oversize lists."""
+    from dataclasses import replace
+
+    from control.app.services.routing import Lists, device_routes
+
+    lists = Lists(
+        sources=(("active", ("source.example", "192.0.2.0/24")),),
+        always=("=exact.example",), never=("veto.example",),
+    )
+    settings = SimpleNamespace(routing_device_suffixes=" .РФ.,xn--p1ai, Example ",
+                               routing_max_entries=6)
+    routes = device_routes(lists, settings)
+    assert routes.direct.suffixes == ("example", "source.example", "xn--p1ai")
+    assert routes.direct.networks == ("192.0.2.0/24",)
+    assert routes.direct.names == ("exact.example",)
+    assert routes.never.suffixes == ("veto.example",)
+    assert device_routes(replace(lists, sources=(("missing", ()),)), settings) is None
+    assert device_routes(replace(lists, never=("bad name",)), settings) is None
+    mapped_source = replace(lists, sources=(("active", ("::ffff:0:0/96",)),))
+    assert device_routes(mapped_source, settings) is None
+    assert device_routes(replace(lists, never=("::ffff:c000:200/120",)), settings) is None
+    assert device_routes(replace(lists, never=("2001:db8::/32",)), settings) is not None
+    settings.routing_max_entries = 5
+    assert device_routes(lists, settings) is None
+    settings.routing_max_entries = 6
+    for invalid in ("", "test,,example", "test,bad name", "192.0.2.1"):
+        settings.routing_device_suffixes = invalid
+        assert device_routes(lists, settings) is None
+
+
+@pytest.mark.parametrize("_rules", [None], ids=["RR-7 RR-12"])
+async def test_rr7_relay_and_file_cannot_opt_in(client, session, _rules):
+    """RR-7 RR-12: even an authenticated operator cannot target an unsupported row."""
+    import re
+
+    from control.app.models import NodeTransport, TransportPurpose
+
+    from .test_node_scopes import _node, _transport
+
+    node = await _node(session, "private")
+    listener = await _transport(session, node, "eligible")
+    file = await _transport(session, node, "file")
+    file.transport_name = "amneziawg"
+    relay = await _transport(session, node, "relay", purpose=TransportPurpose.RELAY_ENTRY)
+    relay.transport_name = listener.transport_name
+    await session.commit()
+    screen = (await client.get("/panel/transports")).text
+    csrf = re.search(r'name="csrf_token" value="([^"]+)"', screen)[1]
+    for row in (file, relay):
+        url = f"/panel/transports/{row.id}/device-bypass"
+        assert url not in screen
+        reply = await client.post(url, data={"csrf_token": csrf, "state": "on"})
+        assert reply.status_code == 409
+        assert not (await session.get(NodeTransport, row.id, populate_existing=True)).device_bypass

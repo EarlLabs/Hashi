@@ -16,6 +16,7 @@ HOW:  the server config comes from ``server.j2``; the client entry is a URI buil
 from collections.abc import Mapping, Sequence
 from urllib.parse import quote, urlencode
 
+from edge.device_routing import reality_profile
 from edge.direct import DirectRoutes, direct_resolver_problem
 from edge.egress import (
     NOT_THE_INTERNET,
@@ -135,6 +136,30 @@ def render_server(
     )
 
 
+def _client_fields(params: Mapping[str, object]) -> dict[str, str]:
+    return {
+        "encryption": "none",
+        # No `flow`: Vision splices TLS-inside-TLS, which is the pattern this
+        # transport exists to avoid, and XHTTP carries the stream itself.
+        "security": "reality",
+        "type": "xhttp",
+        "sni": params["server_names"][0],
+        "fp": params["fingerprint"],
+        "pbk": params["public_key"],
+        "sid": params["short_id"],
+        # The path and mode must equal the server's or the handshake succeeds and
+        # every request lands on nothing — so both come from the same parameters.
+        "path": xhttp_path(str(params["xhttp_path_secret"])),
+        "mode": params["mode"],
+    }
+
+
+def render_xray(
+    node: NodeView, params: Mapping[str, object], credential: Credential,
+) -> dict:
+    return reality_profile(node, params["port"], credential, _client_fields(params))
+
+
 def render_client(
     node: NodeView,
     params: Mapping[str, object],
@@ -147,21 +172,7 @@ def render_client(
     every scheme in it shares.
     """
     query = urlencode(
-        {
-            "encryption": "none",
-            # No `flow`: Vision splices TLS-inside-TLS, which is the pattern this
-            # transport exists to avoid, and XHTTP carries the stream itself.
-            "security": "reality",
-            "type": "xhttp",
-            "sni": params["server_names"][0],
-            "fp": params["fingerprint"],
-            "pbk": params["public_key"],
-            "sid": params["short_id"],
-            # The path and mode must equal the server's or the handshake succeeds and
-            # every request lands on nothing — so both come from the same parameters.
-            "path": xhttp_path(str(params["xhttp_path_secret"])),
-            "mode": params["mode"],
-        },
+        _client_fields(params),
         # Ordered by construction (dicts keep insertion order) so the same inputs
         # always produce the same bytes — a URI whose query order drifts would
         # make every golden file and every drift comparison useless.
@@ -223,7 +234,7 @@ def _direct_for_xray(
 
 # Re-exported so a reader of this module can see which transport it belongs to
 # without opening meta.py. Not used by the registry, which imports meta directly.
-__all__ = ["META", "render_client", "render_server"]
+__all__ = ["META", "render_client", "render_server", "render_xray"]
 
 
 def tcp_hop_settings(params: Params, machine_id: str) -> tuple[dict, dict]:

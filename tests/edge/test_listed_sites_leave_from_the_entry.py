@@ -651,3 +651,76 @@ def test_measured_hop_down_listed_still_open_and_nothing_else_falls_back(
     # And the daemon wrote none of the destinations it was asked for.
     for name in ANSWERS:
         assert name not in output
+
+
+@pytest.mark.parametrize("_rules", [None], ids=["RR-8 RR-10"])
+def test_device_routes_on_loopback(tmp_path, _rules):
+    """RR-8 RR-10: observe the selected outbound with static DNS and local sinks."""
+    from edge.device_routing import DeviceRoutes
+
+    binary = xray_binary()
+    if not binary:
+        pytest.skip("xray binary not present")
+    routing = DeviceRoutes(
+        direct=Destinations.of(
+            suffixes=["bücher.example"], networks=["127.0.0.10", "192.0.2.0/24"]
+        ),
+        never=Destinations.of(names=["never.bücher.example"], networks=["127.0.0.11"]),
+    ).routing()
+    # Admit loopback for the synthetic network fixtures. Keep the refusal for
+    # TEST-NET-1 intact, including when a listed name resolves into it.
+    routing["rules"][0]["ip"].remove("127.0.0.0/8")
+    answers = {
+        "www.xn--bcher-kva.example": "127.0.0.9",
+        "never.xn--bcher-kva.example": "127.0.0.10",
+        "veto.xn--bcher-kva.example": "127.0.0.11",
+        "deny.xn--bcher-kva.example": "192.0.2.1",
+        "other.example": "127.0.0.9",
+    }
+    arrivals = {"proxy": [], "direct": []}
+    sinks = {tag: _web("127.0.0.1", 0, seen) for tag, seen in arrivals.items()}
+    socks = _free_port()
+    config = {
+        "log": {"loglevel": "none", "access": "none", "dnsLog": False},
+        "dns": {"hosts": answers, "servers": []},
+        "inbounds": [{"listen": "127.0.0.1", "port": socks, "protocol": "socks",
+                      "settings": {"auth": "noauth"}}],
+        "routing": routing,
+        "outbounds": [
+            {"tag": tag, "protocol": "freedom",
+             "settings": {"redirect": f"127.0.0.1:{sink.server_address[1]}"}}
+            for tag, sink in sinks.items()
+        ] + [{"tag": "refused", "protocol": "blackhole"}],
+    }
+    path = tmp_path / "device.json"
+    path.write_text(json.dumps(config))
+    process = subprocess.Popen([binary, "run", "-c", str(path)])
+    try:
+        for _ in range(50):
+            try:
+                socket.create_connection(("127.0.0.1", socks), timeout=0.2).close()
+                break
+            except OSError:
+                time.sleep(0.1)
+        for host, expected in (
+            ("www.xn--bcher-kva.example", "direct"),
+            ("never.xn--bcher-kva.example", "proxy"),
+            ("veto.xn--bcher-kva.example", "proxy"),
+            ("other.example", "proxy"),
+            ("127.0.0.10", "direct"),
+            ("127.0.0.9", "proxy"),
+            ("192.0.2.1", None),
+            ("deny.xn--bcher-kva.example", None),
+        ):
+            for seen in arrivals.values():
+                seen.clear()
+            assert _ask(socks, host, socks) == (expected is not None), host
+            assert [tag for tag, seen in arrivals.items() if seen] == (
+                [expected] if expected else []
+            ), host
+    finally:
+        process.terminate()
+        process.wait(timeout=5)
+        for sink in sinks.values():
+            sink.shutdown()
+            sink.server_close()

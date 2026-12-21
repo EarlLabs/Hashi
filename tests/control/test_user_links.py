@@ -70,8 +70,9 @@ async def test_limit_override_and_concurrent_creation_ll_7(client, session):
     assert (await client.post(f"{path}/links", json={"label": "blocked"})).status_code == 409
 
 
+@pytest.mark.parametrize("_rules", [None], ids=["RR-1"])
 async def test_links_have_separate_credentials_and_user_revokes_them_all(
-    client, session, accepting_nodes, reality_params
+    client, session, accepting_nodes, reality_params, _rules
 ):
     from .test_adding_a_user_reaches_the_nodes import a_serving_node
 
@@ -93,6 +94,13 @@ async def test_links_have_separate_credentials_and_user_revokes_them_all(
     assert len(credentials) == 2
     assert credentials[0].subject != credentials[1].subject
     for link, document in zip((first, second), documents, strict=True):
+        # RR-1: the same user's sibling links still have disjoint device identities.
+        for variant in ("v2box-plain", "v2box-rules"):
+            payload = await client.get(link["url"], params={"format": variant})
+            for credential in credentials:
+                assert (credential.subject in payload.text) == (
+                    credential.subscription_id == link["id"]
+                )
         for credential in credentials:
             assert (credential.subject in document) == (credential.subscription_id == link["id"])
     assert (await client.post(f"{path}/{first['id']}/revoke")).status_code == 200

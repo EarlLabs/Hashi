@@ -268,6 +268,9 @@ class Settings(BaseSettings):
     # turns the nightly refresh off entirely; "fetch now" on the Routing screen still works.
     routing_check_interval: float = Field(default=900.0, ge=0)
 
+    # Missing or malformed zones leave device profiles on the plain tunnel.
+    routing_device_suffixes: str = ""
+
     # The bounds a fetched list is held by (``services/routing``). A version that breaks
     # one is HELD for the owner with its diff, never applied — the owner's rule for a
     # suspicious change. Settings rather than constants so a fleet can loosen them and the

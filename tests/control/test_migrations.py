@@ -146,7 +146,7 @@ async def test_ll_1_upgrade_preserves_existing_links_and_credentials(empty_datab
     assert result.returncode == 0, result.stderr
     async with engine.connect() as connection:
         version = await connection.scalar(text("SELECT version_num FROM alembic_version"))
-        assert version == "0025_hop_machine_identity"
+        assert version == "0026_device_bypass"
         assert await connection.scalar(text("SELECT count(*) FROM panel_placement")) == 0
         assert await connection.scalar(text(
             "SELECT ssh_follows_address FROM nodes WHERE id = 'n'"
@@ -701,12 +701,16 @@ async def test_pn_3_existing_links_keep_public_and_primary_access(empty_database
     assert "Restore default node access" in refused.stderr
 
 
-async def test_ht_2_upgrade_keeps_awg_pairs_and_listener_binding(empty_database):
+@pytest.mark.parametrize("_rules", [None], ids=["RR-7"])
+async def test_ht_2_upgrade_keeps_awg_pairs_and_listener_binding(empty_database, _rules):
     """HT-2: upgrading populated shared and dedicated pairs preserves every old column."""
     previous = "0024_panel_placement"
     assert run_alembic("upgrade", previous).returncode == 0
     engine = create_async_engine(DATABASE_URL)
-    snapshot = text("SELECT to_jsonb(t) - 'hop_machine_id' FROM node_transports t ORDER BY t.id")
+    snapshot = text(
+        "SELECT to_jsonb(t) - 'hop_machine_id' - 'device_bypass' "
+        "FROM node_transports t ORDER BY t.id"
+    )
     grant = text(
         "SELECT u.link_limit, g.node_id, g.private, s.inherit_scope, p.node_id "
         "FROM users u JOIN user_node_grants g ON g.user_id = u.id "
@@ -751,8 +755,13 @@ async def test_ht_2_upgrade_keeps_awg_pairs_and_listener_binding(empty_database)
         ):
             await conn.execute(text(statement))
         before = (await conn.execute(snapshot)).scalars().all()
+    # RR-7: every existing listener and relay starts off, including dedicated rows.
+    assert run_alembic("upgrade", "0025_hop_machine_identity").returncode == 0
     assert run_alembic("upgrade", "head").returncode == 0
     async with engine.begin() as conn:
+        assert await conn.scalar(text(
+            "SELECT count(*) FROM node_transports WHERE device_bypass IS NOT FALSE"
+        )) == 0
         assert (await conn.execute(snapshot)).scalars().all() == before
         assert set(await conn.execute(grant)) == {(7, "2", True, False, n) for n in ("0", "2")}
         assert await conn.scalar(text("SELECT count(hop_machine_id) FROM node_transports")) == 0
