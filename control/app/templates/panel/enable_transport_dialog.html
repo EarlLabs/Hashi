@@ -1,0 +1,103 @@
+{# Place a listener without leaving the selected node or the Transports screen.
+   Keep the socket visible while switching protocols. Disabled fieldsets keep
+   another protocol's required fields out of validation and submission. #}
+{% from "panel/access_dialog.html" import dialog_header %}
+{% from "panel/transport_field.html" import box %}
+{% set selected = values.get('transport_name', '') %}
+{% set port = selected ~ '-' ~ port_field %}
+<div class="dialog-backdrop">
+  <div class="dialog dialog-wide dialog-sheet" role="dialog" aria-modal="true"
+       aria-labelledby="enable-title">
+    {% call dialog_header('enable-title') %}Enable transport{% endcall %}
+    {% if not choices or not tuning %}
+    <div class="dlg-content">
+      {% if not choices %}
+      <p>Connect a node before enabling a listener.</p>
+      {% else %}
+      <p>No installed protocol is available for user links.</p>
+      {% for row in unavailable %}
+      <p class="hint-form">{{ row.name }} · {{ row.retired_note or row.delivery }}</p>
+      {% endfor %}
+      {% endif %}
+      <div class="dialog-actions">
+        <button type="button" class="btn btn-secondary" data-close-dialog>cancel</button>
+        {% if not choices %}
+        <button type="button" class="btn btn-primary" hx-get="/panel/nodes/new"
+                hx-target="#dialog-slot">connect node</button>
+        {% endif %}
+      </div>
+    </div>
+    {% else %}
+    <form class="dlg-content dialog-form with-details" method="post" action="/panel/transports/new"
+          hx-post="/panel/transports/new" hx-target="#dialog-slot" hx-disabled-elt="find [type=submit]">
+      {% if failure %}<div class="dialog-refusal" role="alert" tabindex="-1" data-access-error>{{ failure }}</div>{% endif %}
+      <div class="field">
+        <label for="enable-node">Node</label>
+        <select class="input" id="enable-node" name="node_id" required
+                aria-describedby="enable-effect{% if errors.node_id %} enable-node-error{% endif %}"
+                {% if errors.node_id %}aria-invalid="true"{% endif %}>
+          <option value="">Choose a node</option>
+          {% for id, choice in choices.items() %}
+          <option data-audience="{{ choice.audience }}" value="{{ id }}"{% if id == node_id %} selected{% endif %}>{{ choice.name }}</option>
+          {% endfor %}
+        </select>
+        {% if errors.node_id %}<div class="field-error" id="enable-node-error" role="alert">{{ errors.node_id }}</div>{% endif %}
+      </div>
+      <div class="field">
+        <label for="enable-transport_name">Protocol</label>
+        <select class="input" id="enable-transport_name" name="transport_name" data-transport-select required
+                aria-describedby="enable-effect{% if errors.transport_name %} enable-protocol-error{% endif %}"
+                {% if errors.transport_name %}aria-invalid="true"{% endif %}>
+          <option value="">Choose a protocol</option>
+          {% for name in tuning %}
+          <option data-delivery="{{ delivery[name] }}" value="{{ name }}"{% if selected == name %} selected{% endif %}>{{ name }}</option>
+          {% endfor %}
+        </select>
+        <div id="enable-effect" class="hint-form" role="status" aria-atomic="true">{% if node_id in choices and selected in delivery %}{{ choices[node_id].audience }} {{ delivery[selected] }}{% endif %}</div>
+        {% if errors.transport_name %}<div class="field-error" id="enable-protocol-error" role="alert">{{ errors.transport_name }}</div>{% endif %}
+      </div>
+      <div class="field">
+        <label for="enable-port">Port</label>
+        <input class="input" id="enable-port" name="port" type="number" min="1" max="65535"
+               required value="{{ values.get(port, '') }}"
+               {% if errors.get(port) %}aria-invalid="true" aria-describedby="enable-port-error"{% endif %}>
+        {% if errors.get(port) %}<div class="field-error" id="enable-port-error" role="alert">{{ errors[port] }}</div>{% endif %}
+      </div>
+      {% for name, fields in tuning.items() %}
+      <fieldset data-transport-group="{{ name }}" aria-label="{{ name }} settings"
+                {% if selected != name %}hidden disabled{% endif %}>
+        {% for parameter in fields if parameter.name != port_field and parameter.required %}
+        {{ box(name, parameter, values, errors, compact=true) }}
+        {% endfor %}
+        {% if name in pools %}{{ box(name, pools[name], values, errors, compact=true) }}{% endif %}
+        {% set optional = fields | rejectattr('required') | rejectattr('name', 'equalto', port_field) | list %}
+        {% if optional %}
+        {% set optional_errors = namespace(found=false) %}
+        {% for parameter in optional if errors.get(name ~ '-' ~ parameter.name) %}
+          {% set optional_errors.found = true %}
+        {% endfor %}
+        <details{% if optional_errors.found %} open{% endif %}>
+          <summary>Optional settings</summary>
+          {% for parameter in optional %}
+          {{ box(name, parameter, values, errors, compact=true) }}
+          {% endfor %}
+        </details>
+        {% endif %}
+      </fieldset>
+      {% endfor %}
+      <details>
+        <summary>Details</summary>
+        <p class="hint-form">Apply the node after enabling. Nothing here opens a port. Allow it on the host and at the provider.</p>
+        <p class="hint-form">Keys are generated automatically. Open full configuration on Transports to manage existing listeners.</p>
+        {% for row in unavailable %}
+        <p class="hint-form">{{ row.name }} · {{ row.retired_note or row.delivery }}</p>
+        {% endfor %}
+      </details>
+      <div class="dialog-actions">
+        <button type="button" class="btn btn-secondary" data-close-dialog>cancel</button>
+        <button type="submit" class="btn btn-primary">enable</button>
+      </div>
+    </form>
+    {% endif %}
+  </div>
+</div>

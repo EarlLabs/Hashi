@@ -1,3 +1,4 @@
+{% from "panel/access_dialog.html" import dialog_header %}
 {#
   "Set this node's state" — charter criterion 2's own control, in the console.
 
@@ -18,112 +19,113 @@
   state is one line there rather than prose nobody remembers to edit here.
 #}
 <div class="dialog-backdrop">
-  <div class="dialog blueprint" role="dialog" aria-modal="true"
+  <div class="dialog dialog-sheet" role="dialog" aria-modal="true"
        aria-labelledby="node-state-title">
-    <div class="dialog-title" id="node-state-title">Set this node's state</div>
+    {% call dialog_header("node-state-title") %}Set this node's state{% endcall %}
+    <div class="dlg-content">
 
-    {% if errors.get('state') and not choices %}
-    {#
-      A refusal must never be silent, and this is the one shape of it that has no
-      control to land under: a node that was retired between this dialog being opened
-      and being submitted has nowhere left to go, so the branch below renders no form.
-      The two are mutually exclusive — with a form on screen the message goes under the
-      select, where it belongs and where its id ties it to that control.
-    #}
-    <div class="field-error" role="alert">{{ errors['state'] }}</div>
-    {% endif %}
+      {% if errors.get('state') and not choices %}
+      {#
+        A refusal must never be silent, and this is the one shape of it that has no
+        control to land under: a node that was retired between this dialog being opened
+        and being submitted has nowhere left to go, so the branch below renders no form.
+        The two are mutually exclusive — with a form on screen the message goes under the
+        select, where it belongs and where its id ties it to that control.
+      #}
+      <div class="field-error" role="alert">{{ errors['state'] }}</div>
+      {% endif %}
 
-    {% if choices %}
-    <form class="dialog-form" hx-post="/panel/nodes/{{ node.id }}/state"
-          hx-target="#dialog-slot" hx-swap="innerHTML">
-      <div class="field">
-        <label for="node-state">state</label>
-        <select class="input" id="node-state" name="state"
-                aria-describedby="node-state-hint{% if errors.get('state') %} node-state-error{% endif %}"
-                {% if errors.get('state') %}aria-invalid="true"{% endif %}>
-          <option value="">choose…</option>
-          {% for choice in choices %}
-          {# A withheld state gets no option — M17.2. The state machine allows the move;
-             what is in the way is a pool on this node too small for the fleet, which
-             either refuses the move outright or — where everybody on that row already
-             holds a credential — lets it through onto a transport with no room for the
-             people it is meant to carry. Neither is a state to hand an operator behind a
-             control, which is the same rule that keeps `retired -> active` off this
-             list. It stays in the hint below, with the reason, because "where this node
-             may go" is what the operator came here to read. #}
-          {% if not choice.withheld %}
-          <option value="{{ choice.state }}"{% if values.get('state') == choice.state %} selected{% endif %}>{{ choice.state }}</option>
+      {% if choices %}
+      <form class="dialog-form" hx-post="/panel/nodes/{{ node.id }}/state"
+            hx-target="#dialog-slot" hx-swap="innerHTML">
+        <div class="field">
+          <label for="node-state">state</label>
+          <select class="input" id="node-state" name="state"
+                  aria-describedby="node-state-hint{% if errors.get('state') %} node-state-error{% endif %}"
+                  {% if errors.get('state') %}aria-invalid="true"{% endif %}>
+            <option value="">choose…</option>
+            {% for choice in choices %}
+            {# A withheld state gets no option — M17.2. The state machine allows the move;
+               what is in the way is a pool on this node too small for the fleet, which
+               either refuses the move outright or — where everybody on that row already
+               holds a credential — lets it through onto a transport with no room for the
+               people it is meant to carry. Neither is a state to hand an operator behind a
+               control, which is the same rule that keeps `retired -> active` off this
+               list. It stays in the hint below, with the reason, because "where this node
+               may go" is what the operator came here to read. #}
+            {% if not choice.withheld %}
+            <option value="{{ choice.state }}"{% if values.get('state') == choice.state %} selected{% endif %}>{{ choice.state }}</option>
+            {% endif %}
+            {% endfor %}
+          </select>
+          <div class="field-hint" id="node-state-hint">
+            <div>{{ node.name }} is {{ node.state }} now. Where it may go from there:</div>
+            {% for choice in choices %}
+            {# The consequence, or — where the move is withheld — what is in the way of it.
+               Both are composed in services/console.py; this file chooses between them and
+               writes neither. #}
+            <div><span class="mono">{{ choice.state }}</span> —
+              {% if choice.withheld %}{{ choice.withheld }}{% else %}{{ choice.means }}{% endif %}</div>
+            {% endfor %}
+          </div>
+          {% if errors.get('state') %}
+          <div class="field-error" id="node-state-error" role="alert">{{ errors['state'] }}</div>
           {% endif %}
-          {% endfor %}
-        </select>
-        <div class="field-hint" id="node-state-hint">
-          <div>{{ node.name }} is {{ node.state }} now. Where it may go from there:</div>
-          {% for choice in choices %}
-          {# The consequence, or — where the move is withheld — what is in the way of it.
-             Both are composed in services/console.py; this file chooses between them and
-             writes neither. #}
-          <div><span class="mono">{{ choice.state }}</span> —
-            {% if choice.withheld %}{{ choice.withheld }}{% else %}{{ choice.means }}{% endif %}</div>
-          {% endfor %}
         </div>
-        {% if errors.get('state') %}
-        <div class="field-error" id="node-state-error" role="alert">{{ errors['state'] }}</div>
-        {% endif %}
+
+        <div class="field">
+          <label for="node-detail">why</label>
+          {#
+            NO `maxlength`, and round 8 put one here — M23, round 12. The attribute stopped
+            the console being the surface that produced the failure and left the failure
+            exactly where it was: a longer reason posted to this path still reached Postgres
+            and came back as `internal_error` with no sentence in it. It is also the thing
+            this console has already decided against twice, for the better reason
+            (`panel/add_user_dialog.html`, `panel/routes.VALUE_TOO_LONG`): the attribute
+            silently clips a paste, so the note is written under something other than what
+            the operator typed — and this is the note that outlives the host it describes.
+
+            The limit is STATED in the hint below and ENFORCED in services/nodes.py, which
+            refuses every path at once. Neither number is written in this file.
+          #}
+          <input class="input" id="node-detail" name="detail" type="text"
+                 value="{{ values.get('detail', "") }}" autocomplete="off"
+                 aria-describedby="node-detail-hint{% if errors.get('detail') %} node-detail-error{% endif %}">
+          {% if errors.get('detail') %}
+          <div class="field-error" id="node-detail-error" role="alert">{{ errors['detail'] }}</div>
+          {% endif %}
+          {#
+            M23, round 4. This said "kept only when you mark it degraded … ignored for
+            every other state", and it was true: a node retired with "host was returned to
+            the provider" answered 200 and stored nothing. Retirement is terminal and its
+            record outlives the host, so that is the note the operator most wants later —
+            the reason is kept on every state but active now, and the hint says so.
+          #}
+          <div class="field-hint" id="node-detail-hint">Optional, up to {{ detail_limit }}
+            characters, and kept on every state but active — a node out of service with no
+            reason on it is a node nobody fixes, and a retired one nobody remembers.
+            Cleared when it goes back into service.</div>
+        </div>
+
+        <div class="dialog-actions">
+          <button class="btn btn-secondary" type="button" data-close-dialog>cancel</button>
+          <button class="btn btn-primary" type="submit">set state</button>
+        </div>
+      </form>
+      {% else %}
+      {#
+        A retired node, which is the one state with nowhere to go. No form, because there
+        is nothing it could send.
+      #}
+      <div class="dialog-body">
+        {{ node.name }} is {{ node.state }}, and that is final. The record is kept so its
+        address is not quietly reused; when you need the capacity back, register a
+        replacement node — no user has to do anything when you do.
       </div>
-
-      <div class="field">
-        <label for="node-detail">why</label>
-        {#
-          NO `maxlength`, and round 8 put one here — M23, round 12. The attribute stopped
-          the console being the surface that produced the failure and left the failure
-          exactly where it was: a longer reason posted to this path still reached Postgres
-          and came back as `internal_error` with no sentence in it. It is also the thing
-          this console has already decided against twice, for the better reason
-          (`panel/add_user_dialog.html`, `panel/routes.VALUE_TOO_LONG`): the attribute
-          silently clips a paste, so the note is written under something other than what
-          the operator typed — and this is the note that outlives the host it describes.
-
-          The limit is STATED in the hint below and ENFORCED in services/nodes.py, which
-          refuses every path at once. Neither number is written in this file.
-        #}
-        <input class="input" id="node-detail" name="detail" type="text"
-               value="{{ values.get('detail', "") }}" autocomplete="off"
-               aria-describedby="node-detail-hint{% if errors.get('detail') %} node-detail-error{% endif %}">
-        {% if errors.get('detail') %}
-        <div class="field-error" id="node-detail-error" role="alert">{{ errors['detail'] }}</div>
-        {% endif %}
-        {#
-          M23, round 4. This said "kept only when you mark it degraded … ignored for
-          every other state", and it was true: a node retired with "host was returned to
-          the provider" answered 200 and stored nothing. Retirement is terminal and its
-          record outlives the host, so that is the note the operator most wants later —
-          the reason is kept on every state but active now, and the hint says so.
-        #}
-        <div class="field-hint" id="node-detail-hint">Optional, up to {{ detail_limit }}
-          characters, and kept on every state but active — a node out of service with no
-          reason on it is a node nobody fixes, and a retired one nobody remembers.
-          Cleared when it goes back into service.</div>
-      </div>
-
       <div class="dialog-actions">
-        <button class="btn btn-secondary" type="button" data-close-dialog>cancel</button>
-        <button class="btn btn-primary" type="submit">set state</button>
+        <button class="btn btn-secondary" type="button" data-close-dialog>close</button>
       </div>
-    </form>
-    {% else %}
-    {#
-      A retired node, which is the one state with nowhere to go. No form, because there
-      is nothing it could send.
-    #}
-    <div class="dialog-body">
-      {{ node.name }} is {{ node.state }}, and that is final. The record is kept so its
-      address is not quietly reused; when you need the capacity back, register a
-      replacement node — no user has to do anything when you do.
+      {% endif %}
     </div>
-    <div class="dialog-actions">
-      <button class="btn btn-secondary" type="button" data-close-dialog>close</button>
-    </div>
-    {% endif %}
-    {% include "panel/corners.html" %}
   </div>
 </div>

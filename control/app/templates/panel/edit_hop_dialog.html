@@ -1,0 +1,67 @@
+{% from "panel/access_dialog.html" import dialog_header %}
+<div class="dialog-backdrop">
+  <div class="dialog dialog-wide dialog-sheet" role="dialog" aria-modal="true"
+       aria-labelledby="hop-edit-title">
+    {% call dialog_header("hop-edit-title") %}Edit hop{% endcall %}
+    <form hx-sync="this:drop" class="dlg-content dialog-form" hx-post="/panel/hops/{{ hop.id }}/edit" hx-target="#dialog-slot">
+      {% if failure %}<div class="field-error" role="alert">{{ failure }}</div>{% endif %}
+      <div class="field">
+        <label for="hop-entry_node_id">Entry</label>
+        <select class="input" id="hop-entry_node_id" name="entry_node_id" disabled
+                aria-describedby="hop-entry-hint">
+          <option value="{{ entry_id or '' }}" selected>{{ hop.entry_node }}</option>
+        </select>
+        <div class="field-hint" id="hop-entry-hint">{% if entry_id %}The entry owns this hop{% if entry_port %} on port {{ entry_port }}{% endif %}.{% else %}The entry end is missing.{% endif %}</div>
+      </div>
+      <div class="field">
+        <label for="hop-leaf_node_id">Leaf</label>
+        {% set chosen = selected_leaf if not restriction and selected_leaf in dict(leaves) else leaf_id %}
+        <select class="input" id="hop-leaf_node_id" name="leaf_node_id" required
+                {% if restriction %}disabled aria-describedby="hop-restriction"{% endif %}>
+          <option value="{{ leaf_id or '' }}"{% if chosen == leaf_id %} selected{% endif %}>{{ hop.leaf_node or 'missing' }}</option>
+          {% if not restriction %}
+          {% for id, name in leaves %}
+          <option value="{{ id }}"{% if chosen == id %} selected{% endif %}>{{ name }}</option>
+          {% endfor %}
+          {% endif %}
+        </select>
+        {% if not restriction and not leaves %}
+        <div class="field-hint">No other public leaf can take this tunnel.</div>
+        {% endif %}
+      </div>
+      <div class="field">
+        <label for="hop-transport_name">Transport</label>
+        <select class="input" id="hop-transport_name" name="transport_name" disabled
+                aria-describedby="hop-transport-hint">
+          <option value="{{ hop.transport }}" selected>{{ hop.transport }}</option>
+          {% for name in transports if name != hop.transport %}
+          <option value="{{ name }}" disabled>{{ name }}</option>
+          {% endfor %}
+        </select>
+        <div class="field-hint" id="hop-transport-hint">
+          {% if transports == [hop.transport] %}This is the only installed hop transport.
+          {% else %}Switching a configured hop requires M47 transport replacement support.{% endif %}
+        </div>
+      </div>
+      <div class="field">
+        <label for="hop-port">Port</label>
+        <input class="input" type="number" min="1" max="65535" required
+               id="hop-port" name="port" value="{{ (hop.port if restriction else port or hop.port) or '' }}"
+               {% if restriction %}disabled aria-describedby="hop-restriction"{% endif %}>
+      </div>
+      <div class="hint-form">{{ 'Dedicated' if hop.dedicated else 'Shared' }} · {{ hop.state }}
+        {% if hop.listener_name %} · Listener {{ hop.listener_name }}{% endif %}
+      </div>
+      {% if restriction %}<p id="hop-restriction">{{ restriction }}</p>{% endif %}
+      <div class="row-actions">
+        <a href="/panel/?inspect=hop-{{ hop.id }}#fleet-detail">view on map</a>
+        <button class="btn btn-secondary" type="button"
+                hx-get="/panel/hops/{{ hop.id }}/dissolve" hx-target="#dialog-slot">tear down</button>
+      </div>
+      <div class="dialog-actions">
+        <button class="btn btn-secondary" type="button" data-close-dialog>cancel</button>
+        {% if not restriction %}<button class="btn btn-primary" type="submit">review</button>{% endif %}
+      </div>
+    </form>
+  </div>
+</div>

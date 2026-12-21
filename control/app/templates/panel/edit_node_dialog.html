@@ -1,0 +1,34 @@
+{% from "panel/access_dialog.html" import dialog_header %}
+{% from "panel/node_fields.html" import labels %}
+<div class="dialog-backdrop">
+  <div class="dialog dialog-wide dialog-sheet node-dialog" role="dialog" aria-modal="true"
+       aria-labelledby="edit-node-title">
+    {% call dialog_header("edit-node-title") %}Edit {{ name }}{% endcall %}
+    <form class="dlg-content dialog-form with-details" hx-post="/panel/nodes/{{ node_id }}/edit" hx-target="#dialog-slot"
+          hx-disabled-elt="find button[type='submit']">
+      <input type="hidden" name="version" value="{{ version }}">
+      {% if errors.review %}<div class="field-error" role="alert">{{ errors.review }}</div>{% endif %}
+      {% if additional %}<div class="dialog-body">Additional configured users · {{ additional|join(', ') }}</div>{% endif %}
+      {% if confirmation %}
+      <div class="dialog-body">{{ effect }}</div>
+      <input type="hidden" name="confirmation" value="{{ confirmation }}">
+      {% for key, value in values.items() %}
+      <input type="hidden" name="{{ key }}" value="{{ value or '' }}">
+      {% endfor %}
+      {% else %}
+      {{ labels(values, errors, people, restrictions) }}
+      {% if pending %}
+      <div>Delivery update pending. Open “who gets it” in Details and save again to retry.</div>
+      {% endif %}
+      <details class="node-details">
+        <summary>Details</summary>
+        {% include "panel/node_operations.html" %}
+      </details>
+      {% endif %}
+      <div class="dialog-actions">
+        <button class="btn btn-secondary" type="button" data-close-dialog>cancel</button>
+        <button class="btn btn-primary" type="submit">{{ 'confirm changes' if confirmation else 'save changes' }}</button>
+      </div>
+    </form>
+  </div>
+</div>

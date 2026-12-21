@@ -10,7 +10,7 @@
   pre-redesign fleet page, with a note under its label saying what was left there; that
   page is gone, and with it the `boost` and `note` keys and the branch that read them.
 #}
-<nav id="console-nav" class="sidenav-list" role="navigation"
+<nav id="console-nav" class="sidenav-list" aria-label="Panel"
      {%- if oob %} hx-swap-oob="outerHTML:#console-nav"{% endif %}>
   {% for item in nav %}
     <a href="{{ item.url }}"

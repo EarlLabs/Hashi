@@ -40,7 +40,7 @@ from control.app.errors import Conflict
 from control.app.models import AuditEntry, Node, NodeState, NodeTransport
 from control.app.services import nodes
 
-from .conftest import GENERATED_SSH_KEY
+from .conftest import GENERATED_SSH_KEY, ssh_key_review
 
 # RFC 5737 documentation addresses, as everywhere in this zone.
 NODE_ADDRESS = "192.0.2.70"
@@ -161,7 +161,7 @@ async def test_an_ssh_key_reaches_a_row_another_session_moved(client, session) -
 
     replaced = await client.post(
         f"/panel/nodes/{node_id}/ssh-key",
-        data={"ssh_private_key": ANOTHER_SSH_KEY},
+        data={"review": await ssh_key_review(client, node_id), "ssh_private_key": ANOTHER_SSH_KEY},
         headers={"HX-Request": "true"},
     )
     assert replaced.status_code == 200, replaced.text

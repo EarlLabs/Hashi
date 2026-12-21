@@ -1,0 +1,48 @@
+{# The approved artwork is shared by the graph and its legend. #}
+{% macro client() -%}
+<g stroke="#35495d" stroke-width="1.7" stroke-linejoin="round">
+<path fill="#e5edf3" d="M-31 -26 Q-32 -28 -29 -29 L17 -33 Q20 -34 21 -31 L23 -3 L-30 2Z"/>
+<path fill="#c2d1df" d="M-25 -24 L16 -28 L18 -7 L-24 -3Z"/>
+<path fill="#adc1d2" d="M-30 2 L23 -3 L32 4 L-19 10 L-35 5Z"/>
+<path fill="#718da5" d="M-35 5 L-19 10 L32 4 L31 8 L-19 14 L-34 9Z"/>
+<path fill="#edf2f5" d="M17 -14 L32 -16 Q34 -16 34 -13 L36 11 L20 14Z"/>
+<path stroke-width="1" d="M23 10 L31 9 M-20 1 L15 -2"/>
+</g>
+{%- endmacro %}
+
+{% macro entry() -%}
+<g stroke="#35495d" stroke-width="1.65" stroke-linejoin="round">
+<path fill="#dce8f1" d="M-31 -9 L-14 -24 L29 -18 L13 -3Z"/>
+<path fill="#9fb7cb" d="M-31 -9 L13 -3 L13 10 L-31 4Z"/>
+<path fill="#708ca4" d="M13 -3 L29 -18 L29 -5 L13 10Z"/>
+<path d="M-19 -15 L-20 -34 M17 -18 L16 -35" stroke-width="3"/>
+<path fill="none" d="M-10 -14 l12 2 -3 -4 M5 -9 l-11 -2 3 4"/>
+<path d="M-25 -3 l4 .5 M-17 -2 l4 .5 M-9 -1 l4 .5"/>
+</g>
+{%- endmacro %}
+
+{% macro leaf() -%}
+<g stroke="#35495d" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round">
+<path fill="#e5edf3" d="M-24 -24 L2 -36 Q4 -37 6 -36 L28 -24 L1 -12Z"/>
+<path fill="#adc1d2" d="M-24 -24 L1 -12 L1 19 L-24 6Z"/>
+<path fill="#718da5" d="M1 -12 L28 -24 L28 6 L1 19Z"/>
+<path fill="none" d="M-24 -14 L1 -2 L28 -14 M-24 -4 L1 8 L28 -4"/>
+<path fill="none" stroke-width="1.2" d="M-19 -16 L-8 -11 M-19 -6 L-8 -1 M-19 4 L-8 9 M7 -11 L20 -17 M7 -1 L20 -7 M7 9 L20 3"/>
+<g fill="#eaf4fb" stroke-width=".8">
+<circle cx="-4" cy="-10" r="1.3"/>
+<circle cx="-4" cy="0" r="1.3"/>
+<circle cx="-4" cy="10" r="1.3"/>
+</g>
+</g>
+{%- endmacro %}
+
+{% macro panel() -%}
+<g stroke="#344c66" stroke-width="1.7" stroke-linejoin="round">
+<path fill="#d2dfeb" d="M-25 -26 L23 -28 L25 8 L-24 10Z"/>
+<path fill="#eef4f9" d="M-20 -17 L19 -19 L20 3 L-19 5Z"/>
+<path stroke-width="1.4" d="M-24 -20 L23 -22 M-5 10 L-6 15 M6 9 L8 15 M-13 17 L14 16"/>
+<circle cx="-19" cy="-23" r="1" fill="#344c66"/>
+<path fill="none" d="M-12 -6 L-8 -3 L-12 0 M-4 0 L4 -1"/>
+</g>
+{%- endmacro %}
+

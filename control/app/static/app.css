@@ -79,6 +79,7 @@
 /* ── shell ────────────────────────────────────────────────────────────────── */
 
 .app {
+  background: var(--color-bg);
   display: grid;
   /* design/README.md, "Shell": 218px sidebar, main takes the rest. minmax(0,1fr)
      rather than 1fr so a wide table inside main cannot push the grid open. */
@@ -87,6 +88,9 @@
 }
 
 .sidenav {
+  background: var(--color-surface);
+  overflow-y: auto;
+  z-index: 2;
   display: flex;
   flex-direction: column;
   gap: var(--space-6);
@@ -143,7 +147,10 @@
 .sidenav-foot {
   margin-top: auto;
   display: flex;
-  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  overflow-wrap: anywhere;
   gap: var(--space-2);
   font-size: 12px;
 }
@@ -155,8 +162,9 @@
 }
 
 .console-header {
+  min-height: 77px;
   display: flex;
-  align-items: flex-end;
+  align-items: center;
   gap: var(--space-4);
   flex-wrap: wrap;
   padding: var(--space-6) var(--space-6) var(--space-4);
@@ -164,11 +172,8 @@
 }
 
 .console-header h2 {
+  font-size: 32px;
   margin: 0;
-}
-
-.console-header .subtitle {
-  font-size: 13px;
 }
 
 .console-header-titles {
@@ -186,7 +191,7 @@
   padding: var(--space-6);
   display: flex;
   flex-direction: column;
-  gap: var(--space-8);
+  gap: 20px;
 }
 
 /* ── grids (UI-PATTERNS §12: build them so the one rule collapses them) ────── */
@@ -197,9 +202,6 @@
 .stack-8 { display: flex; flex-direction: column; gap: var(--space-8); }
 
 .grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-6); }
-/* Built as repeat(N, minmax(0, 1fr)) like its siblings, so it collapses under the one
-   breakpoint rather than needing one of its own (UI-PATTERNS §12). The gap is smaller:
-   this one holds the hop dialog's three questions inside a 620px box, not a screen. */
 .grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-3); }
 .grid-4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--space-6); }
 
@@ -489,33 +491,12 @@
   gap: var(--space-3);
 }
 
-/* design/README.md sizes the establish-hop dialog at 620px and states the height rule
-   there first: three questions plus twenty-two tuning boxes is far taller than a
-   laptop's viewport, and a dialog whose cancel button is below the fold is a dialog
-   that cannot be cancelled. Its own class rather than a wider .dialog-wide, because
-   the add-node dialog is 560px and widening it to suit this one would leave six short
-   fields floating in a box drawn for twenty-five. */
+/* Keep actions reachable when a disclosure grows beyond the viewport. */
 .dialog-hop {
-  width: min(620px, 100%);
-  max-height: 86vh;
+  max-height: 88dvh;
   overflow-y: auto;
 }
 
-/* AND THE BUTTONS STAY ON SCREEN — M26's third acceptance walk, which could not submit
-   the add-node form in a 1440x900 window. The two rules above cap the height and let the
-   box scroll, which keeps the dialog on the page; what they do not do is keep its ACTIONS
-   in view, so the operator meets a form whose only visible control is the last field they
-   filled in. On a tall form that is indistinguishable from a form that does not submit.
-
-   Sticky rather than a fixed footer: the actions stay in the flow, so nothing is layered
-   over the last field, and `bottom: 0` pins them to the scrolling box's own edge. The
-   background is the dialog's (not transparent — .dialog is transparent in the blueprint
-   layer, and content scrolling under these buttons would print through them), and the
-   hairline above separates them from whatever is passing behind.
-
-   Both tall dialogs, by their two classes rather than by .dialog itself: a short dialog
-   never scrolls, and sticking its actions would draw a rule across a box that has no
-   fold to be below. */
 .dialog-wide .dialog-actions,
 .dialog-hop .dialog-actions {
   position: sticky;
@@ -716,22 +697,204 @@
 .app[data-density="compact"] .table td { padding: 4px var(--space-2); }
 .app[data-density="compact"] .panel { padding: var(--space-4); }
 
-/* ── the one breakpoint (UI-PATTERNS §12) ─────────────────────────────────── */
+#nodes-table tr:target { background: var(--color-accent-200); }
 
+/* The same shell surrounds full pages and HTMX screen replacements. */
+:is(.btn, button, a, input, select) { touch-action: manipulation; }
+.app .btn { cursor: pointer; min-height: 34px; }
+:is(.btn, a, summary, .table-scroll):focus-visible {
+  outline: 2px solid var(--color-accent-700);
+  outline-offset: 3px;
+}
+.screen-enter {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 13px;
+}
+.bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 38px; flex-wrap: wrap; }
+.bar h3 { margin: 0; font-size: 23px; }
+.hint-form, .screen-enter summary { font-size: 13px; color: var(--color-neutral-700); margin: 0; }
+.screen-enter summary { cursor: pointer; width: fit-content; }
+.screen-enter details[open] > summary { margin-bottom: 12px; }
+.primary-table :is(td, th), .node-list :is(td, th) { white-space: nowrap; }
+.primary-table td:last-child:not(.no-records) { text-align: right; }
+.primary-table td.no-records { white-space: normal; }
+.primary-table td.wraps { white-space: normal; min-width: 13em; }
+.screen-enter details { min-width: 0; }
+.screen-enter details .table-scroll { min-width: 0; }
+.screen-enter .section-head { flex-wrap: wrap; }
+.primary-table .mono, .node-list .mono { font: 12px ui-monospace, SFMono-Regular, Menlo, monospace; }
+.primary-table .subrow { display: block; color: var(--color-neutral-700); font-size: 12px; margin-top: 3px; }
+@media (prefers-reduced-motion: no-preference) {
+  .screen-enter { animation: screen-enter .24s ease-out; }
+  @keyframes screen-enter { from { opacity: .5; transform: translateY(3px); } }
+}
+/* Match native row dialogs and the HTMX dialog slot. The native dialog's
+   viewport cap leaves an 18px gutter even at the narrowest phone width. */
+.dialog-backdrop:has(.dialog-sheet), .choices::backdrop { background: #1d27334a; }
+.dialog-backdrop:has(.dialog-sheet) { padding: 0; }
+.dialog-sheet, .choices {
+  width: min(440px, calc(100vw - 28px));
+  max-width: calc(100vw - 36px);
+  max-height: 88dvh;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scroll-padding-block: 12px 64px;
+  padding: 0;
+  color: var(--color-text);
+  background: var(--color-bg);
+  border: 1px solid var(--color-neutral-500);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-lg);
+}
+.dialog-sheet { display: block; }
+@media (prefers-reduced-motion: no-preference) {
+  .dialog-sheet, .choices[open] { animation: screen-enter .16s ease-out; }
+}
+.dlg-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 17px 20px;
+  border-bottom: 1px solid var(--color-divider);
+}
+.dlg-head h3 { font-size: 25px; margin: 0; }
+.access-close {
+  background: transparent;
+  border: 0;
+  color: var(--color-neutral-700);
+  font: 24px/1 var(--font-body);
+  cursor: pointer;
+  padding: 4px 8px;
+}
+.access-close::before { content: "×"; }
+.access-close:focus-visible { outline: 2px solid var(--color-accent-700); outline-offset: 3px; }
+
+.dlg-content, .dlg-content :is(form, .dialog-form, .field, fieldset, .saved-links, .tuning-field) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+  gap: 10px;
+}
+.dlg-content { padding: 20px; }
+.dlg-content:not(.dialog-form) { gap: 16px; }
+.dlg-content :is(.field, .tuning-field) { gap: 5px; font-size: 14px; }
+.dlg-content :is(.field, .tuning-field) > :is(label, span) {
+  color: inherit;
+  font-size: inherit;
+  font-weight: 500;
+  margin: 0;
+}
+.dlg-content :is(.input, select) { width: 100%; min-width: 0; min-height: 39px; }
+.dlg-content textarea.input { min-height: 90px; }
+.dlg-content .btn { cursor: pointer; min-height: 34px; max-width: 100%; white-space: normal; }
+.dlg-content .row-actions, .listener-management { flex-wrap: wrap; }
+.listener-management .btn { max-width: 100%; }
+.dlg-content .param-field { align-items: stretch; }
+.dlg-content .param-field summary { width: fit-content; }
+.dlg-content p { margin: 0; }
+.dlg-content .dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 3px;
+  border: 0;
+  padding: 0;
+}
+.dlg-content fieldset { border: 0; padding: 0; margin: 0; }
+.dlg-content legend { padding: 0 0 7px; }
+.dlg-content .scope-options { gap: 6px; margin-top: 5px; }
+.scope-options legend { font-weight: 600; }
+.dlg-content [data-node-picks] { padding-left: 22px; gap: 8px; }
+.dlg-content .option {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-size: 15px;
+  cursor: pointer;
+}
+.dlg-content .field > label.option { display: flex; }
+.dlg-content .tuning-field:has([aria-required=true]) label::after { content: " (required)"; font: 13px var(--font-body); }
+.dlg-content .option .dialog-body, .saved-link strong.dialog-body { font-size: revert; opacity: 1; }
+.dlg-content .option input { flex: none; accent-color: var(--color-accent-700); }
+.dlg-content small { color: var(--color-neutral-700); }
+.dlg-content .field-hint { font-size: 13px; margin: 0; color: var(--color-neutral-700); }
+.dlg-content summary { cursor: pointer; font-size: 13px; color: var(--color-neutral-700); }
+.dlg-content details > * + * { margin-top: 10px; }
+
+/* An ordinary field always takes a full row. A closed disclosure can
+   share the action row and wraps above the buttons if space runs out.
+   Batch creation stays a separate form with its own validation. */
+.dlg-content.with-details, .dlg-content .with-details, .dlg-content:has(> .batch-add:not([open])) {
+  display: flex;
+  flex-flow: row wrap;
+  align-items: center;
+  gap: 10px 6px;
+}
+.dlg-content:has(> .batch-add:not([open])) > form { display: contents; }
+.with-details > *, .dlg-content:has(> .batch-add:not([open])) > form > * {
+  flex: 1 1 100%;
+  min-width: 0;
+}
+.with-details > details:not([open]), .batch-add:not([open]) {
+  flex: 0 1 auto;
+  max-width: 100%;
+  margin-right: auto;
+}
+.with-details > .dialog-actions, .dlg-content:has(> .batch-add:not([open])) > form > .dialog-actions {
+  order: 1;
+  flex: 1 1 auto;
+}
+.dlg-content .saved-links { gap: 8px; }
+.access-dialog .saved-link {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  border: 1px solid var(--color-divider);
+  padding: 8px 10px;
+  flex-wrap: wrap;
+}
+.access-dialog .saved-link small { display: block; font-size: 12px; margin-top: 3px; }
+.access-dialog .statusline {
+  background: var(--color-surface);
+  border: 1px solid var(--color-divider);
+  padding: 11px 13px;
+  font-size: 14px;
+}
+.access-dialog [role=textbox] { height: auto; white-space: normal; user-select: all; }
 @media (max-width: 900px) {
-  .app { grid-template-columns: minmax(0, 1fr); }
+  .app { display: block; }
+  .grid-2, .grid-3, .grid-4 { grid-template-columns: minmax(0, 1fr); }
+  .sidenav:has(#console-nav:target), #console-nav:target { flex-wrap: wrap; }
+  .sidenav-list a { white-space: nowrap; }
   .sidenav {
-    position: static;
+    position: relative;
+    display: block;
     height: auto;
-    flex-direction: row;
-    align-items: center;
-    overflow-x: auto;
+    padding: 10px 12px 0;
+    overflow: visible;
     border-right: 0;
     border-bottom: 1px solid var(--color-divider);
-    gap: var(--space-2);
   }
-  .sidenav-list { flex-direction: row; }
-  .sidenav-list a { white-space: nowrap; }
-  .sidenav-foot { margin-top: 0; margin-left: auto; flex-direction: row; align-items: center; }
-  .grid-2, .grid-3, .grid-4 { grid-template-columns: minmax(0, 1fr); }
+  .sidenav > div:first-child { display: flex; align-items: baseline; gap: 8px; }
+  .wordmark-kicker { font-size: 9px; }
+  .sidenav-list { flex-direction: row; overflow-x: auto; margin-top: 7px; padding-bottom: 7px; }
+  .sidenav-list a:focus-visible { outline-offset: -2px; }
+  .sidenav-foot { position: absolute; top: 4px; right: 12px; }
+  .sidenav-foot .text-muted { display: none; }
+  .console-header { min-height: 61px; padding: 11px 14px; }
+  .console-header h2 { font-size: 27px; }
+  .panel { padding: 12px; }
+  .app .btn { min-height: 37px; }
+  .app .sidenav-foot .btn { margin: 0; min-height: 24px; padding: 1px 6px; }
+  .primary-table { font-size: 13px; }
+  .primary-table :is(td, th) { padding: 8px 6px; }
+  .bar { gap: 6px; }
+  .dlg-content .btn { min-height: 37px; }
+  .node-inputs .node-details:not([open]) summary span,
+  .hop-details:not([open]) summary span { display: none; }
 }

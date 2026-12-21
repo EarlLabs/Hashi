@@ -1,121 +1,69 @@
-{#
-  "Add a user" — the panel's one global creation flow.
-
-  UI-PATTERNS §5: creation happens in a dialog, never inline on the page, and the
-  dialog is title → fields → one sentence on the consequence → actions with cancel
-  secondary and confirm primary, right-aligned. The opaque background is not
-  decoration: the design system's `.dialog` is TRANSPARENT (styles.css's blueprint
-  layer resets it), so `background: var(--color-bg)` in app.css is what stops the
-  page showing through the text.
-
-  Re-rendered with `error` set when the nickname is refused, so the message lands
-  under the field it is about — M8.6. A toast would be wrong here: it disappears
-  after 2200ms and leaves the operator looking at a form that will not submit.
-
-  NO `maxlength`. It was here, and it made the field lie: a pasted 1002-character
-  name became 64 characters in the box with no counter, no message and no hint that
-  anything had been dropped, and the person was then created under the clipped name
-  as though that were what the operator typed. The limit is now STATED under the
-  field and ENFORCED by services/users.py, which refuses over-long input with a
-  sentence through the same 422 path as a duplicate name. Both halves matter: the
-  hint means the operator rarely meets the refusal, the refusal means they are never
-  silently given something other than what they asked for.
-
-  NO FORM AT ALL WHEN A POOL IS FULL — M17.2. A user is given an address on every serving
-  transport that hands out one, so a pool with no room refuses every submission of this
-  form rather than some of them. The dialog asks the same question the service asks
-  (services/console.py's `full_pools`, which is `addresses.shortfalls(extra=1)`) and draws
-  no submit button when the answer is not empty — the same shape the transports dialog
-  uses when there is nothing left to enable, and the state dialog uses on a retired node.
-  Every full pool is NAMED, because "no room" without a pool to go and resize is a dead
-  end; nothing about any person is named, because a count is all this knows.
-
-  In that branch the service's own refusal sentence is NOT also printed. It is reachable
-  — an operator submitting this form the moment a pool fills gets it at 422 — and it says
-  the same three facts in the code's own vocabulary, under a field it is not about. What
-  they read instead is this dialog, which is the same answer composed for the screen.
-
-  AND IN THAT BRANCH THE DIALOG DESCRIBES ITSELF. `app.js` focuses the first control on
-  every dialog swap, which here is `close` — the only control there is — so an operator
-  on a screen reader would otherwise hear "Add a user, dialog … close, button" and have
-  to navigate backwards to find out why there is no form. `aria-describedby` on the
-  dialog makes the three lines its accessible description, announced with the title as
-  focus enters. NOT `role="alert"`: this is not an error arriving on a page the operator
-  is already reading, it is the whole content of a dialog they just opened, and an alert
-  would announce it twice. The ordinary branch needs none of this — focus lands on the
-  nickname box, which is described by its own hint.
-#}
-<div class="dialog-backdrop">
-  <div class="dialog blueprint" role="dialog" aria-modal="true"
-       aria-labelledby="add-user-title"
-       {% if full_pools %}aria-describedby="add-user-no-room"{% endif %}>
-    <div class="dialog-title" id="add-user-title">Add a user</div>
-    {% if full_pools %}
-    {#
-      IN THE DANGER HUE, not the muted body it used to wear — M17.2's acceptance. This is
-      the answer to what the operator just asked for, and it was drawn in the same grey as
-      the "they get one subscription" consequence line under the ordinary form, which
-      an acceptance walk read straight past. See .dialog-refusal in app.css.
-    #}
-    <div class="dialog-refusal" id="add-user-no-room">
-      <div>{{ no_room }}</div>
-      {% for pool in full_pools %}
-      {# Node, transport and both counts, in the same words the API's own refusal uses.
-         Never a person and never an address: how full a pool is, is a fact about
-         configuration, and who holds what is the record this project does not keep.
-
-         A line per pool, the way the state dialog lists what each state means — this
-         console has no list element anywhere and this is not the dialog to introduce
-         one to. #}
-      <div>{{ pool }}</div>
-      {% endfor %}
-      <div>{{ what_to_do }}</div>
-    </div>
-    <div class="dialog-actions">
-      <button class="btn btn-secondary" type="button" data-close-dialog>close</button>
-    </div>
-    {% else %}
-    <form hx-post="/panel/users" hx-target="#dialog-slot" hx-swap="innerHTML">
-      {#
-        SEVERAL AT ONCE, ONE PER LINE — M32. Each node an add touches is applied once for
-        everybody on the list, and every apply drops whoever is connected to that node for
-        a second or two, so five people added together cost one drop per node, not five.
-        A textarea rather than a repeating field: a list pasted from a chat is the case it
-        is for. The service reads one nickname per non-empty line and refuses the whole
-        list — writing nothing — when any line is refused, and says which.
-      #}
-      <div class="field">
-        <label for="user-nicknames">nicknames, one per line</label>
-        <textarea class="input" id="user-nicknames" name="nicknames" rows="4"
-                  placeholder="mira" autocomplete="off" required
-                  aria-describedby="user-nicknames-hint{% if error %} user-nicknames-error{% endif %}"
-                  {% if error %}aria-invalid="true"{% endif %}>{{ nickname or "" }}</textarea>
-        <div class="field-hint" id="user-nicknames-hint">64 characters or fewer each</div>
-        {% if error %}
-        <div class="field-error" id="user-nicknames-error" role="alert">{{ error }}</div>
-        {% endif %}
-      </div>
-      <div class="dialog-body">
-        Each gets one subscription covering the serving nodes set to everyone — one URL, and a second
-        beside it if they hold a protocol whose configuration is a file. Nothing else
-        is stored about them. Every node they are given is then applied once for all of
-        them, which drops whoever is connected to it for a second or two.
-      </div>
-      {#
-        "issue subscription", NOT "add user" — the header's own primary is called "add
-        user" and opens this dialog, and one name for two buttons on one page is what cost
-        M26's third walk an action budget on the Nodes screen. It also says what the press
-        actually does to the mesh (UI-PATTERNS §13): this person gets one subscription
-        covering the serving nodes set to everyone, which is the sentence directly above it. That
-        sentence said "one subscription URL" until M24, and it was false for anyone
-        holding a config-file protocol: they are handed two.
-      #}
-      <div class="dialog-actions">
-        <button class="btn btn-secondary" type="button" data-close-dialog>cancel</button>
-        <button class="btn btn-primary" type="submit">issue subscription</button>
-      </div>
-    </form>
-    {% endif %}
-    {% include "panel/corners.html" %}
+{% from "panel/access_dialog.html" import sheet, manage %}
+{% macro choices(private) %}
+  {% for node in fleet if (node.owner_user_id is not none) == private %}
+    {% set primary = private and user and node.owner_user_id == user.id %}
+    <label class="option">
+      <input type="checkbox" name="{{ 'private_ids' if private else 'public_ids' }}" value="{{ node.id }}"
+             {% if primary %}checked disabled{% elif node.id in scope.private_ids or node.id in scope.public_ids %}checked{% endif %}>
+      <span class="dialog-body">{{ node.name }}</span> <small class="dialog-body">{{ 'Primary owner' if primary else node.provider or '' }}</small>
+    </label>
+  {% else %}
+    <small>No {{ 'private' if private else 'public' }} nodes in this fleet.</small>
+  {% endfor %}
+{% endmacro %}
+{% call sheet('Node access · ' ~ user.nickname if user else 'Add user', full_pools) %}
+  {% if full_pools %}
+  <div class="dialog-refusal" id="add-user-no-room">
+    <div>{{ no_room }}</div>
+    {% for pool in full_pools %}<div>{{ pool }}</div>{% endfor %}
+    <div>Choose individual nodes with room or increase the pool size.</div>
   </div>
-</div>
+  {% endif %}
+  <form method="post" hx-post="/panel/users/{{ user.id ~ '/access' if user else 'new' }}" hx-disabled-elt="find [type=submit]">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    {% if not user %}
+    <div class="field">
+      <span><label for="access-name">Name</label> <small id="access-name-hint">1 to 48 characters</small></span>
+      <input class="input" id="access-name" name="name" required autocomplete="off" placeholder="e.g. Alex"
+             aria-describedby="access-name-hint{% if name_error %} access-name-error{% endif %}"
+             {% if name_error %}aria-invalid="true"{% endif %}
+             data-initial-focus value="{{ '' if batch_error else nickname or '' }}">
+      {% if name_error %}<div class="field-error" id="access-name-error" role="alert" tabindex="-1" data-access-error>{{ error }}</div>{% endif %}
+    </div>
+    {% endif %}
+    <fieldset class="options">
+      {% if not user %}<legend>Node access</legend>{% endif %}
+      <label class="option"><input type="checkbox" name="allPublic" {% if scope.all_public %}checked{% endif %}
+             {% if user %}data-initial-focus{% endif %}>All public nodes</label>
+      <small class="hint-form">Includes new public nodes as they enter service.</small>
+      <fieldset class="scope-options" id="individualPublic" {% if scope.all_public %}hidden disabled{% endif %}>
+        <legend>Individual public nodes</legend>{{ choices(false) }}
+      </fieldset>
+      <fieldset class="scope-options"><legend>Additional private nodes</legend>{{ choices(true) }}</fieldset>
+    </fieldset>
+    {% if error and not batch_error and not name_error %}<div class="field-error" role="alert" tabindex="-1" data-access-error>{{ error }}</div>{% endif %}
+    <div class="dialog-actions">
+      {% if user %}{{ manage(user, 'cancel') }}{% else %}
+      <button type="button" class="btn btn-secondary" data-close-dialog>cancel</button>
+      {% endif %}
+      <button type="submit" class="btn btn-primary">{{ 'save access' if user else 'save user' }}</button>
+    </div>
+  </form>
+  {% if not user and not full_pools %}
+  <details class="batch-add"{% if batch_error %} open{% endif %}>
+    <summary title="Add several users">Details</summary>
+    <form method="post" hx-post="/panel/users" hx-target="#dialog-slot">
+      <div class="field">
+        <label for="user-nicknames">Add a user or several at once</label>
+        <textarea class="input" id="user-nicknames" name="nicknames" rows="2" required
+                  aria-describedby="user-nicknames-hint{% if batch_error %} user-nicknames-error{% endif %}"
+                  {% if batch_error %}aria-invalid="true"{% endif %}>{{ nickname if batch_error else "" }}</textarea>
+        <div class="field-hint" id="user-nicknames-hint">64 characters or fewer each. Enter multiple names one per line.</div>
+        {% if batch_error %}<div class="field-error" id="user-nicknames-error" role="alert">{{ error }}</div>{% endif %}
+      </div>
+      <small>Each user gets a link for the serving nodes set to everyone. Applying those nodes briefly interrupts connections.</small>
+      <button class="btn btn-secondary" type="submit">issue subscriptions</button>
+    </form>
+  </details>
+  {% endif %}
+{% endcall %}

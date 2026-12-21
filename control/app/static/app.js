@@ -1,4 +1,4 @@
-// The console's five behaviours, in plain JavaScript against HTMX.
+// The console's behaviours, in plain JavaScript against HTMX.
 //
 // WHAT: the toast timer, dialog dismissal, the copy button, showing the field group
 //       a select chose, and the failure a request raises when it does not come back —
@@ -21,6 +21,58 @@
   "use strict";
 
   // design/README.md: 2200ms, one at a time — "a new toast clears the pending timer".
+  // The navigation is replaced out of band. Keep the selected tab in
+  // view without scrolling a restored page away from its history position.
+  function syncScreen() {
+    const current = document.querySelector("#console-nav [aria-current]");
+    if (!current) return;
+    const nav = current.parentElement;
+    if (nav.scrollWidth > nav.clientWidth) {
+      nav.scrollLeft = current.offsetLeft - (nav.clientWidth - current.offsetWidth) / 2;
+    }
+    const density = document.querySelector("[data-density-label]");
+    if (density) density.textContent = slot("app").dataset.density === "compact"
+      ? "Compact" : "Comfortable";
+  }
+  document.addEventListener("htmx:afterSettle", (event) => {
+    if (event.detail.target?.id === "main") {
+      const title = document.querySelector(".console-header h2");
+      if (title) document.title = "hashi — " + title.textContent;
+      syncScreen();
+    }
+  });
+  document.addEventListener("htmx:historyRestore", syncScreen);
+  window.addEventListener("resize", syncScreen);
+  document.addEventListener("DOMContentLoaded", syncScreen);
+
+  document.addEventListener("click", (event) => {
+    const opener = event.target.closest("[data-open]");
+    if (opener) {
+      const dialog = document.getElementById(opener.dataset.open);
+      dialog.querySelector("#default-limit")?.form.reset();
+      dialog.showModal();
+      dialog.querySelector("#default-limit")?.focus();
+    }
+    const modal = event.target.closest("dialog.choices");
+    if (modal && event.target.closest("[data-dismiss]")) modal.close();
+    if (modal === event.target) {
+      const rect = modal.getBoundingClientRect();
+      if (event.clientX < rect.left || event.clientX > rect.right ||
+          event.clientY < rect.top || event.clientY > rect.bottom) modal.close();
+    }
+    if (event.target.closest("[data-switch-density]")) {
+      const app = slot("app");
+      app.dataset.density = app.dataset.density === "compact" ? "comfortable" : "compact";
+      syncScreen();
+      flash("density updated");
+    }
+  });
+  document.addEventListener("htmx:beforeRequest", (event) => {
+    // The limit form displays validation errors in place. Other choices launch a dialog.
+    const modal = event.detail.elt.closest("dialog.choices");
+    if (modal && modal.id !== "default-limit-dialog") modal.close();
+  });
+
   const TOAST_MS = 2200;
   let toastTimer = null;
 
@@ -59,6 +111,7 @@
   }
 
   function showFailure(text, origin) {
+    origin?.closest?.("#default-limit-dialog")?.close();
     // The banner slot lives under the header, which is BEHIND an open dialog. A 5xx
     // during add-user therefore explained itself where the operator was not looking.
     // So a failure raised from inside a dialog is stated inside that dialog too —
@@ -68,9 +121,12 @@
       clearDialogFailure();
       const inside = failure(text);
       inside.dataset.dialogFailure = "true";
-      const actions = dialog.querySelector(".dialog-actions");
+      const actions = origin.closest("#node-review")?.querySelector(".dialog-actions") ||
+        origin.closest("form")?.querySelector(".dialog-actions:not([hidden] *)") ||
+        dialog.querySelector(".dialog-actions:not([hidden] *)");
       if (actions) actions.before(inside);
       else dialog.append(inside);
+      inside.scrollIntoView({block: "nearest"});
     }
     const host = slot("banner-slot");
     if (host) host.replaceChildren(failure(text));
@@ -171,6 +227,28 @@
       : "this browser would not copy — the link is selected, press copy yourself");
   });
 
+  // The confirmation lives in the same form so the SSH key never has
+  // to make a round trip in the response or go into browser storage.
+  document.body.addEventListener("htmx:afterSwap", (event) => {
+    const review = event.detail.target;
+    if (event.detail.xhr?.status === 422) {
+      document.querySelector('#default-limit-dialog[open] [aria-invalid="true"]')?.focus();
+    }
+    if (review.id !== "node-review") return;
+    const dialog = review.closest(".dialog");
+    dialog.setAttribute("aria-labelledby", "review-title");
+    dialog.querySelector(".node-inputs").hidden = true;
+    review.querySelector("#review-title").focus();
+  });
+  document.body.addEventListener("click", (event) => {
+    if (!event.target.closest("[data-revise-node]")) return;
+    const dialog = event.target.closest(".dialog");
+    dialog.querySelector("#node-review").replaceChildren();
+    dialog.setAttribute("aria-labelledby", "add-node-title");
+    dialog.querySelector(".node-inputs").hidden = false;
+    dialog.querySelector("#node-name").focus();
+  });
+
   // A screen change closes any open dialog (design/README.md: "Modals close on
   // route change") and clears a stale failure banner.
   document.body.addEventListener("htmx:beforeRequest", (event) => {
@@ -215,8 +293,20 @@
     if (dialog && dialog.firstElementChild) return;
     shown.scrollIntoView({ block: "nearest" });
   });
+  let returnFocus;
+  document.addEventListener("htmx:beforeRequest", (event) => {
+    if (event.detail.target?.id === "dialog-slot" && !event.detail.elt.closest(".dialog")) {
+      returnFocus = event.detail.elt;
+    }
+  });
   watch("dialog-slot", (host) => {
     const dialog = host.querySelector(".dialog");
+    const app = document.querySelector(".app");
+    if (app) app.inert = !!dialog?.matches(".dialog-sheet");
+    if (!dialog && returnFocus) {
+      if (returnFocus.isConnected) returnFocus.focus();
+      returnFocus = null;
+    }
     if (!dialog) return;
     // A REFUSED CONTROL FIRST, and only then the first one. A dialog taller than the
     // window comes back from a 422 scrolled to the top, because the swap replaced the
@@ -235,9 +325,28 @@
       'input[aria-invalid="true"], select[aria-invalid="true"], ' +
       'textarea[aria-invalid="true"]'
     );
-    const first = refused || dialog.querySelector("input, textarea, select, button");
-    if (first) first.focus();
+    const error = refused || dialog.querySelector("[data-access-error]");
+    if (error) {
+      const details = error.closest("details");
+      if (details) details.open = true;
+      error.focus();
+      (error.closest(".field, .tuning-field") || error).scrollIntoView({block: "center"});
+      return;
+    }
+    // A close button precedes the fields. Start in the first editable box,
+    // leaving closed disclosures and unavailable choices out of the search.
+    const first = dialog.querySelector("[data-initial-focus]") ||
+      dialog.querySelector(":is(input:not([type=hidden], [readonly]), textarea, select)" +
+        ":not(:disabled, [hidden] *, details:not([open]) *)") ||
+      dialog.querySelector(".dialog-actions button:enabled") || dialog.querySelector(".access-close");
+    first?.focus();
   });
+
+  // Native validation can reject a value after its disclosure was closed.
+  document.addEventListener("invalid", (event) => {
+    const details = event.target.closest(".dlg-content details");
+    if (details) details.open = true;
+  }, true);
 
   // A form that renders one group of fields per choice, and shows the chosen one.
   // Generic on purpose: the select says which group it drives with
@@ -246,8 +355,27 @@
   // ONLY — the server filters the submitted fields to the chosen transport's own
   // list, so a browser with this script dead still establishes the right hop.
   document.body.addEventListener("change", (event) => {
+    const input = event.target;
+    if (input.matches(".access-dialog [name=allPublic], .access-dialog [name=scope]")) {
+      const all = input.name === "allPublic";
+      const choices = input.form.querySelector(all ? "#individualPublic" : "[data-node-picks]");
+      choices.hidden = choices.disabled = all ? input.checked : input.value !== "pick";
+    }
+    if (input.matches("#node-visibility")) {
+      const field = input.form.querySelector("[data-node-recipient]");
+      field.hidden = field.querySelector("select").disabled = input.value !== "private";
+    }
     if (event.target.matches("#node-owner")) {
       event.target.form.querySelector('[type="submit"]').disabled = !event.target.value;
+    }
+    if (input.matches("#enable-node, [data-transport-select]")) {
+      const effect = input.form?.querySelector("#enable-effect");
+      if (effect) {
+        const {node_id, transport_name} = input.form.elements;
+        const scope = node_id.selectedOptions[0]?.dataset.audience;
+        const delivery = transport_name.selectedOptions[0]?.dataset.delivery;
+        effect.textContent = scope && delivery ? scope + " " + delivery : "";
+      }
     }
     const select = event.target.closest("[data-transport-select]");
     if (!select) return;
@@ -255,6 +383,7 @@
     if (!form) return;
     for (const group of form.querySelectorAll("[data-transport-group]")) {
       group.hidden = group.dataset.transportGroup !== select.value;
+      if (group.matches("fieldset")) group.disabled = group.hidden;
     }
   });
 
@@ -267,6 +396,8 @@
     if (event.detail.xhr.status === 422) {
       event.detail.shouldSwap = true;
       event.detail.isError = false;
+    } else if (event.detail.shouldSwap) {
+      event.detail.target.closest("#default-limit-dialog")?.close();
     }
   });
 
@@ -276,7 +407,22 @@
   // `event.detail.elt` is the element whose request failed — the form inside the
   // add-user dialog, say — which is how showFailure knows whether a dialog is in
   // front of the banner.
-  const failed = (message) => (event) => showFailure(message, event.detail.elt);
+  // A lost confirmation may have committed. Discard its ticket before retrying.
+  function unknownHop(event) {
+    const form = event.detail.elt.closest("[data-hop-review]");
+    if (!form) return false;
+    form.querySelector("[name=confirmation]")?.remove();
+    form.querySelectorAll("button:not([data-close-dialog])").forEach(button => button.remove());
+    const reload = document.createElement("a");
+    reload.href = window.location.href.split("#")[0];
+    reload.textContent = "reload configuration";
+    form.querySelector(".dialog-actions").append(reload);
+    showFailure("Hop outcome unknown. Reload and review the current configuration again.", form);
+    return true;
+  }
+  const failed = (message) => (event) => {
+    if (!unknownHop(event)) showFailure(message, event.detail.elt);
+  };
   document.body.addEventListener("htmx:sendError", failed(
     "the panel could not reach the control plane. Nothing was changed — check that " +
     "the service is running, then try again."
@@ -293,7 +439,17 @@
   // may say it, and does: a request that never left the browser changed nothing by
   // construction, and the timeout between them says the honest version of this one.
   document.body.addEventListener("htmx:responseError", (event) => {
+    if (unknownHop(event)) return;
     const code = event.detail.xhr.status;
+    if (code === 403 && event.detail.elt.closest(".access-dialog") &&
+        !event.detail.elt.matches('form[action$="/link-limit"]')) {
+      showFailure("Reopen the dialog and try again.", event.detail.elt);
+      return;
+    }
+    if (code === 403 && event.detail.elt.matches('form[action$="/link-limit"]')) {
+      showFailure("Reopen the link limit form and try again.", event.detail.elt);
+      return;
+    }
     showFailure(
       `the control plane could not complete that request (${code}). It may have got ` +
       "part way, so reload the page and check before trying it again; the container's " +

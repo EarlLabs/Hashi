@@ -11,19 +11,47 @@ HOW:  Pydantic v2. Node and user responses carry no secret at all; the one place
 
 import datetime
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from control.app.services.node_labels import COUNTRY_CODES
 from control.app.settings import MAX_USER_LINK_LIMIT
 
 
-class NodeCreate(BaseModel):
-    """What the operator supplies to register a node."""
+class NodeLabels(BaseModel):
+    """Only the fields editable without a host move or an access change."""
 
     model_config = ConfigDict(extra="forbid")
 
     name: str = Field(min_length=1, max_length=64)
-    address: str = Field(min_length=1, max_length=255)
     location_label: str = Field(min_length=1, max_length=64)
+    provider: str | None = Field(default=None, max_length=60)
+
+    country: str | None = None
+
+    @field_validator("country")
+    @classmethod
+    def country_code(cls, value: str | None) -> str | None:
+        if not value:
+            return None
+        if not value.isascii() or value.upper() not in COUNTRY_CODES:
+            raise ValueError("Enter a two-letter ISO country code.")
+        return value.upper()
+
+    @field_validator(
+        "name", "provider", "location_label", "address", "ssh_host", "resolver", "ssh_user",
+        check_fields=False,
+    )
+    @classmethod
+    def valid_text(cls, value):
+        if isinstance(value, str) and "\x00" in value:
+            raise ValueError("Invalid text.")
+        return value
+
+
+class NodeCreate(NodeLabels):
+    """What the operator supplies to register a node."""
+
+    address: str = Field(min_length=1, max_length=255)
 
     # Where this node's users' destination names are looked up once it dials a hop — M16.
     # Optional because a node with no hop never uses it. WHETHER IT CAN CARRY A LOOKUP is

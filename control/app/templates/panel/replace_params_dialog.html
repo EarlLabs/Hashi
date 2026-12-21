@@ -1,3 +1,4 @@
+{% from "panel/access_dialog.html" import dialog_header %}
 {#
   "Replace parameters" — item 24's form, in the console.
 
@@ -52,10 +53,10 @@
 </div>
 {% endmacro %}
 <div class="dialog-backdrop">
-  <div class="dialog dialog-wide blueprint" role="dialog" aria-modal="true"
+  <div class="dialog dialog-wide dialog-sheet" role="dialog" aria-modal="true"
        aria-labelledby="replace-params-title">
-    <div class="dialog-title" id="replace-params-title">Replace parameters</div>
-    <form class="dialog-form" hx-post="/panel/keys/{{ key.id }}/params"
+    {% call dialog_header('replace-params-title') %}Replace parameters{% endcall %}
+    <form class="dlg-content dialog-form" hx-post="/panel/keys/{{ key.id }}/params"
           hx-target="#dialog-slot" hx-swap="innerHTML">
 
       {% if failure %}
@@ -64,7 +65,7 @@
         changed, or a complaint the form has no box to land on. Same treatment as a
         field error because it is the same thing: a request that was refused.
       #}
-      <div class="field-error" role="alert">{{ failure }}</div>
+      <div class="field-error" role="alert" tabindex="-1" data-access-error>{{ failure }}</div>
       {% endif %}
 
       {% if boxes %}
@@ -97,8 +98,8 @@
       #}
       {% if key.for_users %}
       <div class="dialog-body text-muted">
-        The node is re-rendered and pushed as soon as you submit. Users keep the same
-        link and pick this up the next time their client refreshes it.
+        The node is re-rendered and pushed as soon as you submit.
+        Users keep the same link. {{ key.effect }}
       </div>
       {% else %}
       <div class="dialog-body text-muted">
@@ -128,6 +129,5 @@
       </div>
       {% endif %}
     </form>
-    {% include "panel/corners.html" %}
   </div>
 </div>

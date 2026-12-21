@@ -54,11 +54,16 @@
         "title": "Body_add_user_link_panel_users__user_id__links_post",
         "type": "object"
       },
-      "Body_create_node_panel_nodes_post": {
+      "Body_create_node_panel_nodes_confirm_post": {
         "properties": {
           "address": {
             "default": "",
             "title": "Address",
+            "type": "string"
+          },
+          "country": {
+            "default": "",
+            "title": "Country",
             "type": "string"
           },
           "location_label": {
@@ -71,10 +76,36 @@
             "title": "Name",
             "type": "string"
           },
+          "owner": {
+            "default": "",
+            "title": "Owner",
+            "type": "string"
+          },
+          "provider": {
+            "default": "",
+            "title": "Provider",
+            "type": "string"
+          },
           "resolver": {
             "default": "",
             "title": "Resolver",
             "type": "string"
+          },
+          "review": {
+            "default": "",
+            "title": "Review",
+            "type": "string"
+          },
+          "role": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Role"
           },
           "ssh_host": {
             "default": "",
@@ -95,9 +126,117 @@
             "default": "",
             "title": "Ssh User",
             "type": "string"
+          },
+          "stage": {
+            "default": "",
+            "title": "Stage",
+            "type": "string"
+          },
+          "visibility": {
+            "default": "public",
+            "title": "Visibility",
+            "type": "string"
+          }
+        },
+        "title": "Body_create_node_panel_nodes_confirm_post",
+        "type": "object"
+      },
+      "Body_create_node_panel_nodes_post": {
+        "properties": {
+          "address": {
+            "default": "",
+            "title": "Address",
+            "type": "string"
+          },
+          "country": {
+            "default": "",
+            "title": "Country",
+            "type": "string"
+          },
+          "location_label": {
+            "default": "",
+            "title": "Location Label",
+            "type": "string"
+          },
+          "name": {
+            "default": "",
+            "title": "Name",
+            "type": "string"
+          },
+          "owner": {
+            "default": "",
+            "title": "Owner",
+            "type": "string"
+          },
+          "provider": {
+            "default": "",
+            "title": "Provider",
+            "type": "string"
+          },
+          "resolver": {
+            "default": "",
+            "title": "Resolver",
+            "type": "string"
+          },
+          "review": {
+            "default": "",
+            "title": "Review",
+            "type": "string"
+          },
+          "role": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Role"
+          },
+          "ssh_host": {
+            "default": "",
+            "title": "Ssh Host",
+            "type": "string"
+          },
+          "ssh_port": {
+            "default": "",
+            "title": "Ssh Port",
+            "type": "string"
+          },
+          "ssh_private_key": {
+            "default": "",
+            "title": "Ssh Private Key",
+            "type": "string"
+          },
+          "ssh_user": {
+            "default": "",
+            "title": "Ssh User",
+            "type": "string"
+          },
+          "stage": {
+            "default": "",
+            "title": "Stage",
+            "type": "string"
+          },
+          "visibility": {
+            "default": "public",
+            "title": "Visibility",
+            "type": "string"
           }
         },
         "title": "Body_create_node_panel_nodes_post",
+        "type": "object"
+      },
+      "Body_create_scoped_link_panel_users__user_id__links_new_post": {
+        "properties": {
+          "csrf_token": {
+            "default": "",
+            "title": "Csrf Token",
+            "type": "string"
+          }
+        },
+        "title": "Body_create_scoped_link_panel_users__user_id__links_new_post",
         "type": "object"
       },
       "Body_create_user_panel_users_post": {
@@ -116,6 +255,42 @@
         "title": "Body_create_user_panel_users_post",
         "type": "object"
       },
+      "Body_edit_node_panel_nodes__node_id__edit_post": {
+        "properties": {
+          "confirmation": {
+            "default": "",
+            "title": "Confirmation",
+            "type": "string"
+          },
+          "country": {
+            "default": "",
+            "title": "Country",
+            "type": "string"
+          },
+          "location_label": {
+            "default": "",
+            "title": "Location Label",
+            "type": "string"
+          },
+          "name": {
+            "default": "",
+            "title": "Name",
+            "type": "string"
+          },
+          "provider": {
+            "default": "",
+            "title": "Provider",
+            "type": "string"
+          },
+          "version": {
+            "default": "",
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "title": "Body_edit_node_panel_nodes__node_id__edit_post",
+        "type": "object"
+      },
       "Body_login_submit_panel_login_post": {
         "properties": {
           "password": {
@@ -132,6 +307,22 @@
           "password"
         ],
         "title": "Body_login_submit_panel_login_post",
+        "type": "object"
+      },
+      "Body_panel_host_panel_overview_panel_host_post": {
+        "properties": {
+          "csrf_token": {
+            "default": "",
+            "title": "Csrf Token",
+            "type": "string"
+          },
+          "host": {
+            "default": "",
+            "title": "Host",
+            "type": "string"
+          }
+        },
+        "title": "Body_panel_host_panel_overview_panel_host_post",
         "type": "object"
       },
       "Body_reach_node_panel_reach_post": {
@@ -202,6 +393,17 @@
         "title": "Body_routing_add_suggestion_panel_routing_suggestions_post",
         "type": "object"
       },
+      "Body_routing_edit_entry_panel_routing_entries__entry_id__edit_post": {
+        "properties": {
+          "which": {
+            "default": "",
+            "title": "Which",
+            "type": "string"
+          }
+        },
+        "title": "Body_routing_edit_entry_panel_routing_entries__entry_id__edit_post",
+        "type": "object"
+      },
       "Body_routing_lookup_panel_routing_lookup_post": {
         "properties": {
           "destination": {
@@ -240,6 +442,39 @@
         "title": "Body_save_default_link_limit_panel_settings_link_limit_post",
         "type": "object"
       },
+      "Body_save_link_access_panel_users__user_id__links__link_id__access_post": {
+        "properties": {
+          "csrf_token": {
+            "default": "",
+            "title": "Csrf Token",
+            "type": "string"
+          }
+        },
+        "title": "Body_save_link_access_panel_users__user_id__links__link_id__access_post",
+        "type": "object"
+      },
+      "Body_save_scoped_user_panel_users_new_post": {
+        "properties": {
+          "csrf_token": {
+            "default": "",
+            "title": "Csrf Token",
+            "type": "string"
+          }
+        },
+        "title": "Body_save_scoped_user_panel_users_new_post",
+        "type": "object"
+      },
+      "Body_save_user_access_panel_users__user_id__access_post": {
+        "properties": {
+          "csrf_token": {
+            "default": "",
+            "title": "Csrf Token",
+            "type": "string"
+          }
+        },
+        "title": "Body_save_user_access_panel_users__user_id__access_post",
+        "type": "object"
+      },
       "Body_set_node_direct_panel_nodes__node_id__direct_post": {
         "properties": {
           "on": {
@@ -269,6 +504,11 @@
       },
       "Body_set_node_ssh_key_panel_nodes__node_id__ssh_key_post": {
         "properties": {
+          "review": {
+            "default": "",
+            "title": "Review",
+            "type": "string"
+          },
           "ssh_private_key": {
             "default": "",
             "title": "Ssh Private Key",
@@ -749,6 +989,17 @@
             "title": "Address",
             "type": "string"
           },
+          "country": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Country"
+          },
           "location_label": {
             "maxLength": 64,
             "minLength": 1,
@@ -760,6 +1011,18 @@
             "minLength": 1,
             "title": "Name",
             "type": "string"
+          },
+          "provider": {
+            "anyOf": [
+              {
+                "maxLength": 60,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Provider"
           },
           "resolver": {
             "anyOf": [
@@ -812,8 +1075,8 @@
         },
         "required": [
           "name",
-          "address",
-          "location_label"
+          "location_label",
+          "address"
         ],
         "title": "NodeCreate",
         "type": "object"
@@ -2729,7 +2992,7 @@
     },
     "/panel/": {
       "get": {
-        "description": "Overview \u2014 the fleet's health, in facts about the fleet and never about a person.",
+        "description": "The map can refresh independently, without fetching the overview previews.",
         "operationId": "overview_panel__get",
         "responses": {
           "200": {
@@ -2748,7 +3011,7 @@
     },
     "/panel/audit": {
       "get": {
-        "description": "Audit log \u2014 what the operator changed, in plain words.\n\nThree columns, and the design's fourth one \u2014 ``source`` \u2014 does not exist:\n``docs/decisions.md`` (2026-09-11) drops it outright rather than leaving it blank,\nbecause an address of a person against a time is the record the charter says is\nabsent here. TIME is when the change committed, ACTOR is the configured operator\nRENDERED rather than stored (there is one, so the column cannot vary), and EVENT is\na sentence composed in ``panel/wording.py`` from a machine key and two labels.\n\nEvery cell passes the test this console applies to every cell (``docs/decisions.md``,\n2026-09-09): *does it move when a user connects?* None of them does, and that is a\nproperty of the table rather than of this route \u2014 the delivery endpoint writes no row\nat all, which has a scenario of its own in both suites.\n\nIt reads the trail through ``console.trail_entries`` rather than through\n``services/audit``, and the reason is mechanical as well as tidy:\n``test_no_route_writes_the_trail`` refuses the audit service and the model anywhere\nunder ``api/`` or ``panel/``, so a route that reached for the table directly would go\nred whether it read it or wrote it. The rule is stronger than the thing it is aimed\nat, deliberately.\n\nTHE FIRST CONSOLE SCREEN SINCE M9.5 WITH A SESSION AGAIN. Transports and Settings\nhave none; this one is a fact about the fleet, so it queries. No self-swapping\nfragment and no ``-changed`` trigger: nothing an operator can do from this screen\nchanges what is on it, and every mutation that WOULD is on another screen, which\nthey will navigate back from \u2014 a refresh URL here would exist only to be listed.",
+        "description": "Show operator changes with their UTC timestamps, newest first.",
         "operationId": "audit_screen_panel_audit_get",
         "responses": {
           "200": {
@@ -2803,7 +3066,7 @@
     },
     "/panel/hops/new": {
       "get": {
-        "description": "The empty establish-hop dialog. It needs the fleet: two of its three questions\nare which node.",
+        "description": "Resolve a connector drop against the current fleet before opening a dialog.",
         "operationId": "establish_hop_dialog_panel_hops_new_get",
         "responses": {
           "200": {
@@ -2837,6 +3100,82 @@
           }
         },
         "summary": "Hops Table"
+      }
+    },
+    "/panel/hops/{hop_id}/edit": {
+      "get": {
+        "operationId": "edit_hop_dialog_panel_hops__hop_id__edit_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "hop_id",
+            "required": true,
+            "schema": {
+              "title": "Hop Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Edit Hop Dialog"
+      },
+      "post": {
+        "operationId": "edit_hop_panel_hops__hop_id__edit_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "hop_id",
+            "required": true,
+            "schema": {
+              "title": "Hop Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Edit Hop"
       }
     },
     "/panel/hops/{node_transport_id}/dissolve": {
@@ -3201,7 +3540,7 @@
         "summary": "Nodes Screen"
       },
       "post": {
-        "description": "Register a node from the console's dialog.\n\nUntil M9.6 this one route had two answers: the console's, and a 303 back to the\npre-redesign form at ``/panel/fleet``, which was a plain browser POST and so could\nbe told apart by a header. The page is gone and so is the redirect \u2014 the console\nasks with htmx and gets the console's answer: the dialog closes, a toast names the\nnode, and the table refreshes itself.\n\nEvery field arrives as text, including the port, and every one of them is checked\nby ``schemas.NodeCreate`` \u2014 the API's own model, so the two surfaces cannot drift\nabout what a node record may contain. Before M9 this route trusted the form: an\nover-long name reached the column and came back as an opaque 500, which is exactly\nthe defect M8 fixed one screen over for a nickname.",
+        "description": "Check the guided form, then revalidate on confirmation.\n\nKeep direct registration for existing POST callers without a stage.",
         "operationId": "create_node_panel_nodes_post",
         "requestBody": {
           "content": {
@@ -3237,9 +3576,46 @@
         "summary": "Create Node"
       }
     },
+    "/panel/nodes/confirm": {
+      "post": {
+        "description": "Check the guided form, then revalidate on confirmation.\n\nKeep direct registration for existing POST callers without a stage.",
+        "operationId": "create_node_panel_nodes_confirm_post",
+        "requestBody": {
+          "content": {
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_create_node_panel_nodes_confirm_post"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Node"
+      }
+    },
     "/panel/nodes/new": {
       "get": {
-        "description": "The empty add-node dialog. No session work: it asks for a record, not a fleet.",
         "operationId": "add_node_dialog_panel_nodes_new_get",
         "responses": {
           "200": {
@@ -3402,6 +3778,92 @@
         "summary": "Set Node Direct"
       }
     },
+    "/panel/nodes/{node_id}/edit": {
+      "get": {
+        "operationId": "edit_node_dialog_panel_nodes__node_id__edit_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "node_id",
+            "required": true,
+            "schema": {
+              "title": "Node Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Edit Node Dialog"
+      },
+      "post": {
+        "description": "Keep the original version on refusal, including across confirmation.",
+        "operationId": "edit_node_panel_nodes__node_id__edit_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "node_id",
+            "required": true,
+            "schema": {
+              "title": "Node Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_edit_node_panel_nodes__node_id__edit_post"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Edit Node"
+      }
+    },
     "/panel/nodes/{node_id}/owner": {
       "get": {
         "description": "Who receives a node: everyone, or one user.",
@@ -3518,6 +3980,46 @@
           }
         },
         "summary": "Probe Node"
+      }
+    },
+    "/panel/nodes/{node_id}/profile": {
+      "get": {
+        "description": "The Overview inspector on its own, with the existing node edit operations.",
+        "operationId": "fleet_profile_panel_nodes__node_id__profile_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "node_id",
+            "required": true,
+            "schema": {
+              "title": "Node Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Fleet Profile"
       }
     },
     "/panel/nodes/{node_id}/resolver": {
@@ -3878,6 +4380,44 @@
         "summary": "Overview Body"
       }
     },
+    "/panel/overview/panel-host": {
+      "post": {
+        "description": "Save an authenticated operator's map choice and keep the panel selected.",
+        "operationId": "panel_host_panel_overview_panel_host_post",
+        "requestBody": {
+          "content": {
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_panel_host_panel_overview_panel_host_post"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Panel Host"
+      }
+    },
     "/panel/reach": {
       "post": {
         "description": "Apply ONE node through the fan-out, and answer with its row \u2014 M32.\n\nPressed three ways, all with the same meaning: by the add dialog for each node its new\nusers were given (``node`` carries the ones still to do, first is applied now), by a\nrow's retry, and by the \"Apply <node>\" button in the not-pushed block inside the link\ndialog. Always ``onboarding.reach``, so always ``only_if_serving``: nothing on this\npath puts a node into service \u2014 that is the Nodes screen's apply, and a node not\nserving is reported here and left alone.\n\nThe answer is the node's result row, then \u2014 when ``node`` named more \u2014 the next\nnode's pending row, which asks for itself the moment it is swapped in; so the dialog\nreaches its nodes one after another with each result on screen as it lands. When\n``user`` is given (the add dialog), the line saying where their link works is\nre-measured and swapped out of band after every node.\n\nThe row's sentence is composed from the failure's KIND only, after the node's NAME the\nrow already shows (``onboarding.why_not_reached_after_its_name``): a failure's own\nmessage can carry an upstream checker's output, which is known to quote the node's\nprivate key. The Nodes screen's\napply is where the full reason is read, and every sentence ends there.",
@@ -4027,6 +4567,91 @@
           }
         },
         "summary": "Routing Entry Dialog"
+      }
+    },
+    "/panel/routing/entries/{entry_id}/edit": {
+      "get": {
+        "operationId": "routing_edit_dialog_panel_routing_entries__entry_id__edit_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "entry_id",
+            "required": true,
+            "schema": {
+              "title": "Entry Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Routing Edit Dialog"
+      },
+      "post": {
+        "operationId": "routing_edit_entry_panel_routing_entries__entry_id__edit_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "entry_id",
+            "required": true,
+            "schema": {
+              "title": "Entry Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_routing_edit_entry_panel_routing_entries__entry_id__edit_post"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Routing Edit Entry"
       }
     },
     "/panel/routing/entries/{entry_id}/remove": {
@@ -4480,7 +5105,7 @@
     },
     "/panel/transports": {
       "get": {
-        "description": "Transports \u2014 what this image can speak, and what each protocol survives.\n\nRead-only, and the only console screen that takes no session: its whole content is\ndiscovered from the packages under ``edge/transports/``, so there is nothing about\nthe fleet on it and nothing a query could add. It also has no self-swapping\nfragment for the same reason \u2014 the other three screens have one so a mutation can\nrefresh them, and no mutation in this panel can change which protocols the image\nships. A ``/panel/transports/table`` URL would exist only to be listed.\n\nNote that ``GET /panel/transports`` cannot collide with the withdraw and offer\nroutes on ``/panel/transports/{node_transport_id}/...`` further up: different shape,\nand a different subject \u2014 this screen is about the protocols the IMAGE ships, those\nare about one row on one node.",
+        "description": "Listeners belong to the fleet. The protocol catalog belongs to the image.",
         "operationId": "transports_screen_panel_transports_get",
         "responses": {
           "200": {
@@ -4497,9 +5122,66 @@
         "summary": "Transports Screen"
       }
     },
+    "/panel/transports/new": {
+      "get": {
+        "operationId": "transport_picker_panel_transports_new_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "node_id",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Node Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Transport Picker"
+      },
+      "post": {
+        "description": "Adapt the placement controls to the same prefixed form as the node editor.",
+        "operationId": "place_transport_panel_transports_new_post",
+        "responses": {
+          "200": {
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Place Transport"
+      }
+    },
     "/panel/transports/{node_transport_id}/offer": {
       "post": {
-        "description": "Put a withdrawn transport back into every user's link. No confirmation: it takes\nnothing away, and what it gives is stated on the row the button sits on.",
+        "description": "Restore a withdrawn transport to eligible links. No confirmation: it takes\nnothing away, and what it gives is stated on the row the button sits on.",
         "operationId": "offer_transport_panel_transports__node_transport_id__offer_post",
         "parameters": [
           {
@@ -4655,7 +5337,7 @@
         "summary": "Withdraw Transport Dialog"
       },
       "post": {
-        "description": "Take one transport out of every user's subscription \u2014 criterion 3's other half.\n\nOn this path rather than the pre-redesign page's ``POST /transports/{id}/state``\nonly until M9.6 deleted that page; the direction stays in the URL rather than in a\nfield for the reason ``_set_offered`` gives.",
+        "description": "Withdraw a transport from eligible links \u2014 criterion 3's other half.\n\nOn this path rather than the pre-redesign page's ``POST /transports/{id}/state``\nonly until M9.6 deleted that page; the direction stays in the URL rather than in a\nfield for the reason ``_set_offered`` gives.",
         "operationId": "withdraw_transport_panel_transports__node_transport_id__withdraw_post",
         "parameters": [
           {
@@ -4750,7 +5432,6 @@
     },
     "/panel/users/new": {
       "get": {
-        "description": "The empty add-user dialog \u2014 and, since M17.2, whether there is room for one.\n\nIT TAKES A SESSION NOW, which the \"it asks for one field\" version deliberately did\nnot. Creating a user grants them an address on every serving transport that hands out\none, so a full pool anywhere in the fleet refuses every submission of this form. The\ndialog asks the same question the service asks (``console.full_pools``, which is\n``addresses.shortfalls(extra=1)``) and draws no submit button when the answer is not\nempty: a control whose only outcome is a refusal is worse than the sentence that\nexplains why there is no control.",
         "operationId": "add_user_dialog_panel_users_new_get",
         "responses": {
           "200": {
@@ -4765,6 +5446,41 @@
           }
         },
         "summary": "Add User Dialog"
+      },
+      "post": {
+        "operationId": "save_scoped_user_panel_users_new_post",
+        "requestBody": {
+          "content": {
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_save_scoped_user_panel_users_new_post"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Save Scoped User"
       }
     },
     "/panel/users/table": {
@@ -4784,6 +5500,91 @@
           }
         },
         "summary": "Users Table"
+      }
+    },
+    "/panel/users/{user_id}/access": {
+      "get": {
+        "operationId": "user_access_dialog_panel_users__user_id__access_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "title": "User Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "User Access Dialog"
+      },
+      "post": {
+        "operationId": "save_user_access_panel_users__user_id__access_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "title": "User Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_save_user_access_panel_users__user_id__access_post"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Save User Access"
       }
     },
     "/panel/users/{user_id}/link-limit": {
@@ -4917,6 +5718,194 @@
           }
         },
         "summary": "Add User Link"
+      }
+    },
+    "/panel/users/{user_id}/links/new": {
+      "get": {
+        "operationId": "new_link_dialog_panel_users__user_id__links_new_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "title": "User Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "New Link Dialog"
+      },
+      "post": {
+        "operationId": "create_scoped_link_panel_users__user_id__links_new_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "title": "User Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_create_scoped_link_panel_users__user_id__links_new_post"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Scoped Link"
+      }
+    },
+    "/panel/users/{user_id}/links/{link_id}/access": {
+      "get": {
+        "operationId": "edit_link_dialog_panel_users__user_id__links__link_id__access_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "title": "User Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "link_id",
+            "required": true,
+            "schema": {
+              "title": "Link Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Edit Link Dialog"
+      },
+      "post": {
+        "operationId": "save_link_access_panel_users__user_id__links__link_id__access_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "title": "User Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "link_id",
+            "required": true,
+            "schema": {
+              "title": "Link Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_save_link_access_panel_users__user_id__links__link_id__access_post"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Save Link Access"
       }
     },
     "/panel/users/{user_id}/links/{link_id}/revoke": {

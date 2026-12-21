@@ -1,3 +1,4 @@
+{% from "panel/access_dialog.html" import dialog_header %}
 {#
   "Set this node's resolver" — M16, and the one edit a node record admits after it is
   registered.
@@ -22,10 +23,10 @@
   which is the hardcoded address CLAUDE.md forbids, arriving through markup.
 #}
 <div class="dialog-backdrop">
-  <div class="dialog blueprint" role="dialog" aria-modal="true"
+  <div class="dialog dialog-sheet" role="dialog" aria-modal="true"
        aria-labelledby="node-resolver-title">
-    <div class="dialog-title" id="node-resolver-title">Set this node's resolver</div>
-    <form class="dialog-form" hx-post="/panel/nodes/{{ node.id }}/resolver"
+    {% call dialog_header("node-resolver-title") %}Set this node's resolver{% endcall %}
+    <form class="dlg-content dialog-form" hx-post="/panel/nodes/{{ node.id }}/resolver"
           hx-target="#dialog-slot" hx-swap="innerHTML">
       <div class="field">
         <label for="node-resolver">resolver</label>
@@ -60,6 +61,5 @@
         <button class="btn btn-primary" type="submit">set resolver</button>
       </div>
     </form>
-    {% include "panel/corners.html" %}
   </div>
 </div>

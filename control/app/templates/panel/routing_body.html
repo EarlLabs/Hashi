@@ -1,34 +1,54 @@
+{% from "panel/table.html" import table %}
 {#
   The Routing screen's content, on its own so a change — or a fetch running beside the
   request that started it — can redraw it. Listens for `routing-changed`; while a fetch is
   running it also asks again every two seconds, and stops asking the moment the redraw
   says the fetch is done (the attribute is only written while `fetching`).
 
-  `hx-disinherit="hx-indicator"` for hops_table.html's reason: the skeleton belongs to
+  `hx-disinherit="hx-indicator hx-swap"` for hops_table.html's reason: the skeleton belongs to
   this element's own refresh and to nothing inside it.
 #}
 <div id="routing-body" class="stack-8"
      hx-get="/panel/routing/body"
      hx-trigger="routing-changed from:body{% if fetching %}, every 2s{% endif %}"
      hx-target="this" hx-swap="outerHTML" hx-indicator="this"
-     hx-disinherit="hx-indicator">
+     hx-disinherit="hx-indicator hx-swap">
   <div class="loading" aria-hidden="true">
     <div class="skeleton-row"></div>
     <div class="skeleton-row"></div>
   </div>
-  <div class="loaded stack-8">
-
-    {# --- the entries this applies to, and the cost, said where it is decided --- #}
-    <section class="card blueprint stack-6">
+  <div class="loaded screen-enter">
+    <div class="bar">
+      <h3 id="table-heading">Routing rules</h3>
+      <button class="btn btn-secondary" type="button" title="add entry"
+              hx-get="/panel/routing/entries/new" hx-target="#dialog-slot">add rule</button>
+    </div>
+    <p class="hint-form">Rules choose which destinations the entry reaches directly and which go through a hop.</p>
+    {% call table(['Destination', 'Route'], 'No personal rules yet.' if not routing.always and not routing.never else '') %}
+      {% for which, label, entries in owner_lists %}
+      {% for entry in entries %}
+      <tr>
+        <td>{{ entry.value }}</td>
+        <td><span class="tag tag-outline" title="{{ label }}">{{ 'Direct' if which == 'always' else 'Tunnel' }}</span></td>
+        <td>
+          <button class="btn btn-secondary" type="button"
+                  hx-get="/panel/routing/entries/{{ entry.id }}/edit" hx-target="#dialog-slot">change</button>
+        </td>
+      </tr>
+      {% endfor %}
+      {% endfor %}
+    {% endcall %}
+    {% if routing.held %}<p role="status">Updates awaiting review · {{ routing.held|length }}</p>{% endif %}
+    <details id="routing-details" {% if fetching %}open{% endif %}>
+      <summary>Details · apply entries, sources and lookup</summary>
+      <div class="stack-8">
+      <p class="hint-form">Direct adds sites to the sources. Tunnel takes precedence, even over matching Direct rules.</p>
+    <section class="stack-6">
       <div class="card-head"><h4>Entries with direct sites on</h4></div>
       <div class="section-head">
         <p class="text-muted section-note">
-          On an entry with this switched on, a site on the lists below is opened from the
-          entry's own address — it sees a Russian visitor — and everything else goes
-          through the hop exactly as before. While the hop is down, listed sites still
-          open and nothing else does. The cost is the point: a listed site sees the
-          entry's address, not the leaf's. Switch it per node on the Nodes screen
-          ("direct sites").
+          Switch on “direct sites” in the node profile, then apply entries.
+          Direct sites see the entry’s address. Other destinations require a working hop.
         </p>
         <span class="row-actions">
           <button class="btn btn-secondary" type="button"
@@ -68,8 +88,7 @@
       <div class="empty">
         <div class="empty-title">No entry has direct sites on</div>
         <p class="empty-body text-muted">
-          Every site goes through the hop. The lists below are kept, and fetched at night
-          only while some entry uses them.
+          These lists take effect only on entries with direct sites enabled.
         </p>
       </div>
       {% endif %}
@@ -77,12 +96,11 @@
         Last nightly run: {{ last_run.strftime("%d %b %Y") if last_run else "not yet" }}.
         Together the lists in force hold {{ routing.size }} of the {{ routing.max_entries }}
         entries an entry's config may carry.</p>
-      {% include "panel/corners.html" %}
     </section>
 
     {# --- held updates: the owner's decision, with the diff --- #}
     {% for held in routing.held %}
-    <section class="card blueprint stack-6">
+    <section class="stack-6">
       <div class="card-head"><h4>Held: an update to {{ held.source }}</h4></div>
       <p class="section-note">
         Fetched {{ held.fetched }}, {{ held.count }} entries, and NOT in force: {{ held.reason }}
@@ -106,12 +124,11 @@
                 hx-post="/panel/routing/updates/{{ held.id }}/approve"
                 hx-target="#dialog-slot" hx-swap="innerHTML">approve</button>
       </div>
-      {% include "panel/corners.html" %}
     </section>
     {% endfor %}
 
     {# --- sources --- #}
-    <section class="card blueprint stack-6">
+    <section class="stack-6">
       <div class="card-head"><h4>Sources</h4></div>
       <div class="section-head">
         <p class="text-muted section-note">
@@ -184,44 +201,10 @@
         {% endfor %}
       </div>
       {% endif %}
-      {% include "panel/corners.html" %}
     </section>
 
-    {# --- the owner's two lists --- #}
-    <section class="card blueprint stack-6">
-      <div class="card-head"><h4>Your lists</h4></div>
-      <div class="section-head">
-        <p class="text-muted section-note">
-          <b>always direct</b> adds sites to what the sources list. <b>never direct</b>
-          keeps a site on the hop even when a source lists it, and it wins over
-          everything. A name covers every name under it; a network is an address range.
-        </p>
-        <button class="btn btn-secondary" type="button"
-                hx-get="/panel/routing/entries/new"
-                hx-target="#dialog-slot" hx-swap="innerHTML">add entry</button>
-      </div>
-      <div class="grid-2">
-        {% for which, label, entries in owner_lists %}
-        <div class="stack-6">
-          <div class="text-muted">{{ label }} — {{ entries|length }}</div>
-          {% for entry in entries %}
-          <div class="section-head">
-            <span class="mono wraps">{{ entry.value }}</span>
-            <button class="btn btn-secondary btn-sm" type="button"
-                    hx-post="/panel/routing/entries/{{ entry.id }}/remove"
-                    hx-target="#dialog-slot" hx-swap="innerHTML">remove</button>
-          </div>
-          {% else %}
-          <div class="text-muted">empty</div>
-          {% endfor %}
-        </div>
-        {% endfor %}
-      </div>
-      {% include "panel/corners.html" %}
-    </section>
-
-    {# --- the lookup: a question about the lists, answered from them and recorded nowhere --- #}
-    <section class="card blueprint stack-6">
+    {# Look up a destination without storing it. #}
+    <section class="stack-6">
       <div class="card-head"><h4>Where would it go?</h4></div>
       <form class="section-head" hx-post="/panel/routing/lookup"
             hx-target="#routing-lookup-answer" hx-swap="innerHTML">
@@ -232,7 +215,8 @@
       <div id="routing-lookup-answer" aria-live="polite"></div>
       <p class="text-muted section-note">Answered from the lists in force, for an entry
         with direct sites on. Nothing you type here is kept.</p>
-      {% include "panel/corners.html" %}
     </section>
+      </div>
+    </details>
   </div>
 </div>

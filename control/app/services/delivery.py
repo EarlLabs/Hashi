@@ -78,7 +78,7 @@ from control.app.models import (
     Subscription,
     TransportPurpose,
 )
-from control.app.services import subscriptions
+from control.app.services import access, subscriptions
 from control.app.settings import Settings
 from edge.bootstrap import NodeConnection, delivery, delivery_site, node_stack
 from edge.registry import SubscriptionFormat
@@ -337,50 +337,28 @@ async def artifacts_for_node(
     if not user_facing:
         return []
 
-    # Everyone this node actually carries. Read off the credentials rather than off the
-    # user table, so a user who holds nothing on this host contributes nothing to it —
-    # which is the same narrowing one level up from the entries themselves.
-    held = await session.execute(
-        select(Credential).where(
-            Credential.node_transport_id.in_([row.id for row in user_facing])
-        )
+    # Resolve each link independently. A sibling's material on this host
+    # confers no right to publish even an empty artifact for another link.
+    held = select(Credential.subscription_id).where(
+        Credential.node_transport_id.in_([row.id for row in user_facing]),
+        access.credential_allowed(require_serving=False),
     )
-    users = {
-        credential.user.id: credential.user
-        for credential in held.scalars().unique()
-        # A revoked user's credential rows are deleted rather than flagged, so this is
-        # the belt-and-braces filter ``render_for_node`` applies to the same rows.
-        if credential.user.is_active
-    }
-    if not users:
-        return []
-
-    live = await session.execute(
-        select(Subscription).where(Subscription.user_id.in_(users))
-    )
-    by_user: dict[str, list[Subscription]] = {}
-    for subscription in live.scalars().unique():
-        if subscription.is_active:
-            by_user.setdefault(subscription.user_id, []).append(subscription)
-
+    live = await session.scalars(select(Subscription).where(Subscription.id.in_(held)))
     artifacts: list[delivery.Artifact] = []
-    for user_id, held_subscriptions in by_user.items():
-        user = users[user_id]
-        for subscription in held_subscriptions:
-            # Every link carries its own device identity in both representations.
-            document = await subscriptions.render(
-                session, user, over=user_facing, subscription_id=subscription.id
-            )
-            archive = subscriptions.archive_of(await subscriptions.config_files_for(
-                session, user, over=user_facing, subscription_id=subscription.id
-            ))
-            name = artifact_name(node.id, subscription.token)
-            artifacts.extend([
-                delivery.Artifact(name=name, shape=SubscriptionFormat.V1_URI_LIST,
-                                  content=document.encode()),
-                delivery.Artifact(name=name, shape=SubscriptionFormat.CLIENT_CONFIG_FILE,
-                                  content=archive),
-            ])
+    for subscription in live.unique():
+        document = await subscriptions.render(
+            session, subscription.user, over=user_facing, subscription_id=subscription.id
+        )
+        archive = subscriptions.archive_of(await subscriptions.config_files_for(
+            session, subscription.user, over=user_facing, subscription_id=subscription.id
+        ))
+        name = artifact_name(node.id, subscription.token)
+        artifacts.extend([
+            delivery.Artifact(name=name, shape=SubscriptionFormat.V1_URI_LIST,
+                              content=document.encode()),
+            delivery.Artifact(name=name, shape=SubscriptionFormat.CLIENT_CONFIG_FILE,
+                              content=archive),
+        ])
     return artifacts
 
 
@@ -403,8 +381,13 @@ echo absent""")
 
 async def owner_artifact_hashes(session: AsyncSession, node: Node, owner_id: str) -> list[str]:
     """Only hashes of allowed filenames travel to the host, never a new fetch credential."""
+    local = select(Credential.subscription_id).join(
+        NodeTransport, NodeTransport.id == Credential.node_transport_id
+    ).where(NodeTransport.node_id == node.id, access.credential_allowed())
+    pending = select(PendingWithdrawal.subscription_id).where(PendingWithdrawal.node_id == node.id)
     tokens = await session.scalars(select(Subscription.token).where(
-        Subscription.user_id == owner_id, Subscription.revoked_at.is_(None)
+        Subscription.user_id == owner_id, Subscription.id.in_(local),
+        Subscription.id.not_in(pending),
     ))
     return [
         hashlib.sha256((artifact_name(node.id, token) + suffix).encode()).hexdigest()
@@ -421,7 +404,7 @@ async def unaffected_artifact_hashes(
     pending = select(PendingWithdrawal.subscription_id).where(PendingWithdrawal.node_id == node.id)
     local = select(Credential.subscription_id).join(
         NodeTransport, NodeTransport.id == Credential.node_transport_id
-    ).where(NodeTransport.node_id == node.id)
+    ).where(NodeTransport.node_id == node.id, access.credential_allowed())
     tokens = await session.scalars(select(Subscription.token).where(
         Subscription.id.in_(local), Subscription.revoked_at.is_(None), Subscription.id.not_in(held),
         Subscription.id.not_in(pending),

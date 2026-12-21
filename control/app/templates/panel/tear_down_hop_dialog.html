@@ -1,3 +1,4 @@
+{% from "panel/access_dialog.html" import dialog_header %}
 {#
   Confirming a tear-down.
 
@@ -14,37 +15,39 @@
   been decommissioned.
 #}
 <div class="dialog-backdrop">
-  <div class="dialog blueprint" role="dialog" aria-modal="true"
+  <div class="dialog dialog-sheet" role="dialog" aria-modal="true"
        aria-labelledby="tear-down-title">
-    <div class="dialog-title" id="tear-down-title">Tear down this hop?</div>
-    <div class="dialog-body">
-      {% if hop.dedicated and hop.state == "incomplete" %}
-      Only the {{ "leaf" if hop.leaf_node else "entry" }} end remains.
-      Remove it{% if hop.listener_name %} and the dedicated listener {{ hop.listener_name }} on {{ hop.entry_node }}{% endif %}{% if hop.apply_hosts %} and apply {{ hop.apply_hosts|join(" and ") }}{% endif %}.
-      {% elif hop.dedicated %}
-      Remove {% if hop.listener_name %}the dedicated listener {{ hop.listener_name }} and its tunnel{% else %}the dedicated tunnel{% endif %} for {{ hop.leaf_node or "the missing exit" }}
-      via {{ hop.entry_node }}. {% if hop.apply_hosts %}Apply {{ hop.apply_hosts|join(" and ") }} to withdraw this route.{% endif %}
-      {% else %}
-      Both ends go — {{ hop.entry_node }}
-      {%- if hop.leaf_node %} and {{ hop.leaf_node }}{% endif %}. Until you re-apply
-      them, each still holds a tunnel to an exit that is no longer configured, and
-      traffic arriving at the first one gets no exit at all rather than leaving from
-      the network it arrived on. That is deliberate; it is also what a user sees as
-      the node having stopped working.
-      {% endif %}
+    {% call dialog_header("tear-down-title") %}Tear down this hop?{% endcall %}
+    <div class="dlg-content">
+      <div class="dialog-body">
+        {% if hop.state == "incomplete" %}
+        Only the {{ "leaf" if hop.leaf_node else "entry" }} end remains.
+        Remove it{% if hop.listener_name %} and the dedicated listener {{ hop.listener_name }} on {{ hop.entry_node }}{% endif %}{% if hop.apply_hosts %} and apply {{ hop.apply_hosts|join(" and ") }}{% endif %}.
+        {% elif hop.dedicated %}
+        Remove {% if hop.listener_name %}the dedicated listener {{ hop.listener_name }} and its tunnel{% else %}the dedicated tunnel{% endif %} for {{ hop.leaf_node or "the missing exit" }}
+        via {{ hop.entry_node }}. Only links that allow both nodes can include this route.
+        {% if hop.apply_hosts %}Apply {{ hop.apply_hosts|join(" and ") }} to withdraw this route.{% endif %}
+        {% else %}
+        Both ends go — {{ hop.entry_node }}
+        {%- if hop.leaf_node %} and {{ hop.leaf_node }}{% endif %}. Until you re-apply
+        them, each still holds a tunnel to an exit that is no longer configured, and
+        traffic arriving at the first one gets no exit at all rather than leaving from
+        the network it arrived on. That is deliberate; it is also what a user sees as
+        the node having stopped working.
+        {% endif %}
+      </div>
+      {#
+        "dissolve both ends", NOT "tear down" — the Hops row button that opened this is
+        called "tear down" and its table is still on the page behind the dialog, so one
+        name addresses two buttons (M26's third walk, on the Nodes screen's own pair). The
+        words are the sentence above it: both ends go, always.
+      #}
+      <div class="dialog-actions">
+        <button class="btn btn-secondary" type="button" data-close-dialog>cancel</button>
+        <button class="btn btn-primary" type="button"
+                hx-post="/panel/hops/{{ hop.id }}/dissolve"
+                hx-target="#dialog-slot" hx-swap="innerHTML">{{ "remove remaining end" if hop.state == "incomplete" else "dissolve both ends" }}</button>
+      </div>
     </div>
-    {#
-      "dissolve both ends", NOT "tear down" — the Hops row button that opened this is
-      called "tear down" and its table is still on the page behind the dialog, so one
-      name addresses two buttons (M26's third walk, on the Nodes screen's own pair). The
-      words are the sentence above it: both ends go, always.
-    #}
-    <div class="dialog-actions">
-      <button class="btn btn-secondary" type="button" data-close-dialog>cancel</button>
-      <button class="btn btn-primary" type="button"
-              hx-post="/panel/hops/{{ hop.id }}/dissolve"
-              hx-target="#dialog-slot" hx-swap="innerHTML">{{ "remove remaining end" if hop.dedicated and hop.state == "incomplete" else "dissolve both ends" }}</button>
-    </div>
-    {% include "panel/corners.html" %}
   </div>
 </div>

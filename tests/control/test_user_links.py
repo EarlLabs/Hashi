@@ -365,6 +365,46 @@ async def test_panel_default_requires_session_ll_2(anonymous):
     assert result.headers["location"] == "/panel/login"
 
 
+def test_settings_change_opens_a_short_limit_form():
+    """LL-4: the Preferences row opens a single editable field."""
+    from control.app.panel.routes import TEMPLATES
+
+    page = TEMPLATES.get_template("panel/screens/settings.html").render(
+        default_limit=17, csrf_token="session-token",
+    )
+    target = re.search(r'data-open="([^"]+)">change', page)[1]
+    dialog = page.split(f'<dialog class="choices" id="{target}"')[1].split("</dialog>")[0]
+    assert "HASHI_DEFAULT_USER_LINK_LIMIT" not in page
+    assert "Links per user" in dialog and 'value="17"' in dialog
+    assert 'name="csrf_token" value="session-token"' in dialog
+    assert 'data-dismiss>cancel' in dialog and 'type="submit">save' in dialog
+
+
+async def test_saved_default_survives_a_new_connection_ll_10(client, app):
+    """LL-4, LL-8, LL-10: lowering the default preserves links and blocks new ones."""
+    from control.app.models.user import LinkDefault
+
+    user = (await client.post("/api/users", json={"nickname": "alice"})).json()
+    path = f"/api/users/{user['id']}/links"
+    assert (await client.post(path, json={"label": "tablet"})).status_code == 201
+    issued = (await client.get(path)).json()
+    default = "/panel/settings/link-limit"
+    saved = await _submit_limit(client, default, data={"link_limit": "1"})
+    assert saved.status_code == 200 and "Default link limit set to 1" in saved.text
+    await app.state.database.dispose()
+    async with app.state.database.engine.connect() as connection:
+        assert await connection.scalar(select(LinkDefault.link_limit)) == 1
+    assert 'value="1"' in (await client.get("/panel/settings")).text
+    assert (await client.post(path, json={"label": "blocked"})).status_code == 409
+    panel = f"/panel/users/{user['id']}/links"
+    assert (await client.post(panel, data={"label": "blocked"})).status_code == 422
+    for link in issued:
+        assert (await client.get(link["url"])).status_code == 200
+    await _submit_limit(client, default, data={"link_limit": "3"})
+    added = await client.post(panel, data={"label": "phone"})
+    assert added.status_code == 200 and "3 / 3" in added.text
+
+
 async def test_panel_limits_ll_3_ll_4_ll_5_ll_6_ll_8(client):
     """LL-3, LL-4, LL-5, LL-6, LL-8: edits preserve links and distinguish equal overrides."""
     user = (await client.post("/api/users", json={"nickname": "example"})).json()
@@ -394,6 +434,56 @@ async def test_panel_limits_ll_3_ll_4_ll_5_ll_6_ll_8(client):
     assert "over limit" in cleared.text
     table = await client.get("/panel/users/table")
     assert "2 / 1" in table.text and "over limit" in table.text
+
+
+async def test_scoped_link_missing_default_ll_7(client, session):
+    """LL-7: a missing default blocks opening and submitting only for inheriting users."""
+    from control.app.models.user import LinkDefault
+
+    user = (await client.post("/api/users", json={"nickname": "example"})).json()
+    path = f"/api/users/{user['id']}"
+    new = f"/panel/users/{user['id']}/links/new"
+    form = await client.get(new)
+    token = re.search(r'name="csrf_token" value="([^"]+)"', form.text)[1]
+    data = {"csrf_token": token, "scope": "public"}
+    first, = (await client.get(f"{path}/links")).json()
+
+    await session.execute(delete(LinkDefault))
+    await session.commit()
+    for response in (await client.get(new), await client.post(new, data=data)):
+        assert response.status_code == 422
+        assert 'role="alert"' in response.text
+        assert "default link limit is unavailable" in response.text
+    remaining, = (await client.get(f"{path}/links")).json()
+    assert remaining["id"] == first["id"] and remaining["revoked_at"] is None
+
+    assert (await client.patch(path, json={"link_limit": 2})).status_code == 200
+    assert (await client.get(new)).status_code == 200
+    assert (await client.post(new, data=data)).status_code == 200
+    assert len((await client.get(f"{path}/links")).json()) == 2
+    assert "Link limit reached" in (await client.get(new)).text
+
+
+async def test_scoped_link_rechecks_the_limit_after_opening_the_form(client):
+    """PM-6, LL-5, LL-6, LL-7: a saved override controls scoped issuance until cleared."""
+    user = (await client.post("/api/users", json={"nickname": "example"})).json()
+    path = f"/panel/users/{user['id']}"
+    default = "/panel/settings/link-limit"
+    await _submit_limit(client, default, data={"link_limit": "2"})
+    await _submit_limit(client, f"{path}/link-limit", data={"link_limit": "2"})
+    new = f"{path}/links/new"
+    form = await client.get(new)
+    token = re.search(r'name="csrf_token" value="([^"]+)"', form.text)[1]
+    data = {"csrf_token": token, "scope": "public"}
+    await _submit_limit(client, default, data={"link_limit": "1"})
+    assert (await client.post(new, data=data)).status_code == 200
+    await _submit_limit(client, default, data={"link_limit": "3"})
+    blocked = await client.post(new, data=data)
+    assert blocked.status_code == 422 and "Link limit reached" in blocked.text
+    assert "Limit · 2" in blocked.text
+    await _submit_limit(client, f"{path}/link-limit", data={})
+    assert (await client.post(new, data=data)).status_code == 200
+    assert "3 / 3" in (await client.get(f"{path}/links")).text
 
 
 @pytest.mark.parametrize("count,over", [(1, False), (2, False), (3, True)])

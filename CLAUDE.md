@@ -6,8 +6,15 @@ nodes and protocols are data, replaceable in minutes without a user touching
 their device.
 
 The full statement of what this is and is not: `docs/product/charter.md`.
-How work is planned, built, reviewed and accepted: aikit, configured in `aikit.yml`
-(`/aikit:plan`, `/aikit:autopilot`). Git rules: `.claude/git-workflow.md`.
+AIKit uses `aikit.yml`. Plan with `/aikit:plan`. For an approved build on a
+clean work branch with the spec frozen, run the installed AIKit plugin's
+`bin/autopilot run <milestone> --runtime codex --environment <label>` from
+the repository root. Resume from the same directory with the same environment
+variables and label. Use a new label for a new run after changing the toolchain,
+dependencies, ignored fixtures or stand.
+The Python controller owns classification, implementer and reviewer dispatch,
+step checks and retries. The spec, acceptance and release gates follow the
+reviewed build. Git rules are in `.claude/git-workflow.md`.
 
 ## Architecture (who talks to whom)
 
@@ -117,6 +124,11 @@ work or they do not; when they do not, report the changed files instead of a PR.
   nothing errors.
 
 ## Verification
+
+`bin/autopilot` selects targeted checks for covered steps and escalates strict
+steps to the full gate. Use its recorded results for the same tree and
+environment at the step boundary. Run the required full gate at milestone
+closure and recheck when the candidate or check inputs change.
 
 `make verify` is the gate. `make test` is its static half and is a **smaller
 claim**: it excludes `tests/e2e/` on purpose, because a `make test` that silently

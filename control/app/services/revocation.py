@@ -19,7 +19,14 @@ from dataclasses import dataclass, field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from control.app.models import AuditAction, Node, PendingWithdrawal, Subscription
+from control.app.models import (
+    AuditAction,
+    Node,
+    NodeState,
+    NodeTransport,
+    PendingWithdrawal,
+    Subscription,
+)
 from control.app.services import apply, audit, users
 from control.app.services.apply import NotUpdated
 
@@ -86,14 +93,8 @@ _WHY_NOT_UPDATED: dict[NotUpdated, str] = {
 # operator cutting somebody off in a hurry presses again after a failure — that is the
 # natural gesture — and was told the thing they were checking for.
 #
-# So the second press says what is true of it: the database half was already done, this
-# request pushed nothing, and nothing about it can confirm that a node stopped serving
-# the credential. It ends where the incomplete report ends, at the screen where a node is
-# probed and applied, because that is the only place the answer actually lives.
-#
-# It names no node. A node that failed the first time is not knowable from here — the
-# rows that said which ones were affected are what the first press deleted — and naming
-# the ones that happen to be degraded now would be a guess about a different question.
+# Retry saved withdrawals when there is a target. Without a retry, old revocations
+# may have no surviving list of nodes, so this message cannot name a failed host.
 #
 # WHICH IS WHY ITS LAST CLAUSE HAD TO STOP BEING UNCONDITIONAL — M23, round 13, which
 # found the same instruction on the Users screen's standing note being given about a host
@@ -112,10 +113,9 @@ ALREADY_WITHDRAWN = (
 )
 
 EARLIER_LINK_WITHDRAWALS = (
-    "This request cannot confirm earlier link withdrawals: their credential records "
-    "were already removed, so their nodes cannot be identified from this user's "
-    "remaining credentials. Apply any nodes named by those withdrawals from {where}; "
-    "if a node's record says its host is gone, nothing pushed from here reaches it."
+    "This request cannot confirm all earlier link withdrawals. Older revocations may "
+    "have no saved host list. Apply any outstanding nodes from {where}. "
+    "If a node's record says its host is gone, nothing pushed from here reaches it."
 )
 
 
@@ -234,8 +234,15 @@ class RevocationOutcome:
             )
             for node_id in self.nodes_failed
         )
+        status = "withdrawn" if self.withdrew else "already withdrawn"
+        if NotUpdated.UNCONFIRMED in self.why_failed.values():
+            return (
+                f"Access was {status} in the database. {len(self.nodes_updated)} node(s) "
+                f"confirmed. Previous access may still work on {len(self.nodes_failed)} "
+                f"node(s). {'; '.join(clauses)}." + prior
+            )
         return (
-            f"access withdrawn in the database and on {len(self.nodes_updated)} node(s), "
+            f"access {status} in the database and on {len(self.nodes_updated)} node(s), "
             f"but {len(self.nodes_failed)} node(s) could NOT be updated and the credential "
             f"is still live on each until it is: {'; '.join(clauses)}." + prior
         )
@@ -294,31 +301,61 @@ async def revoke_user(session: AsyncSession, *, user_id: str) -> RevocationOutco
     return await push_withdrawal(session, affected, outcome)
 
 
-async def push_withdrawal(
-    session: AsyncSession, affected: list, outcome: RevocationOutcome, *, link_id: str | None = None
-):
-    """Push both current credential locations and ownership withdrawals awaiting full apply."""
+async def apply_changes(
+    session: AsyncSession, user_id: str, changed: list[str], *, link_id: str | None = None,
+    repeat_revoke: bool = False,
+) -> dict[str, apply.NodeNotUpdated | None]:
+    """Apply committed changes and retry pending withdrawals, checking confirmation."""
     pending = select(PendingWithdrawal.node_id).join(Subscription).where(
-        Subscription.user_id == outcome.user_id
+        Subscription.user_id == user_id
     )
     if link_id is not None:
         pending = pending.where(PendingWithdrawal.subscription_id == link_id)
     pending = pending.distinct()
     outstanding = list(await session.scalars(pending))
-    node_ids = [row.node_id for row in affected] + outstanding
+    # A repeat press with only never-configured, keyless serving nodes has
+    # nothing it can push. Keep the no-op warning and retain the rows for
+    # later setup. Always report retired hosts and previously placed listeners.
+    if repeat_revoke and not changed and outstanding:
+        target = await session.scalar(select(Node.id).where(
+            Node.id.in_(outstanding),
+            Node.state.not_in(NodeState.serving()) | Node.ssh_private_key.is_not(None)
+            | select(NodeTransport.id).where(
+                NodeTransport.node_id == Node.id, NodeTransport.applied_at.is_not(None)
+            ).exists(),
+        ).limit(1))
+        if target is None:
+            outstanding = []
+    # The change is already durable. End this read before a host attempt or
+    # an empty return, including when a caller keeps its session for a retry.
+    await session.commit()
+    node_ids = changed + outstanding
     if not node_ids:
-        return outcome
+        return {}
 
     results = await apply.apply_nodes(session, node_ids)
     # A full push may return with unmeasured services. Only confirmed configuration
     # replacement clears the pending rows, including on an operator's later apply.
-    remaining = await session.scalars(pending) if outstanding else ()
+    remaining = list(await session.scalars(pending)) if outstanding else ()
+    if outstanding:
+        await session.commit()
     for node_id in remaining:
         if node_id in results and results[node_id] is None:
             results[node_id] = apply.NodeNotUpdated(
                 reason="The host configuration withdrawal could not be confirmed.",
                 why=NotUpdated.UNCONFIRMED,
             )
+    return results
+
+
+async def push_withdrawal(
+    session: AsyncSession, affected: list, outcome: RevocationOutcome, *, link_id: str | None = None
+):
+    """Push current locations and earlier withdrawals still awaiting measured replacement."""
+    results = await apply_changes(
+        session, outcome.user_id, [row.node_id for row in affected], link_id=link_id,
+        repeat_revoke=not outcome.withdrew,
+    )
     for node_id, failure in results.items():
         if failure is None:
             outcome.nodes_updated.append(node_id)
@@ -333,6 +370,7 @@ async def push_withdrawal(
             select(Node.id, Node.name).where(Node.id.in_(list(outcome.nodes_failed)))
         )
         outcome.names = {row.id: row.name for row in named}
+        await session.commit()
 
     if not outcome.complete:
         logger.error(

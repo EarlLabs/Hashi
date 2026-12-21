@@ -35,8 +35,8 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from control.app.errors import Conflict, DomainError, NotFound
-from control.app.models import AuditAction, Credential, Node, NodeTransport, Subscription, User
-from control.app.services import addresses, audit, keymaterial, nodes, subscriptions
+from control.app.models import AuditAction, Credential, NodeTransport, Subscription, User
+from control.app.services import access, addresses, audit, keymaterial, nodes, subscriptions
 from edge.registry import KeyScope, discover
 
 logger = logging.getLogger(__name__)
@@ -90,13 +90,15 @@ async def list_users(session: AsyncSession) -> list[User]:
     return list(result.scalars().unique())
 
 
-async def create_user(session: AsyncSession, *, nickname: str) -> User:
+async def create_user(
+    session: AsyncSession, *, nickname: str, scope: access.UserScope | None = None,
+) -> User:
     """Register one user — ``create_users`` with a list of one. Pushes nothing.
 
     Kept for the callers that add one person and read back one row. What reaches the
     nodes afterwards is ``services/onboarding.py``'s, not this function's.
     """
-    created = await create_users(session, nicknames=[nickname])
+    created = await create_users(session, nicknames=[nickname], scope=scope)
     return created.users[0]
 
 
@@ -116,7 +118,8 @@ class Created:
 
 
 async def create_users(
-    session: AsyncSession, *, nicknames: Sequence[str], commit: bool = True
+    session: AsyncSession, *, nicknames: Sequence[str], commit: bool = True,
+    scope: access.UserScope | None = None,
 ) -> Created:
     """Register users, mint each a subscription, and grant each every serving node.
 
@@ -180,9 +183,15 @@ async def create_users(
     # that had to roll back to make it true. Asked here, the pool is measured against the
     # fleet these users are about to join (``extra`` is how many) and the answer names
     # which pool and by how much, while nothing has been touched at all.
-    short = await addresses.shortfalls(session, extra=len(wanted))
+    # Listener activation holds ROW SHARE through its grant fan-out. A new
+    # user has no row for that fan-out to lock yet, so serialize the fleet
+    # read with activation here for API, panel and Telegram admissions alike.
+    await nodes.lock_topology(session)
+    short = await addresses.shortfalls(session, extra=len(wanted)) if scope is None else []
     if short:
-        raise Conflict(addresses.too_small(short))
+        reason = addresses.too_small(short)
+        await session.rollback()
+        raise Conflict(reason)
 
     serving = await nodes.serving_transports(session)
     created: list[User] = []
@@ -199,8 +208,18 @@ async def create_users(
 
         await links.check_capacity(session, user)
         await session.refresh(user, ["stored_limit"])
-        subscriptions.issue(session, user)
+        link = subscriptions.issue(session, user)
         await session.flush()
+        if scope is not None:
+            try:
+                await access.set_user_scope(
+                    session, user.id, all_public=scope.all_public,
+                    public_ids=scope.public_ids, private_ids=scope.private_ids,
+                )
+                await addresses.check_link(session, serving, user.id, link.id)
+            except DomainError:
+                await session.rollback()
+                raise
         granted = await grant_on(session, user, serving)
         granted_on.update(credential.node_transport_id for credential in granted)
 
@@ -248,13 +267,8 @@ async def grant_on(
     so it is in nothing ``serving_transports`` returns — the query above is precisely the
     one that cannot answer this case.
 
-    THE ROWS ARE THE CALLER'S RESPONSIBILITY and there is one rule about them:
-    user-facing only. ``serving_transports`` filters ``purpose == USERS`` because a
-    user handed a hop end would be routed straight past the entry node the topology
-    exists to hide behind, and that rule does not stop being true because the rows arrived
-    from somewhere else. Nothing here re-filters, deliberately — a second copy of the rule
-    is a second place for it to drift — so a caller passing its own list says in its own
-    words why the list is user-facing.
+    Callers supply candidate user listeners. Effective link access limits the
+    credentials prepared for those rows, including on a node entering service.
     """
     if not user.is_active:
         # Silently granting a revoked user would be the exact failure criterion 6
@@ -299,25 +313,13 @@ async def grant_link_on(
     )
     held = set(existing.scalars())
 
-    # The caller holds the user lock, so ownership cannot change during this grant.
-    owners = dict((await session.execute(
-        select(Node.id, Node.owner_user_id)
-        .where(Node.id.in_({row.node_id for row in rows}))
-    )).all())
-
+    # Apply prepares grants before a draft node enters service.
+    allowed = await access.effective_transport_ids(
+        session, user.id, link.id, require_serving=False
+    )
     for node_transport in rows:
-        if node_transport.id in held:
+        if node_transport.id in held or node_transport.id not in allowed:
             continue
-
-        if owners[node_transport.node_id] not in (None, user.id):
-            continue
-
-        if node_transport.dedicated or node_transport.bound_hop_id is not None:
-            from control.app.services import relay  # noqa: PLC0415
-
-            far = await relay.eligible_far_node(session, node_transport)
-            if far is None or far.owner_user_id not in (None, user.id):
-                continue
 
         meta = installed.get(node_transport.transport_name)
         if meta is None:
@@ -488,8 +490,7 @@ async def revoke(session: AsyncSession, *, user_id: str) -> list[NodeTransport]:
     credentials = list(held.scalars().unique())
     affected = [credential.node_transport for credential in credentials]
 
-    for credential in credentials:
-        await session.delete(credential)
+    await access.revoke_credentials(session, credentials)
 
     issued = await session.execute(
         select(Subscription).where(Subscription.user_id == user.id)

@@ -12,6 +12,7 @@ HOW: users own many subscriptions, with a configurable active-link limit; each
 import datetime
 
 from sqlalchemy import (
+    Boolean,
     CheckConstraint,
     DateTime,
     ForeignKey,
@@ -53,6 +54,8 @@ class User(Base, TimestampMixin):
     # NULL follows the configured default; an override belongs to this person.
     link_limit: Mapped[int | None] = mapped_column(Integer, nullable=True)
 
+    all_public: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
+
     stored_limit = column_property(select(LinkDefault.link_limit).scalar_subquery())
 
     @property
@@ -93,6 +96,9 @@ class Subscription(Base, TimestampMixin):
         ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
     )
 
+    # An empty selection after a node disappears must never mean "inherit".
+    inherit_scope: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
+
     # The bearer credential, in the URL path. Indexed and unique because every
     # delivery request looks a token up, and it is the ONLY authentication on that
     # route.
@@ -129,6 +135,34 @@ class Subscription(Base, TimestampMixin):
     def is_active(self) -> bool:
         """Live only if neither the subscription nor the user was revoked."""
         return self.revoked_at is None and self.user.revoked_at is None
+
+
+class UserNodeGrant(Base):
+    """An individual public selection or an additional private grant."""
+
+    __tablename__ = "user_node_grants"
+
+    user_id: Mapped[str] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    node_id: Mapped[str] = mapped_column(
+        ForeignKey("nodes.id", ondelete="CASCADE"), primary_key=True
+    )
+    # A public selection must never count as authorisation for a private node.
+    private: Mapped[bool] = mapped_column(Boolean)
+
+
+class SubscriptionNode(Base):
+    """One named node in a link's upper bound on user access."""
+
+    __tablename__ = "subscription_nodes"
+
+    subscription_id: Mapped[str] = mapped_column(
+        ForeignKey("subscriptions.id", ondelete="CASCADE"), primary_key=True
+    )
+    node_id: Mapped[str] = mapped_column(
+        ForeignKey("nodes.id", ondelete="CASCADE"), primary_key=True
+    )
 
 
 class PendingWithdrawal(Base):

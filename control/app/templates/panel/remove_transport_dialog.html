@@ -1,3 +1,4 @@
+{% from "panel/access_dialog.html" import dialog_header %}
 {#
   Confirming a removal — M15.2.
 
@@ -72,23 +73,33 @@
   an id.
 #}
 <div class="dialog-backdrop">
-  <div class="dialog blueprint" role="dialog" aria-modal="true"
+  <div class="dialog dialog-sheet" role="dialog" aria-modal="true"
        aria-labelledby="remove-transport-title">
-    <div class="dialog-title" id="remove-transport-title">Remove {{ offer.transport }}?</div>
+    {% call dialog_header('remove-transport-title') %}Remove {{ offer.transport }}?{% endcall %}
+    <div class="dlg-content">
     <div class="dialog-body">
-      It goes from {{ offer.node }} altogether, and {{ "any subscriber material on it" if offer.private else "the material every user holds on it" }}
+      {{ offer.effect.change }}
+    </div>
+    {% if offer.effect.bound %}
+    <div class="dialog-body">
+      This listener belongs to a dedicated hop on {{ offer.node }}. Separate removal
+      is refused. To remove the listener and its credentials, tear down the hop from Hops.
+      This cannot be undone. Apply the affected nodes to stop serving the old route.
+    </div>
+    {% else %}
+    <div class="dialog-body">
+      It goes from {{ offer.node }} altogether, and any subscriber material on it
       goes with it — there is no undo,
       {%- if offer.offerable_again %} and enabling it here again mints new material.
       {%- else %} and this panel would not offer this protocol again: no form here puts
       it back on {{ offer.node }}. The Transports screen says why.
       {%- endif %}
-      Their links keep working and nobody re-imports anything; they simply have one
-      fewer way in.
+      Link addresses stay the same. Future downloads and refreshes omit this listener.
     </div>
     <div class="dialog-body text-muted">
       This is the only action that frees the listening port and the config name this row
       holds on {{ offer.node }}, which is what lets something else on this node use them.
-      To take it out of every user's link but keep the row, its material and its place on
+      To stop delivery but keep the row, its material and its place on
       the node, withdraw it instead — that one is reversible.
     </div>
     {% if offer.nothing_else_enabled %}
@@ -115,12 +126,13 @@
       fetched configuration keeps connecting on it until then.
     </div>
     {% endif %}
+    {% endif %}
     <div class="dialog-actions">
       <button class="btn btn-secondary" type="button" data-close-dialog>cancel</button>
       <button class="btn btn-primary" type="button"
               hx-post="/panel/transports/{{ offer.id }}/remove"
               hx-target="#dialog-slot" hx-swap="innerHTML">remove</button>
     </div>
-    {% include "panel/corners.html" %}
+    </div>
   </div>
 </div>

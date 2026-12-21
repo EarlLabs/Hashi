@@ -1,3 +1,4 @@
+{% from "panel/access_dialog.html" import dialog_header %}
 {#
   Confirming a withdrawal.
 
@@ -41,13 +42,14 @@
   which carries a name, a standing, a flag and an id.
 #}
 <div class="dialog-backdrop">
-  <div class="dialog blueprint" role="dialog" aria-modal="true"
+  <div class="dialog dialog-sheet" role="dialog" aria-modal="true"
        aria-labelledby="withdraw-transport-title">
-    <div class="dialog-title" id="withdraw-transport-title">Withdraw {{ offer.transport }}?</div>
+    {% call dialog_header('withdraw-transport-title') %}Withdraw {{ offer.transport }}?{% endcall %}
+    <div class="dlg-content">
     <div class="dialog-body">
-      It leaves every user's link on {{ offer.node }} at their next refresh, and nobody
-      re-imports anything. You can offer it again from the same place, and their link
-      does not move either way.
+      Withdraw this listener on {{ offer.node }} from future refreshes and downloads.
+      {{ offer.effect.description }}
+      You can offer it again here. Link addresses stay the same.
     </div>
     {% if offer.nothing_else_enabled %}
     <div class="dialog-body text-muted">
@@ -62,8 +64,8 @@
       Whatever {{ offer.node }} is already serving it keeps serving, and a configuration
       somebody has already fetched keeps working while it does.
       {%- endif %}
-      The way out is to offer this transport again — {% if offer.private %}which makes it available to the assigned user while active
-      and the node is serving{% else %}which puts it back in every user's link{% endif %} — and apply; nothing else in this panel stops a node serving what it was last
+      The way out is to offer this transport again — which restores it to eligible links —
+      and apply. Otherwise nothing else in this panel stops a node serving what it was last
       given. To take one person's access away instead, revoke them on the Users screen —
       that is a different action with a different reach.
     </div>
@@ -82,6 +84,6 @@
               hx-post="/panel/transports/{{ offer.id }}/withdraw"
               hx-target="#dialog-slot" hx-swap="innerHTML">withdraw</button>
     </div>
-    {% include "panel/corners.html" %}
+    </div>
   </div>
 </div>

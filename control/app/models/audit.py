@@ -66,6 +66,7 @@ class AuditAction(enum.StrEnum):
     USER_LINK_LIMIT_SET = "user-link-limit-set"
     USER_ADDED = "user-added"
     USER_REVOKED = "user-revoked"
+    NODE_UPDATED = "node-updated"
     NODE_ADDED = "node-added"
     NODE_STATE_CHANGED = "node-state-changed"
     NODE_APPLIED = "node-applied"
@@ -100,6 +101,7 @@ class AuditAction(enum.StrEnum):
     # the trail adds over the inventory — and what retention bounds.
     TRANSPORT_REMOVED = "transport-removed"
     HOP_ESTABLISHED = "hop-established"
+    HOP_RETARGETED = "hop-retargeted"
     HOP_DISSOLVED = "hop-dissolved"
     KEYS_ROTATED = "keys-rotated"
     PARAMS_REPLACED = "params-replaced"

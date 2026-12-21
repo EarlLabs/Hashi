@@ -1,0 +1,27 @@
+{# Shared heading for HTMX sheets and native row dialogs. Keep the dismissal
+   hook on the button so both can use the same keyboard and pointer target. #}
+{% macro dialog_header(id, native=false, hint='') %}
+<header class="dlg-head">
+  <h3 class="dialog-title" id="{{ id }}" tabindex="-1"{% if hint %} title="{{ hint }}"{% endif %}>{{ caller() }}</h3>
+  <button type="button" class="access-close" aria-label="Close dialog"
+          {% if native %}data-dismiss{% else %}data-close-dialog{% endif %}></button>
+</header>
+{% endmacro %}
+
+{% macro sheet(title, full=false) %}
+<div class="dialog-backdrop">
+  <div class="dialog dialog-sheet access-dialog" role="dialog" aria-modal="true" aria-labelledby="access-title"
+       hx-target="#dialog-slot" {% if full %}aria-describedby="add-user-no-room"{% endif %}>
+    {% call dialog_header('access-title') %}{{ title }}{% endcall %}
+    <div class="dlg-content">{{ caller() }}</div>
+  </div>
+</div>
+{% endmacro %}
+
+{% macro manage(user, label='back') %}
+<button type="button" class="btn btn-secondary" hx-get="/panel/users/{{ user.id }}/links">{{ label }}</button>
+{% endmacro %}
+
+{% macro link_name(link) -%}
+{{ link.label }} · {{ link.id[:8] }}
+{%- endmacro %}

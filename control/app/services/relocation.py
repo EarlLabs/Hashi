@@ -158,21 +158,24 @@ async def relocate_node(
     whether the node serves is decided by the apply that follows, which degrades it on
     failure like any other apply.
 
-    A call that changes nothing — same coordinates, same address, and the pin already
-    equal to the ``host_key`` given — records nothing, like every other write here.
+    Specifying the SSH destination fixes it even if the coordinates are unchanged.
+    Repeating the same relocation with the same pin records nothing.
     """
     _refuse_bad_coordinates(ssh_host, ssh_user, ssh_port, address)
     pin = _host_key_line(host_key) if host_key else None
 
+    await session.execute(select(Node.id).where(Node.id == node_id).with_for_update())
     node = await nodes._node_to_write(
-        session, node_id, "ssh_host", "ssh_user", "ssh_port", "address", "ssh_host_key"
+        session, node_id, "ssh_host", "ssh_user", "ssh_port", "address", "ssh_host_key",
+        "ssh_follows_address",
     )
     ssh_host, ssh_user = ssh_host.strip(), ssh_user.strip()
     new_address = address.strip() if address is not None else node.address
     address_changed = new_address != node.address
 
     changed = (
-        ssh_host != node.ssh_host
+        node.ssh_follows_address
+        or ssh_host != node.ssh_host
         or ssh_user != node.ssh_user
         or ssh_port != node.ssh_port
         or address_changed
@@ -180,6 +183,7 @@ async def relocate_node(
     )
     partners = await _dialling_partners(session, node) if address_changed else []
     if changed:
+        node.ssh_follows_address = False
         node.ssh_host = ssh_host
         node.ssh_user = ssh_user
         node.ssh_port = ssh_port

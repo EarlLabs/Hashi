@@ -6,7 +6,9 @@
   that could disagree with this one about what a row says. It listens for
   `nodes-changed`, which every node mutation in panel/routes.py fires.
 
-  `hx-disinherit="hx-indicator"`: the skeleton belongs to THIS element's own refresh
+  Only a table refresh may replace its target. Row navigation and dialogs
+  must retain the main and dialog slots, so stop hx-swap inheritance here.
+  The skeleton belongs to THIS element's own refresh
   and to nothing inside it. htmx inherits hx-indicator down the tree, so without this
   a row's "probe" button would take the whole table away and replace it with the
   loading skeleton — for an action that changes nothing about the list. Each button
@@ -20,7 +22,7 @@
 <div id="nodes-table" class="stack-6"
      hx-get="/panel/nodes/table" hx-trigger="nodes-changed from:body"
      hx-target="this" hx-swap="outerHTML" hx-indicator="this"
-     hx-disinherit="hx-indicator">
+     hx-disinherit="hx-indicator hx-swap">
 
   <div class="loading" aria-hidden="true">
     <div class="skeleton-row"></div>
@@ -28,25 +30,49 @@
     <div class="skeleton-row"></div>
   </div>
 
-  <div class="loaded stack-6">
-    {#
-      UI-PATTERNS §2: the screen's own creation action is SECONDARY and sits right
-      above its own table. The header's "add user" is the panel's one primary, and two
-      solid accent buttons are never on screen at once.
-    #}
-    <div class="section-head">
-      <button class="btn btn-secondary" type="button"
-              hx-get="/panel/nodes/new"
-              hx-target="#dialog-slot" hx-swap="innerHTML">add node</button>
+  <div class="loaded screen-enter">
+    <div class="bar">
+      <h3 id="table-heading">Fleet · {{ nodes|length }}</h3>
+      <button class="btn btn-secondary" type="button" title="add node"
+              hx-get="/panel/nodes/new" hx-target="#dialog-slot">connect node</button>
     </div>
-
-    {#
-      The not-applied block — M32, the same one the Overview, the Users screen and the
-      link dialog draw, composed from these rows so the block and each row's config
-      cell are one reading.
-    #}
-    {% include "panel/not_pushed.html" %}
-
+    <div class="table-scroll" tabindex="0" role="region" aria-labelledby="table-heading">
+      <table class="table node-list">
+        <thead><tr>
+          <th scope="col">Node</th><th scope="col">Provider</th>
+          <th scope="col">Access</th><th scope="col" aria-label="Actions"></th>
+        </tr></thead>
+        <tbody>
+          {% for node in nodes %}
+          {% set profile = "/panel/nodes/" ~ node.id ~ "/profile" %}
+          <tr>
+            <td class="wraps">
+              <a class="node-link" href="{{ profile }}" hx-get="{{ profile }}"
+                 hx-target="#main" hx-push-url="true">{{ node.name }}</a>
+              <span class="subrow mono">{{ node.address }}</span>
+            </td>
+            <td class="wraps">{{ node.provider or '—' }}</td>
+            <td><span class="tag {{ 'tag-outline' if node.owner else 'tag-accent' }}">{{ 'private' if node.owner else 'public' }}</span></td>
+            <td class="right">
+              <a class="btn btn-secondary" href="{{ profile }}" hx-get="{{ profile }}"
+                 hx-target="#main" hx-push-url="true">open</a>
+            </td>
+          </tr>
+          {% else %}
+          <tr><td colspan="4">No nodes yet. Use “connect node” above.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    <details class="node-details">
+      <summary>Details{% if not_pushed %} · {{ not_pushed.short }}{% endif %}</summary>
+      {% include "panel/not_pushed.html" %}
+      <p class="text-muted section-note">
+        A draft reaches nobody. Enable a protocol, apply the configuration and check
+        the service state before sharing access. For nodes within both the user's
+        access and the link's scope, already-issued links update on refresh,
+        so adding or replacing one asks nothing of them.
+      </p>
     {% if nodes %}
     <div class="table-scroll">
       <table class="table">
@@ -63,7 +89,7 @@
         </thead>
         <tbody>
           {% for node in nodes %}
-          <tr>
+          <tr id="node-{{ node.id }}" tabindex="-1">
             {# `.wraps` on the three cells holding text the OPERATOR typed — a name, a
                label, an address may each be one unbroken run, and app.css says why
                every other cell in the row must refuse to break. #}
@@ -237,21 +263,7 @@
         </tbody>
       </table>
     </div>
-    {% else %}
-    {#
-      The empty state a first-time operator meets. It names the next action and the
-      order that actually works, rather than reporting that a table is empty — and it
-      says what a new node is NOT, because a node that exists is not yet a node that
-      serves.
-    #}
-    <div class="empty">
-      <div class="empty-title">No nodes yet</div>
-      <p class="empty-body text-muted">
-        Use "add node" above. A new node starts as a draft: it reaches nobody until you
-        enable a protocol on it, apply that configuration to the host, and put it into
-        service. Until one is serving, every user's link resolves to nothing.
-      </p>
-    </div>
     {% endif %}
+    </details>
   </div>
 </div>

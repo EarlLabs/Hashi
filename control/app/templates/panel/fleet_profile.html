@@ -1,0 +1,8 @@
+{# Keep the same selected record after a probe or a change from a dialog. #}
+{% include "panel/console_header.html" %}
+<div class="panel">
+  <div id="fleet" hx-get="/panel/nodes/{{ fleet.selected_node.id }}/profile"
+       hx-trigger="nodes-changed from:body" hx-target="#main" hx-swap="innerHTML">
+    {% include "panel/fleet_detail.html" %}
+  </div>
+</div>

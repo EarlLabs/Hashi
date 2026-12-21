@@ -1,0 +1,21 @@
+{% from "panel/access_dialog.html" import dialog_header %}
+<div class="dialog-backdrop">
+  <div class="dialog dialog-wide dialog-sheet" role="dialog" aria-modal="true"
+       aria-labelledby="hop-review-title">
+    {% call dialog_header("hop-review-title") %}Review hop{% endcall %}
+    <form hx-sync="this:drop" class="dlg-content dialog-form" hx-post="{{ action }}" hx-target="#dialog-slot"
+          data-hop-review hx-disabled-elt="find button[type='submit']">
+      <p class="dialog-body">{{ effect }}</p>
+      {% for key, value in values.items() %}
+      <input type="hidden" name="{{ key }}" value="{{ value }}">
+      {% endfor %}
+      <input type="hidden" name="confirmation" value="{{ confirmation }}">
+      <div class="dialog-actions">
+        <button class="btn btn-secondary" type="button" data-close-dialog>cancel</button>
+        <button class="btn btn-secondary" type="button" hx-post="{{ action }}" hx-disabled-elt="this"
+                hx-vals='{"revise":"yes"}'>back</button>
+        <button class="btn btn-primary" type="submit">apply hop</button>
+      </div>
+    </form>
+  </div>
+</div>

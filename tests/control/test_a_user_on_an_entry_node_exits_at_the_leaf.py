@@ -32,6 +32,8 @@ from control.app.models import NodeState
 from control.app.services import apply, nodes, relay
 from edge.egress import NOT_THE_INTERNET, Egress
 
+from .conftest import confirm_panel_hop
+
 HOP_TRANSPORT = "amneziawg"
 USER_TRANSPORT = "vless-reality"
 
@@ -637,7 +639,7 @@ async def test_pn_9_pn_10_panel_dedicated_route(
         form.update({f"{side}-{key}": str(value) for key, value in params.items()})
     denied = await anonymous.post("/panel/hops", data=form)
     assert denied.status_code == 303 and denied.headers["location"] == "/panel/login"
-    assert (await client.post("/panel/hops", data=form, headers=HX)).status_code == 200
+    assert (await confirm_panel_hop(client, form)).status_code == 200
     listener = await session.scalar(select(NodeTransport).where(
         NodeTransport.node_id == entry, NodeTransport.bound_hop_id.is_not(None)))
     hop = listener.bound_hop_id
@@ -650,7 +652,7 @@ async def test_pn_9_pn_10_panel_dedicated_route(
                                 ("leaf", "10.46.0.2/24", "10.46.0.1/24")):
         second_form.update({f"{side}-port": "51821", f"{side}-tunnel_address": address,
                             f"{side}-peer_tunnel_address": peer})
-    assert (await client.post("/panel/hops", data=second_form, headers=HX)).status_code == 200
+    assert (await confirm_panel_hop(client, second_form)).status_code == 200
     direct = (await nodes.user_facing_on(session, far))[0]
     held = select(Credential.user_id, Credential.node_transport_id).where(
         Credential.node_transport_id.in_([direct.id, listener.id]))
@@ -751,3 +753,85 @@ async def test_pn_9_pn_10_panel_dedicated_route(
     assert saved.status_code == 200 and "apply second to update credentials" in saved.text
     reassigned = await client.post(endpoint, data={"owner": owner}, headers=HX)
     assert reassigned.status_code == 200 and "apply second to update credentials" in reassigned.text
+
+
+async def test_pn_3_pn_5_independent_links_on_a_shared_private_route(
+    client, session, reality_params, hop_params, monkeypatch,
+):
+    """PN-3, PN-5: private grants and link picks govern all three render paths."""
+    from sqlalchemy import select
+
+    from control.app.models import Credential, NodeTransport, PendingWithdrawal
+    from control.app.services import access, console, delivery, links, subscriptions, users
+
+    async def unconfirmed(session, node_ids):
+        # No host contact. A successful return without clearing the markers
+        # models an apply that could not measure the running services.
+        return dict.fromkeys(node_ids)
+
+    monkeypatch.setattr(apply, "apply_nodes", unconfirmed)
+    entry = await entry_node_serving_users(client, session, reality_params)
+    owner = await users.create_user(session, nickname="primary")
+    leaf = await nodes.create_node(
+        session, name="private", address="192.0.2.77", location_label="Private"
+    )
+    leaf_id = leaf.id
+    await nodes.set_owner(session, node_id=leaf_id, owner_user_id=owner.id)
+    guest = await users.create_user(
+        session, nickname="guest", scope=access.UserScope(private_ids=[leaf_id])
+    )
+    guest_id = guest.id
+    inherited = (await links.list_links(session, guest_id))[0].id
+    narrow, _ = await links.create_link(session, guest_id, label="entry", node_ids=[entry])
+    narrow_id = narrow.id
+    await nodes.set_node_state(session, node_id=leaf_id, state=NodeState.ACTIVE)
+    direct = await nodes.enable_and_grant(
+        session, node_id=leaf_id, transport_name=USER_TRANSPORT, params=reality_params
+    )
+    near, far = "10.45.0.1/24", "10.45.0.2/24"
+    await relay.establish_hop(
+        session, entry_node_id=entry, leaf_node_id=leaf_id, transport_name=HOP_TRANSPORT,
+        dedicated=True,
+        entry_params={**hop_params, "tunnel_address": near, "peer_tunnel_address": far},
+        leaf_params={**hop_params, "tunnel_address": far, "peer_tunnel_address": near},
+    )
+    listener = await session.scalar(select(NodeTransport).where(
+        NodeTransport.bound_hop_id.is_not(None)
+    ))
+    direct_id, listener_id = direct.id, listener.id
+    bound_name = listener.config_name
+    held = select(Credential.subscription_id, Credential.subject).where(
+        Credential.node_transport_id.in_([direct_id, listener_id])
+    )
+    pairs = (await session.execute(held)).all()
+    assert len(pairs) == len({subject for _, subject in pairs}) == 4
+    primary = (await links.list_links(session, owner.id))[0].id
+    assert {link for link, _ in pairs} == {inherited, primary}
+    assert len(await subscriptions.entries_for(session, guest, subscription_id=inherited)) == 3
+    assert len(await subscriptions.entries_for(session, guest, subscription_id=narrow_id)) == 1
+
+    async def bound_subjects():
+        configs = await apply.render_for_node(session, await nodes.get_node(session, entry))
+        return {peer["id"] for inbound in json.loads(configs[bound_name])["inbounds"]
+                for peer in inbound["settings"].get("clients", [])}
+
+    assert len(await bound_subjects()) == 2
+    # Deliberately leave stale identities, as a second line of defence at render time.
+    await access.set_user_scope(session, guest_id, all_public=True)
+    assert len(await bound_subjects()) == 1
+    assert len(await subscriptions.entries_for(session, guest, subscription_id=inherited)) == 1
+    assert len(await delivery.artifacts_for_node(session, leaf, [direct])) == 2
+    guest_row = next(row for row in await console.user_rows(session) if row.id == guest_id)
+    assert guest_row.transports_served == guest_row.transports_serving == 1
+    await session.rollback()
+
+    outcome = await access.update_user_scope(session, guest_id, access.UserScope())
+    assert set(outcome) == {leaf_id, entry}
+    assert all(failure.why == apply.NotUpdated.UNCONFIRMED for failure in outcome.values())
+    assert len((await session.execute(held)).all()) == 2
+    assert set(await session.scalars(select(PendingWithdrawal.node_id).where(
+        PendingWithdrawal.subscription_id == inherited
+    ))) == {leaf_id, entry}
+    await nodes.set_node_state(session, node_id=leaf_id, state=NodeState.RETIRED)
+    assert not (await session.execute(held)).all()
+    assert not await bound_subjects()

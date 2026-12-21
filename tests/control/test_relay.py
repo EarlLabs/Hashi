@@ -26,6 +26,8 @@ from control.app.models import NodeState, NodeTransport, TransportPurpose
 from control.app.services import apply, keymaterial, nodes, relay
 from edge.registry import discover
 
+from .conftest import confirm_panel_hop
+
 HOP_TRANSPORT = "amneziawg"
 
 
@@ -382,9 +384,7 @@ async def test_the_panel_establishes_and_dissolves_a_hop(
     # belonged to. 200 IS the success assertion here: every way this form is refused
     # answers 422 with the dialog re-rendered, so the two cannot be confused — and the
     # database is what the claim is actually about.
-    created = await client.post(
-        "/panel/hops", data=form, headers={"HX-Request": "true"}
-    )
+    created = await confirm_panel_hop(client, form)
     assert created.status_code == 200, created.text
 
     pairs = await relay.list_hops(session)
