@@ -15,4 +15,7 @@ Two alternatives were rejected. Showing live connections would require the recor
 ## Consequences
 
 - This narrows PM-2. The map and its ordered list may name users only while `users` is on.
+- The selected node's details keep naming users whether `users` is on or off, including the node selected when Overview opens. The owner chose this on 2026-12-22 (Q-13).
+- With no active users, the map keeps its nodes and hops and says "No active users" (Q-14, settled by the orchestrator).
+- A refresh of the open map keeps the checkbox as it was. A fresh visit starts with it off (Q-15, settled by the orchestrator).
 - The map cannot answer who is online or which route someone uses. No data is collected to answer either question.
