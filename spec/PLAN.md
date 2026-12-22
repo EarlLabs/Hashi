@@ -29,7 +29,7 @@ the owner's approval to start them in sequence.
 6. **M47** — the entry's hop over TCP instead of AmneziaWG.
 7. **M35** — one link, a page with plain and with-rules configs per app.
 8. **M46** — link limits set live in the panel. Stand acceptance passed on 2026-12-20.
-9. **M50** — users and their access on the map. Asked for and approved by the owner on 2026-12-22, without live connection data.
+9. **M50** — users and their access on the map. Asked for and approved by the owner on 2026-12-22, without live connection data. Closed by the owner on 2026-12-22.
 
 Moving the entry's hop off `leaf-ams` is **not** to be done until the owner asks for it
 (the owner's decision, 2026-12-13).
@@ -223,7 +223,6 @@ One file per milestone since 2026-12-13: open ones in `milestones/`, closed and 
 
 ## Open
 
-- → M50 — The map shows who may use which node · [M50](milestones/M50.md)
 - → M48 — The panel opens from anywhere, but only on the owner's own devices (mTLS) · [M48](milestones/M48.md)
 - → M47 — The entry leaves the country over TCP, not AmneziaWG · [M47](milestones/M47.md)
 - → M45 — XHTTP becomes the Russian entry's one way in, on 443 · [M45](milestones/M45.md)
@@ -276,6 +275,7 @@ One file per milestone since 2026-12-13: open ones in `milestones/`, closed and 
 - ✅ M23 — Walk the whole platform on the real hosts, and loop until nothing blocks · [M23](milestones/done/M23.md)
 - ✅ M22 — The probe says a crash-looping transport is serving · [M22](milestones/done/M22.md)
 - ✅ M21 — A gate that fails at random is a gate people stop reading · [M21](milestones/done/M21.md)
+- ✅ M50 — The map shows who may use which node · closed 2026-12-22 · [M50](milestones/done/M50.md)
 
 ---
 
