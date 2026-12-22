@@ -29,6 +29,7 @@ the owner's approval to start them in sequence.
 6. **M47** — the entry's hop over TCP instead of AmneziaWG.
 7. **M35** — one link, a page with plain and with-rules configs per app.
 8. **M46** — link limits set live in the panel. Stand acceptance passed on 2026-12-20.
+9. **M50** — users and their access on the map. Asked for on 2026-12-22, awaiting plan approval.
 
 Moving the entry's hop off `leaf-ams` is **not** to be done until the owner asks for it
 (the owner's decision, 2026-12-13).
@@ -222,6 +223,7 @@ One file per milestone since 2026-12-13: open ones in `milestones/`, closed and 
 
 ## Open
 
+- → M50 — The map shows who may use which node · [M50](milestones/M50.md)
 - → M48 — The panel opens from anywhere, but only on the owner's own devices (mTLS) · [M48](milestones/M48.md)
 - → M47 — The entry leaves the country over TCP, not AmneziaWG · [M47](milestones/M47.md)
 - → M45 — XHTTP becomes the Russian entry's one way in, on 443 · [M45](milestones/M45.md)
