@@ -355,11 +355,18 @@
     map.onfocusin = e => showTip(e.target.closest("[data-node]"));
     map.onfocusout = () => { tip.hidden = true; };
     map.onwheel = e => {
-      if (!e.ctrlKey && !e.metaKey && !map.contains(document.activeElement)) return;
+      // With users the details can sit below the screen, so a plain wheel scrolls to them.
+      if (!e.ctrlKey && !e.metaKey && (people.length || !map.contains(document.activeElement))) return;
       e.preventDefault();
       zoom(camera.k * Math.exp(-e.deltaY * .0025), screen(e));
     };
 
+    // With users a touch on the map may scroll the page. Keep one that starts on a machine:
+    // touch-action on a link inside an SVG does not override the SVG's own value.
+    map.addEventListener("touchstart", e => {
+      const machine = e.target.closest("[data-node], [data-connect]");
+      if (people.length && machine && !people.includes(machine)) e.preventDefault();
+    }, {passive: false});
     const points = new Map();
     const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
     const middle = (a, b) => ({x: (a.x + b.x) / 2, y: (a.y + b.y) / 2});
@@ -381,7 +388,7 @@
       }
       const item = e.target.closest("[data-selection], [data-connect]");
       const id = item?.dataset.node;
-      drag = {item, id, origin: point(s), screen: s, start: pos.get(id), pan: {...camera}, pointer: e.pointerId};
+      drag = {item, id, origin: point(s), screen: s, start: pos.get(id), saved: saved.get(narrow + id), pan: {...camera}, pointer: e.pointerId};
       if (!item) map.focus({preventScroll: true});
     };
     map.onpointermove = e => {
@@ -434,6 +441,16 @@
       drag = null;
       d?.item?.classList.remove("dragging");
       d?.wire?.remove();
+      if (e.type === "pointercancel" && d?.moved) {
+        // The browser took the gesture to scroll the page. Undo its first few pixels.
+        if (!d.item) updateCamera(d.pan.x, d.pan.y, d.pan.k);
+        else if (d.id) {
+          pos.set(d.id, d.start);
+          if (d.saved) saved.set(narrow + d.id, d.saved);
+          else saved.delete(narrow + d.id);
+          draw();
+        }
+      }
       if (e.type !== "pointerup" || !d?.item) return;
       if (d.moved && d.item.dataset.connect) {
         // Pointer capture sends the release to the SVG. Hit-test the visible

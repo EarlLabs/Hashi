@@ -143,7 +143,7 @@
 </section>
 <div class="fleet-options">
   <details class="fleet-list" open>
-    <summary>Named nodes and legs</summary>
+    <summary>{% if fleet.users %}Users, nodes and legs{% else %}Named nodes and legs{% endif %}</summary>
     <ol>
       {% for person in fleet.users or [] %}
       <li><a {{ select(person.key) }}>User · {{ person.name }}</a> · may use {{ person.nodes|map(attribute='name')|join(', ') or 'no nodes' }}</li>

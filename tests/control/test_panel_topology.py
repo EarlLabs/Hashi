@@ -445,6 +445,7 @@ async def test_the_map_says_what_a_line_means_and_shows_no_activity(client):
     assert "Lines show configured access, not routes or connections." in page
     for word in ("online", "last seen", "device report", "traffic"):
         assert word not in page.lower()
+    assert "<summary>Users, nodes and legs</summary>" in page
     ordered = page.split("<ol>", 1)[1].split("</ol>", 1)[0]
     row = next(item for item in ordered.split("<li>") if "amber-owner" in item)
     assert f"?inspect=user-{people['amber-owner']}" in row

@@ -118,7 +118,8 @@ function people(count, width) {
     addEventListener: (name, fn) => { handlers[name] = fn; },
     fonts: {ready: {then() {}}}, getElementById: key => key === "map" ? map : null,
   };
-  vm.runInNewContext(graph, {document, cancelAnimationFrame() {}, ResizeObserver: class { observe() {} }});
+  const DOMPoint = class { matrixTransform() { return {x: 0, y: 0}; } };
+  vm.runInNewContext(graph, {document, DOMPoint, cancelAnimationFrame() {}, ResizeObserver: class { observe() {} }});
   const at = el => el.attrs.transform.match(/-?[\d.]+/g).map(Number);
   return {at, machines, names, access, map, fleet, handlers};
 }
@@ -145,6 +146,18 @@ test("PM-11: only the selected user's lines stand out", () => {
   assert.deepEqual(access.filter(line => line.classes.has("selected")).map(line => line.dataset.access),
     ["user-1", "user-1", "user-1"]);
   assert.equal(fleet.dataset.personSelected, "");
+});
+
+test("PM-12: with users a plain wheel scrolls the page even while the map has focus", () => {
+  for (const [count, ctrlKey, zooms] of [[4, false, false], [4, true, true], [0, false, true]]) {
+    const {map} = people(count, 1000);
+    let prevented = false;
+    map.contains = () => true;
+    map.getScreenCTM = () => ({inverse: () => null});
+    map.onwheel({ctrlKey, metaKey: false, deltaY: 10, clientX: 5, clientY: 5,
+      preventDefault() { prevented = true; }});
+    assert.equal(prevented, zooms, `${count} users, ctrl ${ctrlKey}`);
+  }
 });
 
 test("PM-8: a failed change returns the checkbox to the map on screen", () => {
