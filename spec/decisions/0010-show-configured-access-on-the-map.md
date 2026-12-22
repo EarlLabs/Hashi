@@ -1,6 +1,6 @@
 # 0010 — Show configured access on the fleet map
 
-**Accepted · 2026-12-22.** Decided by the owner for [M50](../milestones/M50.md).
+**Accepted · 2026-12-22.** Decided by the owner for [M50](../milestones/done/M50.md).
 
 ## Context
 
