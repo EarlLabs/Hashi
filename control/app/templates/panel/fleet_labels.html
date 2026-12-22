@@ -3,7 +3,7 @@
   href="/panel/?inspect={{ key }}#fleet-detail" data-selection="{{ key }}"
   hx-get="/panel/?inspect={{ key }}" hx-target="{{ '#main' if standalone else '#inspect' }}"
   {% if standalone %}hx-push-url="true"{% else %}hx-replace-url="true"{% endif %}
-  {% if not standalone %}hx-sync="#fleet:replace"{% endif %}{% if svg %} hx-trigger="fleet-select"{% endif %}
+  {% if not standalone %}hx-sync="#fleet:replace" hx-include="#users"{% endif %}{% if svg %} hx-trigger="fleet-select"{% endif %}
   {% if key == fleet.selection %}aria-current="true"{% endif %}
 {%- endmacro %}
 

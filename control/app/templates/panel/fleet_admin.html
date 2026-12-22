@@ -39,7 +39,7 @@
 </section>
 {% call choices('panel-host-dialog', 'Admin panel host') %}
   <form method="post" action="/panel/overview/panel-host" hx-post="/panel/overview/panel-host"
-        hx-target="#fleet" hx-sync="#fleet:replace">
+        hx-target="#fleet" hx-sync="#fleet:replace" hx-include="#users">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
     <div class="field">
       <label for="panel-host">Runs on</label>

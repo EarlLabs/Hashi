@@ -11,7 +11,7 @@ from unittest.mock import AsyncMock
 from sqlalchemy import select
 from sqlalchemy.dialects import postgresql
 
-from control.app.models import Node, NodeTransport
+from control.app.models import Node, NodeTransport, User
 from control.app.models.health import HealthStatus, NodeHealth
 from control.app.services import nodes, topology
 
@@ -163,7 +163,7 @@ def test_approved_map_and_profile_use_the_same_record():
     assert 'hx-post="/panel/nodes/one/probe"' in body
     assert 'hx-get="/panel/nodes/one/transports"' in body
     assert body.count('href="/panel/?inspect=node-one#fleet-detail"') == 2
-    assert "No device reports" in body
+    assert 'id="users"' in body and "device reports" not in body
     assert "sample" not in body.lower()
 
 
@@ -365,3 +365,124 @@ async def test_direct_listeners_stay_on_the_map_when_a_hop_is_added(client, real
         assert f"?inspect={key}#fleet-detail" in transports
         detail = (await client.get(f"/panel/?inspect={key}", headers=MAP)).text
         assert f"{name}.test" in detail.split('id="fleet-detail"')[1]
+
+
+async def _fleet_with_people(client):
+    """Two public nodes, one private to its owner, and a user of each kind."""
+    people = {
+        name: (await client.post("/api/users", json={"nickname": name})).json()["id"]
+        for name in ("amber-owner", "basil <b>", "cedar-revoked")
+    }
+    ids = {}
+    for name in ("alpha", "beta", "hidden"):
+        created = await client.post("/api/nodes", json={
+            "name": name, "address": f"{name}.test", "location_label": name,
+        })
+        assert created.status_code == 201
+        ids[name] = created.json()["id"]
+    assert (await client.post(f"/panel/nodes/{ids['hidden']}/owner",
+                              data={"owner": people["amber-owner"]})).status_code == 200
+    assert (await client.post(f"/api/users/{people['cedar-revoked']}/revoke")).status_code == 200
+    return people, ids
+
+
+def _lines(page):
+    return set(re.findall(r'data-access="user-([^"]+)" data-to="node-([^"]+)"', page))
+
+
+async def test_users_are_named_on_the_map_only_while_asked_for(client, anonymous):
+    """PM-8: off by default, one icon per active user when on, and off again without names."""
+    people, _ = await _fleet_with_people(client)
+    for headers, url in (({}, "/panel/"), (MAP, "/panel/"), ({}, "/panel/?users=on")):
+        page = (await client.get(url, headers=headers)).text
+        board = page.split('id="fleet"', 1)[-1].split('id="inspect"', 1)[0]
+        assert 'data-node="clients"' in board and "data-person" not in board
+        assert "amber-owner" not in board and "basil" not in board
+        assert "checked" not in one(dom(board), ".//input[@id='users']").attrib
+    assert (await anonymous.get("/panel/?users=on", headers=MAP)).status_code == 303
+
+    on = (await client.get("/panel/?users=on", headers=MAP)).text
+    assert set(re.findall(r'data-node="user-([^"]+)"', on)) == {
+        people["amber-owner"], people["basil <b>"],
+    }
+    assert "basil &lt;b&gt;" in on and "<b>" not in on.split("<svg", 1)[1].split("</svg>", 1)[0]
+    assert "cedar-revoked" not in on
+    assert 'data-node="clients"' not in on and "?inspect=clients" not in on
+    assert "checked" in one(dom(on), ".//input[@id='users']").attrib
+    restored = await client.get("/panel/?users=on", headers={
+        **MAP, "HX-History-Restore-Request": "true",
+    })
+    assert "data-person" not in restored.text
+
+
+async def test_access_lines_agree_with_node_details(client, session):
+    """PM-9: drafts and private nodes included. A user with no access has no lines."""
+    people, ids = await _fleet_with_people(client)
+    page = (await client.get("/panel/?users=on", headers=MAP)).text
+    lines = _lines(page)
+    assert (people["amber-owner"], ids["hidden"]) in lines
+    assert (people["basil <b>"], ids["hidden"]) not in lines
+    for node in ids.values():
+        detail = (await client.get(f"/panel/?inspect=node-{node}", headers=MAP)).text
+        granted = detail.split("<dt>Access granted</dt><dd>", 1)[1].split("</dd>", 1)[0]
+        named = {name for name, key in people.items()
+                 if name.replace("<", "&lt;").replace(">", "&gt;") in granted}
+        assert named == {name for name, key in people.items() if (key, node) in lines}
+
+    user = await session.get(User, people["basil <b>"])
+    user.all_public = False
+    await session.commit()
+    page = (await client.get("/panel/?users=on", headers=MAP)).text
+    assert f'data-node="user-{user.id}"' in page
+    assert not {line for line in _lines(page) if line[0] == user.id}
+    assert "may use no nodes" in page
+
+
+async def test_the_map_says_what_a_line_means_and_shows_no_activity(client):
+    """PM-10: configured access, never presence. PM-12: the list carries the same access."""
+    people, ids = await _fleet_with_people(client)
+    page = (await client.get("/panel/?users=on", headers=MAP)).text
+    assert "Lines show configured access, not routes or connections." in page
+    for word in ("online", "last seen", "device report", "traffic"):
+        assert word not in page.lower()
+    assert "<summary>Users, nodes and legs</summary>" in page
+    ordered = page.split("<ol>", 1)[1].split("</ol>", 1)[0]
+    row = next(item for item in ordered.split("<li>") if "amber-owner" in item)
+    assert f"?inspect=user-{people['amber-owner']}" in row
+    assert all(name in row for name in ids)
+    assert "hidden" not in next(item for item in ordered.split("<li>") if "basil" in item)
+
+
+async def test_selecting_a_user_lists_their_nodes_and_stays_out_of_the_address(client):
+    """PM-11: details name the nodes. PM-8: leaving the view closes the user."""
+    people, ids = await _fleet_with_people(client)
+    key = f"user-{people['amber-owner']}"
+    inspect = {"HX-Request": "true", "HX-Target": "inspect"}
+    shown = await client.get(f"/panel/?inspect={key}&users=on", headers=inspect)
+    assert f'value="{key}"' in shown.text and "May use:" in shown.text
+    assert set(re.findall(r"\?inspect=node-([^#\"]+)#", shown.text)) == set(ids.values())
+    assert shown.headers["HX-Replace-Url"] == "/panel/?inspect=none"
+    node = await client.get(f"/panel/?inspect=node-{ids['beta']}&users=on", headers=inspect)
+    assert node.headers["HX-Replace-Url"] == f"/panel/?inspect=node-{ids['beta']}"
+    revoked = f"user-{people['cedar-revoked']}"
+    gone = await client.get(f"/panel/?inspect={revoked}&users=on", headers=inspect)
+    assert "no longer configured" in gone.text and people["cedar-revoked"] not in gone.text
+
+    off = (await client.get(f"/panel/?inspect={key}", headers=MAP)).text
+    assert "amber-owner" not in off and "no longer configured" not in off
+    assert 'id="fleet-detail"' not in off
+    clients = (await client.get("/panel/?inspect=clients&users=on", headers=MAP)).text
+    assert 'id="fleet-detail"' not in clients
+
+
+async def test_a_map_without_active_users_keeps_its_machines(client):
+    """PM-8: say so, rather than leave an unexplained gap. A refresh keeps the choice."""
+    await _fleet_with_people(client)
+    for user in (await client.get("/api/users")).json():
+        await client.post(f"/api/users/{user['id']}/revoke")
+    page = (await client.get("/panel/?users=on", headers=MAP)).text
+    assert "No active users" in page and page.count('data-node="node-') == 3
+    assert "data-person" not in page and 'data-node="clients"' not in page
+    shell = (await client.get("/panel/")).text
+    assert one(dom(page), ".//*[@id='users']").get("hx-target") == "#fleet"
+    assert 'hx-include="#fleet-selection, #users"' in shell

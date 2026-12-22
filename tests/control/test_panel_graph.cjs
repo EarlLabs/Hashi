@@ -82,3 +82,89 @@ test("PM-4: save selects the new ID for a partial refresh or returns from Hops",
   changed({detail: {inspect: "hop-edited"}, stopPropagation() {}});
   assert.deepEqual(requests, [["GET", "/panel/?inspect=hop-edited", "#main"]]);
 });
+
+// PM-8, PM-11 and PM-12 need geometry, so this harness keeps the attributes it is given.
+function people(count, width) {
+  const handlers = {}, fleet = {dataset: {}};
+  const element = (dataset, children = {}) => ({
+    dataset, attrs: {}, classes: new Set(), textContent: "",
+    get classList() {
+      const classes = this.classes;
+      return {remove: n => classes.delete(n), toggle: (n, on) => on ? classes.add(n) : classes.delete(n)};
+    },
+    setAttribute(name, value) { this.attrs[name] = value; }, removeAttribute() {},
+    hasAttribute(name) { return name === "data-entry" && dataset.node === "node-a"; },
+    querySelector: key => children[key], querySelectorAll: () => [],
+    getComputedTextLength() { return this.textContent.length * 8; },
+    closest: () => fleet, focus() {},
+  });
+  const machines = ["node-a", "node-b", "node-c"].map(node => element({node}));
+  const names = Array.from({length: count}, (_, i) => element(
+    {node: `user-${i}`, person: `Someone with a long name ${i}`}, {text: element({}), rect: element({})}));
+  const clients = count ? [] : [element({node: "clients"})];
+  const nodes = [...clients, ...machines, ...names];
+  const access = names.flatMap(el => machines.map(m => element({access: el.dataset.node, to: m.dataset.node})));
+  const fields = {"#fleet-selection": {value: "user-1"}};
+  const map = element({});
+  Object.assign(map, {
+    clientWidth: width, isConnected: true, addEventListener() {}, querySelector: () => null,
+    querySelectorAll: key => key.startsWith("[data-node]") ? nodes : key === "[data-access]" ? access : [],
+  });
+  Object.assign(fleet, {
+    querySelector: key => fields[key] ||= element({}),
+    querySelectorAll: key => key === "[data-access]" ? access : [],
+  });
+  const document = {
+    addEventListener: (name, fn) => { handlers[name] = fn; },
+    fonts: {ready: {then() {}}}, getElementById: key => key === "map" ? map : null,
+  };
+  const DOMPoint = class { matrixTransform() { return {x: 0, y: 0}; } };
+  vm.runInNewContext(graph, {document, DOMPoint, cancelAnimationFrame() {}, ResizeObserver: class { observe() {} }});
+  const at = el => el.attrs.transform.match(/-?[\d.]+/g).map(Number);
+  return {at, machines, names, access, map, fleet, handlers};
+}
+
+for (const width of [360, 700, 1000]) {
+  test(`PM-8, PM-12: at ${width}px 50 users fit without moving a machine`, () => {
+    const before = people(0, width), after = people(50, width);
+    assert.deepEqual(after.machines.map(after.at), before.machines.map(before.at));
+    const height = Number(after.map.attrs.height), spots = after.names.map(after.at);
+    for (const [i, [x, y]] of spots.entries()) {
+      assert.ok(x - 70 >= 0 && x <= width && y > 0 && y < height, `user ${i} is on the map`);
+      for (const [ox, oy] of spots.slice(i + 1)) {
+        assert.ok(Math.abs(x - ox) >= 130 || Math.abs(y - oy) >= 32, `user ${i} is clear of others`);
+      }
+      const shown = after.names[i].querySelector("text").textContent;
+      assert.ok(Array.from(shown).length >= 8, `a readable part of ${shown}`);
+    }
+    assert.ok(after.access.every(line => line.attrs.d && !line.attrs.d.includes("NaN")));
+  });
+}
+
+test("PM-11: only the selected user's lines stand out", () => {
+  const {access, fleet} = people(4, 1000);
+  assert.deepEqual(access.filter(line => line.classes.has("selected")).map(line => line.dataset.access),
+    ["user-1", "user-1", "user-1"]);
+  assert.equal(fleet.dataset.personSelected, "");
+});
+
+test("PM-12: with users a plain wheel scrolls the page even while the map has focus", () => {
+  for (const [count, ctrlKey, zooms] of [[4, false, false], [4, true, true], [0, false, true]]) {
+    const {map} = people(count, 1000);
+    let prevented = false;
+    map.contains = () => true;
+    map.getScreenCTM = () => ({inverse: () => null});
+    map.onwheel({ctrlKey, metaKey: false, deltaY: 10, clientX: 5, clientY: 5,
+      preventDefault() { prevented = true; }});
+    assert.equal(prevented, zooms, `${count} users, ctrl ${ctrlKey}`);
+  }
+});
+
+test("PM-8: a failed change returns the checkbox to the map on screen", () => {
+  const {handlers} = people(4, 1000);
+  const target = {id: "users", checked: false, defaultChecked: true};
+  handlers["htmx:afterRequest"]({target, detail: {successful: true}});
+  assert.equal(target.checked, false);
+  handlers["htmx:afterRequest"]({target, detail: {successful: false}});
+  assert.equal(target.checked, true);
+});

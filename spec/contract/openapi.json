@@ -342,6 +342,11 @@
             "default": "",
             "title": "Host",
             "type": "string"
+          },
+          "users": {
+            "default": "",
+            "title": "Users",
+            "type": "string"
           }
         },
         "title": "Body_panel_host_panel_overview_panel_host_post",

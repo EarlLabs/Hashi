@@ -248,13 +248,20 @@ async def _overview(request: Request, session: AsyncSession) -> console.Overview
 @router.get("/", response_class=HTMLResponse)
 async def overview(request: Request, session: AsyncSession = Depends(session_dependency)):
     """The map can refresh independently, without fetching the overview previews."""
-    fleet = await topology.overview(session, request.query_params.get("inspect"))
+    # Only the mounted map can ask for names. Opening or reloading the page starts without.
+    users = _is_htmx(request) and request.query_params.get("users") == "on"
+    fleet = await topology.overview(session, request.query_params.get("inspect"), users=users)
     context = {"fleet": fleet, "csrf_token": _limit_form_token(request)}
     if _is_htmx(request):
         target = request.headers.get("HX-Target")
         if target in {"fleet", "inspect"}:
             template = "panel/fleet_detail.html" if target == "inspect" else "panel/fleet.html"
-            return TEMPLATES.TemplateResponse(request, template, context)
+            response = TEMPLATES.TemplateResponse(request, template, context)
+            if users and target == "inspect":
+                # Keep the checkbox and a person's id out of the address bar and history.
+                shown = "none" if fleet.selected_user or fleet.stale else fleet.selection
+                response.headers["HX-Replace-Url"] = f"/panel/?inspect={shown}"
+            return response
     return _screen(
         request,
         screen="panel/screens/overview.html",
@@ -270,7 +277,7 @@ async def overview(request: Request, session: AsyncSession = Depends(session_dep
 
 @router.post("/overview/panel-host", response_class=HTMLResponse)
 async def panel_host(
-    request: Request, host: str = Form(""), csrf_token: str = Form(""),
+    request: Request, host: str = Form(""), csrf_token: str = Form(""), users: str = Form(""),
     session: AsyncSession = Depends(session_dependency),
 ):
     """Save an authenticated operator's map choice and keep the panel selected."""
@@ -284,7 +291,7 @@ async def panel_host(
         error = exc.message
     if not error and not _is_htmx(request):
         return RedirectResponse("/panel/?inspect=admin-service", status_code=303)
-    fleet = await topology.overview(session, "admin-service")
+    fleet = await topology.overview(session, "admin-service", users=users == "on")
     return TEMPLATES.TemplateResponse(
         request, "panel/fleet.html",
         {"fleet": fleet, "csrf_token": csrf_token, "placement_error": error},

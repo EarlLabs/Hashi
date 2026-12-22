@@ -42,8 +42,9 @@ views {
       when 'The selected item has gone' {
         hashi.controlPlane.panel -> owner 'Reports that the selection is no longer configured · PM-2'
       }
-      when 'Select Clients or turn on client devices' {
-        hashi.controlPlane.panel -> owner 'Shows “No device reports available.” · PM-2'
+      when 'Select Clients while users is off' {
+        owner -> hashi.controlPlane.panel 'GET /panel/ · Inspect Clients'
+        hashi.controlPlane.panel -> owner 'Offers View users without naming anyone · PM-8'
       }
       when 'Place the admin panel on the map' {
         owner -> hashi.controlPlane.panel 'POST /panel/overview/panel-host · Choose a registered node, separate host or undeclared placement'
@@ -53,6 +54,47 @@ views {
         owner -> hashi.controlPlane.panel 'GET /panel/routing/entries/{entry_id}/edit · Open the saved rule'
         owner -> hashi.controlPlane.panel 'POST /panel/routing/entries/{entry_id}/edit · Switch between Direct and Tunnel. Apply the entries separately'
         hashi.controlPlane.panel -> owner 'Keeps the same tabs and actions available on a phone · PM-3'
+      }
+    }
+    hashi.controlPlane.panel -> owner 'The users checkbox starts off on each fresh visit. The map shows one Clients icon with its listeners. The map and list name no users · PM-8'
+    hashi.controlPlane.panel -> owner 'Names users in the selected node details whether users is on or off, including the node selected when Overview opens · PM-2'
+    owner -> hashi.controlPlane.panel 'GET /panel/ · Turn on users'
+    hashi.controlPlane.panel -> owner 'Replaces Clients and its lines with one named icon per active user. Nodes and hops stay in place. Revoked users are absent · PM-8'
+    hashi.controlPlane.panel -> owner 'Draws a line to each node the user may use, matching Access granted in node details. Includes draft and private nodes · PM-9'
+    hashi.controlPlane.panel -> owner 'States that lines show configured access, not routes or connections. Shows no presence, device or traffic data · PM-10'
+    alt {
+      when 'An active user has no access' {
+        hashi.controlPlane.panel -> owner 'Shows the user without lines · PM-9'
+      }
+      when 'There are no active users' {
+        hashi.controlPlane.panel -> owner 'Keeps nodes and hops in place and says “No active users” · PM-8'
+      }
+      when 'The fleet has 50 users or the owner uses a phone' {
+        hashi.controlPlane.panel -> owner 'Keeps names readable and the map usable · PM-12'
+      }
+      when 'Using the ordered list' {
+        hashi.controlPlane.panel -> owner 'Offers the same users and access as the map · PM-12'
+      }
+    }
+    alt {
+      when 'Select a user on the map or in the list' {
+        owner -> hashi.controlPlane.panel 'GET /panel/ · Inspect the selected user'
+        hashi.controlPlane.panel -> owner 'Makes that user’s lines stand out and lists the nodes they may use · PM-11'
+      }
+      when 'The selected user has since been revoked' {
+        hashi.controlPlane.panel -> owner 'Reports that the selection is no longer configured · PM-2'
+      }
+      when 'Change access on Users, return to Overview and turn on users again' {
+        hashi.controlPlane.panel -> owner 'Draws the saved access · PM-9'
+      }
+      when 'A node change refreshes the open map' {
+        hashi.controlPlane.panel -> owner 'Keeps users as it was and draws the current configuration · PM-8'
+      }
+      when 'Turn off users' {
+        hashi.controlPlane.panel -> owner 'Restores Clients and its listeners. Removes user names from the map and list and closes any selected user · PM-8'
+      }
+      when 'Turning users on or off fails' {
+        hashi.controlPlane.panel -> owner 'Shows the general request error. Returns the checkbox to match the map still shown · PM-8'
       }
     }
   }
