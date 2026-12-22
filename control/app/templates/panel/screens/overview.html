@@ -2,7 +2,7 @@
 {% include "panel/console_header.html" %}
 <div class="panel" id="view">
   <div id="fleet" hx-get="/panel/" hx-trigger="nodes-changed from:body"
-       hx-include="#fleet-selection" hx-disinherit="hx-include"
+       hx-include="#fleet-selection, #users" hx-disinherit="hx-include"
        hx-target="this" hx-swap="innerHTML" hx-sync="this:replace">
     {% include "panel/fleet.html" %}
   </div>

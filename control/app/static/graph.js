@@ -26,6 +26,11 @@
       else el.removeAttribute("aria-current");
       el.classList.toggle("selected", active);
     }
+    for (const line of fleet.querySelectorAll("[data-access]")) {
+      line.classList.toggle("selected", line.dataset.access === key);
+    }
+    if (key?.startsWith("user-")) fleet.dataset.personSelected = "";
+    else delete fleet.dataset.personSelected;
     countries(fleet.querySelector("#inspect"));
   }
 
@@ -35,7 +40,10 @@
     const nodes = [...map.querySelectorAll("[data-node]")];
     const entries = nodes.filter(el => el.hasAttribute("data-entry"));
     const panel = map.querySelector('[data-node="admin-service"]');
-    const ends = nodes.filter(el => el.dataset.node !== "clients" && el !== panel && !entries.includes(el));
+    const client = nodes.find(el => el.dataset.node === "clients");
+    const people = nodes.filter(el => el.dataset.person !== undefined);
+    const access = [...map.querySelectorAll("[data-access]")];
+    const ends = nodes.filter(el => el !== client && el !== panel && !entries.includes(el) && !people.includes(el));
     const edges = [...map.querySelectorAll("[data-edge]")];
     const leafKeys = new Set(ends.map(el => el.dataset.node));
     // Ports and the monitor have their own focus and click targets. Their
@@ -50,8 +58,12 @@
     const tip = find("#deviceTip");
     const world = find("#mapWorld");
     const camera = {x: 0, y: 0, k: 1};
-    const saved = new Map();
-    let width, height, narrow, pos, drag, pinch, frame;
+    // The sheet inside #fleet is replaced when users or the fleet change. Keep the
+    // arrangement on the element that stays, so machines do not jump back.
+    const saved = fleet.arrangement ||= new Map();
+    // The machines are laid out in the first base units. Users only extend the height.
+    let width, height, base, narrow, pos, drag, pinch, frame, nameWidth;
+    const nameEnds = new Map();
     // HTMX restores class, width and height on matching IDs during settle.
     // This flag belongs only to the mounted SVG and survives that restoration.
     fleet.dataset.graphReady = "";
@@ -63,11 +75,10 @@
       const rows = Math.max(2, ends.length, entries.length);
       const positions = new Map();
       const place = (el, x, y) => positions.set(el.dataset.node, {x, y});
-      const client = nodes[0];
       if (narrow) {
         const offset = Math.max(1, Math.ceil(entries.length / 2)) * 175;
         height = 171 + offset + Math.ceil(rows / 2) * 175;
-        place(client, width / 2, 62);
+        if (client) place(client, width / 2, 62);
         entries.forEach((el, i) => place(el, width * (entries.length === 1 ? .5 : i % 2 ? .74 : .26),
           212 + Math.floor(i / 2) * 175));
         ends.forEach((el, i) => place(el, width * (i % 2 ? .74 : .26),
@@ -86,12 +97,43 @@
       } else {
         const top = panel && entries.length > 1 ? 145 : 0;
         height = Math.max(385, rows * 155 + 75) + top;
-        place(client, width * .15, height * .50);
+        if (client) place(client, width * .15, height * .50);
         if (panel) place(panel, width * .48, 74);
         entries.forEach((el, i) => place(el, width * .47, top + (height - top) * (i + .5) / entries.length));
         ends.forEach((el, i) => place(el, width * .83, height * (i + .58) / (rows + .16)));
       }
+      base = height;
+      if (people.length) placePeople(place);
       return positions;
+    }
+
+    // Wide, users take the side Clients had. On a phone they go below the machines.
+    function placePeople(place) {
+      const pitch = narrow ? 44 : 38;
+      const pair = narrow || (width >= 760 && people.length * pitch > base - 60);
+      const columns = !pair ? [Math.max(78, width * .15)]
+        : narrow ? [width * .26, width * .76] : [78, width * .27];
+      const rows = Math.ceil(people.length / columns.length);
+      const top = narrow ? base + 20 : Math.max(30, (base - rows * pitch) / 2 + pitch / 2);
+      // A name starts 48 units left of its icon's place and stops short of the next
+      // column, or of the edge on a phone.
+      nameWidth = !pair ? width * .3 - 30
+        : Math.min(columns[1] - columns[0] - 32, narrow ? width - columns[1] + 40 : Infinity);
+      people.forEach((el, i) => place(el, columns[Math.floor(i / rows)], top + i % rows * pitch));
+      height = Math.max(base, top + rows * pitch + (narrow ? 40 : 20));
+    }
+
+    function accessWire(line) {
+      const a = pos.get(line.dataset.access), b = pos.get(line.dataset.to);
+      if (narrow) {
+        const y = b.y + 84, my = (a.y + y) / 2;
+        const x = a.x - 59;
+        line.setAttribute("d", `M${x} ${a.y - 14} C${x} ${my} ${b.x} ${my} ${b.x} ${y}`);
+        return;
+      }
+      const side = b.x < a.x ? -1 : 1;
+      const x = a.x + (side < 0 ? -70 : nameEnds.get(line.dataset.access) ?? 70), ex = b.x - side * 48, mx = (x + ex) / 2;
+      line.setAttribute("d", `M${x} ${a.y} C${mx} ${a.y} ${mx} ${b.y - 9} ${ex} ${b.y - 9}`);
     }
 
     // Keep the approved midpoint when clear. A long wire can cross entire
@@ -183,6 +225,7 @@
 
     function draw() {
       const placed = [];
+      access.forEach(accessWire);
       for (const group of lanes.values()) {
         group.forEach((edge, i) => wire(edge, i - (group.length - 1) / 2, placed));
       }
@@ -206,7 +249,19 @@
           text.textContent = letters.join("") + "… · " + port;
         }
       }
-      for (const text of map.querySelectorAll(".graph-node text")) {
+      for (const el of people) {
+        const text = el.querySelector("text"), letters = Array.from(el.dataset.person);
+        text.textContent = el.dataset.person;
+        while (letters.length > 1 && text.getComputedTextLength() > nameWidth) {
+          letters.pop();
+          text.textContent = letters.join("") + "…";
+        }
+        const end = text.getComputedTextLength() - 42;
+        nameEnds.set(el.dataset.node, end);
+        el.querySelector("rect").setAttribute("width", Math.max(140, end + 74));
+      }
+      access.forEach(accessWire);
+      for (const text of map.querySelectorAll(".graph-node:not(.person) text")) {
         text.removeAttribute("textLength");
         const limit = Math.min(160, width * .46);
         if (text.getComputedTextLength() > limit) {
@@ -225,7 +280,7 @@
       pos = defaults();
       for (const [id] of pos) {
         const point = saved.get(narrow + id);
-        if (point) pos.set(id, {x: point.x * width, y: point.y * height});
+        if (point) pos.set(id, {x: point.x * width, y: point.y * base});
       }
       map.setAttribute("viewBox", `0 0 ${width} ${height}`);
       map.setAttribute("height", height);
@@ -260,7 +315,6 @@
     find("#zoomIn").onclick = () => zoom(camera.k * 1.25);
     find("#zoomOut").onclick = () => zoom(camera.k / 1.25);
     find("#fitMap").onclick = fit;
-    find("#devices").onchange = e => { find("#reportHint").hidden = !e.target.checked; };
     find("#resetMap").onclick = () => {
       cancelAnimationFrame(frame);
       saved.clear();
@@ -360,7 +414,7 @@
         const p = point(s);
         const x = drag.start.x + p.x - drag.origin.x, y = drag.start.y + p.y - drag.origin.y;
         pos.set(drag.id, {x, y});
-        saved.set(narrow + drag.id, {x: x / width, y: y / height});
+        saved.set(narrow + drag.id, {x: x / width, y: y / base});
         draw();
       }
     };
@@ -450,6 +504,14 @@
     active = map;
     cleanup = map && mount(map);
   }
+  // The checkbox must describe the map on screen, so undo a change that did not arrive.
+  document.addEventListener("htmx:afterRequest", e => {
+    if (e.target.id === "users" && !e.detail.successful) e.target.checked = e.target.defaultChecked;
+  });
+  // The answer replaces the checkbox itself. Return focus so a keyboard can undo the choice.
+  // The toolbar is hidden until the map is mounted, and a hidden control refuses focus.
+  let refocus = false;
+  document.addEventListener("htmx:beforeSwap", () => { refocus = document.activeElement?.id === "users"; });
   document.addEventListener("htmx:beforeCleanupElement", e => {
     if (active && e.detail.elt.contains(active)) {
       cleanup();
@@ -468,7 +530,13 @@
   });
   // An out-of-band navigation fragment can load before #main finishes
   // settling. Measure the new map once its dimensions are final.
-  document.addEventListener("htmx:afterSettle", refresh);
+  document.addEventListener("htmx:afterSettle", () => {
+    refresh();
+    if (refocus && document.activeElement === document.body) {
+      document.getElementById("users")?.focus({preventScroll: true});
+    }
+    refocus = false;
+  });
   document.addEventListener("htmx:historyRestore", refresh);
   refresh();
 })();

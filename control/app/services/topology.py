@@ -102,6 +102,19 @@ class Station:
 
 
 @dataclass(slots=True)
+class Person:
+    """An active user and the nodes their configuration grants. Never where they connect."""
+
+    id: str
+    name: str = field(repr=False)
+    nodes: list[Station] = field(default_factory=list)
+
+    @property
+    def key(self) -> str:
+        return f"user-{self.id}"
+
+
+@dataclass(slots=True)
 class Fleet:
     nodes: dict[str, Station]
     legs: dict[str, Leg]
@@ -113,6 +126,10 @@ class Fleet:
     panel_selected: bool = False
     panel_host: Station | None = None
     panel_separate: bool = False
+    # None while the operator has not asked for names. An empty list is an answer:
+    # they asked, and there are no active users.
+    users: list[Person] | None = None
+    selected_user: Person | None = None
 
     @property
     def selection(self) -> str:
@@ -120,14 +137,18 @@ class Fleet:
             return "admin-service"
         if self.clients:
             return "clients"
-        if item := self.selected_node or self.selected_leg:
+        if item := self.selected_node or self.selected_leg or self.selected_user:
             return item.key
         return "none" if self.nodes or self.panel_separate else ""
 
     @property
     def map_legs(self) -> list[Leg]:
-        """Draw configured hops and every enabled way in, including on leaves."""
-        return [leg for leg in self.legs.values() if leg.is_hop or leg.state == "enabled"]
+        """Draw configured hops and every enabled way in, including on leaves.
+
+        A way in starts at the Clients icon, which named users replace.
+        """
+        return [leg for leg in self.legs.values()
+                if leg.is_hop or (self.users is None and leg.state == "enabled")]
 
 
 async def read(session: AsyncSession, inspect: str | None = None) -> Fleet:
@@ -179,8 +200,36 @@ async def read(session: AsyncSession, inspect: str | None = None) -> Fleet:
     return fleet
 
 
-async def overview(session: AsyncSession, inspect: str | None) -> Fleet:
+async def _people(session: AsyncSession, nodes: dict[str, Station]) -> list[Person]:
+    """Active users with the same grants a node's own details count, drafts included."""
+    granted = access.node_scope(links=False, require_serving=False).subquery()
+    rows = await session.execute(
+        select(User.id, User.nickname, granted.c.node_id)
+        .outerjoin(granted, granted.c.user_id == User.id)
+        .where(User.revoked_at.is_(None))
+        .order_by(User.nickname, User.id)
+    )
+    people: dict[str, Person] = {}
+    allowed: dict[str, set[str]] = {}
+    for row in rows:
+        people.setdefault(row.id, Person(row.id, row.nickname))
+        allowed.setdefault(row.id, set()).add(row.node_id)
+    for person in people.values():
+        # The map's own order, so a user's list reads like the diagram.
+        person.nodes = [node for key, node in nodes.items() if key in allowed[person.id]]
+    return list(people.values())
+
+
+async def overview(session: AsyncSession, inspect: str | None, *, users: bool = False) -> Fleet:
+    """The map. Names are read only when ``users`` asks for them."""
+    # Each selection exists in one of the two views. Switching view closes it.
+    if inspect and (inspect == "clients" if users else inspect.startswith("user-")):
+        inspect = "none"
     fleet = await read(session, inspect)
+    if users:
+        fleet.users = await _people(session, fleet.nodes)
+        fleet.selected_user = next((item for item in fleet.users if item.key == inspect), None)
+        fleet.stale = fleet.stale and not fleet.selected_user
     placement = await session.get(PanelPlacement, 1)
     if placement:
         fleet.panel_separate = placement.node_id is None

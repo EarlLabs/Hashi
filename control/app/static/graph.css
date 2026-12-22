@@ -50,6 +50,13 @@
 #fleet :is(.node-role, .edge-label) { font-family: var(--font-body); font-size: 13px; fill: var(--color-accent-800); }
 #fleet .edge-label { font-weight: 600; }
 #fleet .node-addr { font: 11px ui-monospace,Menlo,monospace; fill: var(--color-neutral-700); }
+/* Access is a fact about configuration. Keep it quieter than a hop until a user is picked. */
+#fleet .access { stroke: #8a6d3b; stroke-width: 1.2; opacity: .38; pointer-events: none; }
+#fleet[data-person-selected] .access { opacity: .08; }
+#fleet .access.selected { stroke: #a3541b; stroke-width: 2.6; opacity: 1; }
+#fleet .person-name { font: 500 14px var(--font-body); fill: var(--color-text); paint-order: stroke; stroke: #f7f7f8; stroke-width: 4px; }
+#fleet .person.selected .person-name { font-weight: 700; }
+#fleet .person:is(.selected, :hover, :focus) rect { fill: #e3eef6; }
 #fleet .graph-node .halo { opacity: 0; transition: opacity .2s; }
 #fleet .graph-node.selected .halo { opacity: 1; }
 #fleet .sheet { animation: graph-appear .24s ease-out; }

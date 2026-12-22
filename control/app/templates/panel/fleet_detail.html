@@ -29,7 +29,7 @@
   </dd></div>
 {% endmacro %}
 
-{% if node or leg or fleet.clients or fleet.panel_selected or fleet.stale %}
+{% if node or leg or fleet.selected_user or fleet.clients or fleet.panel_selected or fleet.stale %}
 <div id="fleet-detail" tabindex="-1" aria-label="Selected topology item">
   {% if fleet.panel_selected %}
     {% include "panel/fleet_admin.html" %}
@@ -142,14 +142,24 @@
       <a class="btn btn-secondary" href="/panel/nodes#{{ far.key }}" hx-get="/panel/nodes/{{ far.id }}/transports" hx-target="#dialog-slot">view transports</a>
     {% endif %}
   </div>
+  {% elif fleet.selected_user %}
+  {% set person = fleet.selected_user %}
+  <div class="detail-text">
+    <span class="tag tag-accent">User</span><b>{{ person.name }}</b>
+    <span>May use:
+      {% for allowed in person.nodes %}<a {{ select(allowed.key) }}>{{ allowed.name }}</a>{% if not loop.last %}, {% endif %}
+      {% else %}no nodes{% endfor %}
+    </span>
+  </div>
+  <a class="btn btn-secondary" href="/panel/users" hx-get="/panel/users" hx-target="#main" hx-push-url="true">view users</a>
   {% elif fleet.clients %}
-  <div class="detail-text"><span class="tag tag-accent">Devices</span><b>Clients</b><span class="quiet">No device reports available.</span></div>
+  <div class="detail-text"><span class="tag tag-accent">Devices</span><b>Clients</b><span class="quiet">Turn on users to see who may use each node.</span></div>
   <a class="btn btn-secondary" href="/panel/users" hx-get="/panel/users" hx-target="#main" hx-push-url="true">view users</a>
   {% else %}
   <h3>This selection is no longer configured.</h3>
   {% endif %}
   {% if not standalone %}
-  <a id="fleet-close" href="/panel/?inspect=none#fleet-heading" hx-get="/panel/?inspect=none" hx-target="#inspect" hx-replace-url="true" hx-sync="#fleet:replace">Close details</a>
+  <a id="fleet-close" href="/panel/?inspect=none#fleet-heading" hx-get="/panel/?inspect=none" hx-target="#inspect" hx-replace-url="true" hx-sync="#fleet:replace" hx-include="#users">Close details</a>
   {% endif %}
 </div>
 {% endif %}
