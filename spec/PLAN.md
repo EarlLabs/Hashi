@@ -29,7 +29,7 @@ the owner's approval to start them in sequence.
 6. **M47** — the entry's hop over TCP instead of AmneziaWG.
 7. **M35** — one link, a page with plain and with-rules configs per app.
 8. **M46** — link limits set live in the panel. Stand acceptance passed on 2026-12-20.
-9. **M50** — users and their access on the map. Asked for on 2026-12-22, awaiting plan approval.
+9. **M50** — users and their access on the map. Asked for and approved by the owner on 2026-12-22, without live connection data.
 
 Moving the entry's hop off `leaf-ams` is **not** to be done until the owner asks for it
 (the owner's decision, 2026-12-13).
